@@ -58,6 +58,8 @@ const TRUMP_INWARD = 1.75;
 const TRICK_CENTER_Z = -0.5;
 /** Радиус круга взятки: каждая карта — перед тем, кто ею сходил. */
 const TRICK_RADIUS = 2.7;
+/** Насколько карты взятки приподняты дальним краем, когда смотришь из-за стола (радианы, ≈ 32°). */
+const TRICK_LEAN = 0.56;
 /** Половина вертикального угла обзора (тангенс), при которой веер имеет «родной» размер. */
 const HAND_REFERENCE_TAN = Math.tan(THREE.MathUtils.degToRad(37.8));
 /** На каком расстоянии от глаз держится мой веер (ближе ближней плоскости камеры нельзя). */
@@ -209,16 +211,28 @@ export class TableView {
    * Карты взятки ложатся в ряд посередине стола, слева направо по порядку хода, лицом ко мне —
    * как на превью стола из 3D-сессии. Чуть повёрнуты, чтобы не выглядели выложенными по линейке.
    */
-  private trickPose(seat: number, order: number, card: Card): Pose {
+  private trickPose(seat: number, order: number, card: Card): PoseSource {
     const spot = SEATS[seat];
-    return {
-      position: new THREE.Vector3(
-        Math.sign(spot.x) * TRICK_RADIUS,
-        0.09 + order * 0.03,
-        TRICK_CENTER_Z + Math.sign(spot.z) * TRICK_RADIUS,
-      ),
-      quaternion: lying(spot.angle + jitter(cardLabel(card)), true),
-      scale: 1.4, // карты взятки крупнее: их должны прочитать все
+    const flat = lying(spot.angle + jitter(cardLabel(card)), true);
+    const scale = 1.4; // карты взятки крупнее: их должны прочитать все
+    return () => {
+      // Из-за стола карты, лежащие плашмя, сплющиваются до пары десятков пикселей и
+      // размазываются — индекс не прочесть. Поэтому они чуть приподняты ближним краем вверх
+      // (как карта, опёртая о стол) — лицом к игроку. Сверху камера смотрит прямо вниз,
+      // там наклон не нужен: он плавно сходит на нет вместе с подъёмом камеры.
+      const h = this.stage.director.height;
+      const lean = TRICK_LEAN * (1 - (h < 0.5 ? 4 * h * h * h : 1 - Math.pow(-2 * h + 2, 3) / 2));
+      // Дальний край поднят, ближний лежит на сукне: центр приподнят на полвысоты·sin(наклон).
+      const halfHeight = 0.75 * scale * CARD_SIZE;
+      return {
+        position: new THREE.Vector3(
+          Math.sign(spot.x) * TRICK_RADIUS,
+          0.09 + order * 0.03 + halfHeight * Math.sin(lean),
+          TRICK_CENTER_Z + Math.sign(spot.z) * TRICK_RADIUS - halfHeight * (1 - Math.cos(lean)),
+        ),
+        quaternion: quat(AXIS_X, lean).multiply(flat),
+        scale,
+      };
     };
   }
 
