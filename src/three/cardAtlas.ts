@@ -383,8 +383,7 @@ export function getCardAtlas(): THREE.Texture {
     texture.magFilter = THREE.NearestFilter;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.generateMipmaps = true;
-    // Карты на столе видны под острым углом — без анизотропной фильтрации они размазываются.
-    texture.anisotropy = 16;
+    texture.anisotropy = 8;
     texture.needsUpdate = true;
     atlas = texture;
     return texture;
