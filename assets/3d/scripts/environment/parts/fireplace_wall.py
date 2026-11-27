@@ -316,8 +316,10 @@ def make_bookcase(rng):
 # ---------------------------------------------------------------------------
 # Ковёр (2 см, один кубик толщиной)
 # ---------------------------------------------------------------------------
-def make_rug():
-    ln, wd, cy = RUG
+def make_rug(size=None, loc=None, name="Wall_Rug"):
+    """Ковёр. size — (длина, ширина), loc — (x, y) середины в рамке стены."""
+    ln, wd = size or RUG[:2]
+    loc = loc or (FIRE_X, RUG[2])
     g = Grid(VOXEL, size_xy=ln, height=VOXEL, size_y=wd)
     R, G = 1, 2
     g.put(g.box(-ln / 2, ln / 2, -wd / 2, wd / 2, 0, VOXEL), R)
@@ -335,9 +337,9 @@ def make_rug():
     g.put((g.mat == R) & (e >= 13) & (dia < 0.16), G)
     g.tint((g.mat == R) & (e >= 13) & (dia < 0.52), +1)
     g.tint((g.mat == R) & ((g.I // 3 + g.J // 3) % 2 == 0) & (e >= 13) & (dia > 0.6), -1)   # узор поля
-    obj = g.build_mesh("Wall_Rug", {R: RUG_PAL, G: GOLD}, _col(),
+    obj = g.build_mesh(name, {R: RUG_PAL, G: GOLD}, _col(),
                        face_light={"top": 0, "side": -1, "bottom": -2}, edge_light=False, occlusion=False)
-    obj.location = (FIRE_X, cy, 0)
+    obj.location = (loc[0], loc[1], 0)
     return obj
 
 
