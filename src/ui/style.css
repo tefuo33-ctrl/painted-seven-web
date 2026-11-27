@@ -1003,14 +1003,16 @@ body.scene-only #app {
     gap: 4px;
   }
 
+  /* Кнопки заказа переносятся на несколько строк (в «тёмной» их до десяти) и не налезают друг на друга. */
   .bids {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+    max-width: 100%;
     gap: 4px;
   }
 
   .btn.bid {
-    min-width: 30px;
-    min-height: 34px;
+    min-width: 36px;
+    min-height: 36px;
     padding: 2px 0;
     font-size: 15px;
     background: rgba(20, 16, 22, 0.8);
@@ -1157,5 +1159,16 @@ body.scene-only #app {
 @media (min-width: 720px) {
   .menu h1.game-title {
     font-size: 34px;
+  }
+}
+
+/* Вертикальный телефон: справа колонка кнопок вида — подсказки и заказ не заходят под неё. */
+@media (max-width: 719px) and (orientation: portrait) {
+  .bottom {
+    padding: 0 64px;
+  }
+
+  .bids {
+    max-width: 260px;
   }
 }

@@ -76,6 +76,10 @@ export interface Stage {
 
 /** Точка, вокруг которой стоит персонаж в «Гардеробе». */
 /** На сколько окружение повёрнуто вокруг стола (радианы; больше — сильнее на город). */
+/** Вид из-за стола (компьютер): глаза выше и стол наклонён к игроку — карты на столе читаются, веер их не закрывает. */
+const EYE_HEIGHT = 7.0;
+const EYE_DISTANCE = 11.2;
+const LOOK_HEIGHT = 0.5;
 const VIEW_TURN = THREE.MathUtils.degToRad(18);
 
 export const WARDROBE_SPOT = new THREE.Vector3(0, 0, 16);
@@ -167,8 +171,8 @@ export function createStage(container: HTMLElement): Stage {
     // взгляд через стол. В кадре все три соперника: напротив — на 40 % высоты, соседи — у краёв
     // кадра; стол занимает нижнюю половину, ближний край уходит за низ экрана.
     // На вертикальном телефоне садимся дальше и выше, чтобы соседи всё равно попадали в кадр.
-    const eye = new THREE.Vector3(0, THREE.MathUtils.lerp(4.6, 9.6, narrow), THREE.MathUtils.lerp(11.7, 15.0, narrow));
-    const look = new THREE.Vector3(0, THREE.MathUtils.lerp(2.42, 0.2, narrow), -0.4);
+    const eye = new THREE.Vector3(0, THREE.MathUtils.lerp(EYE_HEIGHT, 9.6, narrow), THREE.MathUtils.lerp(EYE_DISTANCE, 15.0, narrow));
+    const look = new THREE.Vector3(0, THREE.MathUtils.lerp(LOOK_HEIGHT, 0.2, narrow), -0.4);
     const pitch = Math.atan2(look.y - eye.y, eye.z - look.z);
     return {
       target: look,

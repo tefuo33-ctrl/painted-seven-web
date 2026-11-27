@@ -99,6 +99,8 @@ const DEAL_SHOT_SECONDS = 2.4;
 const VIEW_TRANSITION = 0.8;
 /** Первый раз за партию камера «садится» за стол медленнее. */
 const FIRST_SIT_TRANSITION = 1.6;
+/** Сколько мс рука ложится на стол (или поднимается с него), прежде чем камера поедет. */
+const HAND_LAY_MS = 520;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -217,20 +219,63 @@ export function startApp(root: HTMLElement, stage: Stage): void {
    */
   function followTrickCamera(): void {
     stage.director.speed = gfx.dealSpeed;
-    if (ui.screen !== 'game' || ui.dealing) return;
-    applyCameraPref();
+    if (ui.screen !== 'game' || ui.dealing || viewBusy) return;
+    void applyCameraPref();
   }
 
-  /** Привести камеру к выбору игрока — плавным переходом (а не склейкой). */
-  function applyCameraPref(transition = VIEW_TRANSITION): void {
+  /** Привести камеру к выбору игрока — плавным переходом (а не склейкой). Обещание — когда камера на месте. */
+  function applyCameraPref(transition = VIEW_TRANSITION): Promise<void> {
     const director = stage.director;
     director.settings.transition = transition;
     if (ui.cameraPref === 'top') {
       director.play([]); // один спокойный ракурс сверху, без смены ракурсов
-      if (director.mode === 'gameplay' || director.mode === 'toGameplay') void director.goTop('top');
-      else if (director.mode === 'top') director.cutTo('top');
+      if (director.mode === 'gameplay' || director.mode === 'toGameplay') return director.goTop('top');
+      if (director.mode === 'top') director.cutTo('top');
     } else if (director.mode === 'top' || director.mode === 'toTop') {
-      void director.goBack();
+      return director.goBack();
+    }
+    return Promise.resolve();
+  }
+
+  /** Идёт переключение вида: рука ложится на стол, потом камера поднимается (и наоборот). */
+  let viewBusy = false;
+  let viewToken = 0;
+
+  /**
+   * Переключить вид «стол сверху ⇄ мои карты». Сверху: сначала рука ложится на стол, потом
+   * камера поднимается — карты не прыгают. Обратно: сначала камера опускается, потом рука
+   * поднимается с места на стол в веер.
+   */
+  async function switchView(next: 'top' | 'bottom'): Promise<void> {
+    const token = ++viewToken;
+    ui.cameraPref = next;
+    if (ui.dealing) {
+      // Идёт раздача: рук ещё нет, камера просто переходит на выбранный вид (карты разложены по столу).
+      table.handOnTable = next === 'top';
+      void applyCameraPref();
+      syncTable();
+      render();
+      return;
+    }
+    viewBusy = true;
+    if (next === 'top') {
+      table.handOnTable = true;
+      syncTable(); // рука ложится на стол
+      render();
+      await sleep(HAND_LAY_MS);
+      if (token !== viewToken) return;
+      await applyCameraPref();
+    } else {
+      render();
+      await applyCameraPref(); // камера опускается к глазам
+      if (token !== viewToken) return;
+      table.handOnTable = false;
+      syncTable(); // рука поднимается в веер
+    }
+    if (token === viewToken) {
+      viewBusy = false;
+      syncTable();
+      render();
     }
   }
 
@@ -263,7 +308,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     // Свои карты видны всегда; в виде сверху веер маленький у нижнего края и плавно
     // меняется вместе с камерой (см. TableView.myHandPose).
     const mode = stage.director.mode;
-    ui.topView = mode === 'top' || mode === 'toTop';
+    ui.topView = mode === 'top' || mode === 'toTop' || (viewBusy && ui.cameraPref === 'top');
     table.sync(state, { pickup: options.pickup });
     const turn = !ui.dealing && (game.phase === 'bidding' || game.phase === 'playing') ? game.turn : null;
     const active = turn === null ? null : seatOf(game, turn);
@@ -453,6 +498,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     } else applyCameraPref();
     firstDeal = false;
     if (!alive()) return;
+    table.handOnTable = ui.cameraPref === 'top'; // выбрали вид сверху — рука берётся на стол, а не в веер
     syncTable({ pickup: dealSkipped ? 20 : speed });
     await waitForCards();
     if (!alive()) return;
@@ -468,6 +514,11 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     ui.dealing = false;
     table.holdForDeal(false);
     stage.director.snap('gameplay');
+    // Новая партия — вид снова из-за стола, рука в веере.
+    viewToken++;
+    viewBusy = false;
+    ui.cameraPref = 'bottom';
+    table.handOnTable = false;
   }
 
   function skipDeal(): void {
@@ -878,10 +929,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         // Стол сверху ⇄ мои карты — плавным переходом, в любой момент (и во время раздачи).
         // Выбор держится, пока игрок сам не переключит обратно.
         if (ui.screen !== 'game') break;
-        ui.cameraPref = ui.topView ? 'bottom' : 'top';
-        applyCameraPref();
-        syncTable();
-        render();
+        void switchView(ui.topView ? 'bottom' : 'top');
         break;
       case 'open-lobby':
         ui.screen = 'lobby';

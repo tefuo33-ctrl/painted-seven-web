@@ -55,9 +55,9 @@ const DECK_FROM_CENTER = 4.8;
 /** Насколько ближе к центру стола, чем колода, лежит открытый козырь (колода его не закрывает). */
 const TRUMP_INWARD = 1.75;
 /** Круг, по которому ложатся карты взятки: центр чуть дальше от меня, чем центр стола. */
-const TRICK_CENTER_Z = -0.5;
+const TRICK_CENTER_Z = -1.1;
 /** Радиус круга взятки: каждая карта — перед тем, кто ею сходил. */
-const TRICK_RADIUS = 2.7;
+const TRICK_RADIUS = 2.6;
 /** Половина вертикального угла обзора (тангенс), при которой веер имеет «родной» размер. */
 const HAND_REFERENCE_TAN = Math.tan(THREE.MathUtils.degToRad(37.8));
 /** На каком расстоянии от глаз держится мой веер (ближе ближней плоскости камеры нельзя). */
@@ -71,6 +71,13 @@ const TRUMP_SHOW_SECONDS = 5;
  */
 const ZONE_FROM_CENTER = 3.35;
 const ZONE_SPACING = 0.42;
+/**
+ * Вид сверху: моя рука лежит на столе у моего края, лицом вверх (а не висит на камере) —
+ * при переключении вида карты сначала ложатся на стол, потом камера поднимается, и они не прыгают.
+ */
+const TABLE_HAND_FROM_CENTER = 5.5;
+const TABLE_HAND_SPACING = 0.62;
+const TABLE_HAND_SCALE = 1.15;
 /** Время одной карты при скорости 1 (секунды): отделить от колоды, полёт, пауза после приземления. */
 const DEAL_LIFT = DEAL_TIMING.lift;
 const DEAL_FLIGHT = DEAL_TIMING.flight;
@@ -109,6 +116,9 @@ export class TableView {
   readonly cards: Card3D[] = [];
   /** Какая карта моей руки сейчас выбрана. */
   selected: string | null = null;
+  /** Моя рука лежит на столе (вид сверху), а не висит на камере (вид из-за стола). */
+  handOnTable = false;
+  private lastHandOnTable = false;
   /** Над какой картой моей руки сейчас указатель мыши. */
   hovered: string | null = null;
   /** Где соперники держат карты (задаётся, когда персонажи рассажены). */
@@ -218,7 +228,7 @@ export class TableView {
         TRICK_CENTER_Z + Math.sign(spot.z) * TRICK_RADIUS,
       ),
       quaternion: lying(spot.angle + jitter(cardLabel(card)), true),
-      scale: 1.4, // карты взятки крупнее: их должны прочитать все
+      scale: 1.7, // карты взятки крупнее: их должны прочитать все (за столом они видны под острым углом)
     };
   }
 
@@ -252,6 +262,16 @@ export class TableView {
   /** Моя рука: веер внизу экрана, привязан к камере. */
   private myHandPose(label: string, index: number, count: number, playable: boolean): PoseSource {
     return () => {
+      if (this.handOnTable) {
+        // Рука лежит на столе у моего края, лицом вверх; выбранная и «под мышкой» чуть приподнята к центру.
+        const offset = index - (count - 1) / 2;
+        const lifted = this.selected === label ? 1 : this.hovered === label && playable ? 0.5 : 0;
+        return {
+          position: seatPoint(0, offset * TABLE_HAND_SPACING, 0.05 + index * 0.012 + lifted * 0.18, TABLE_HAND_FROM_CENTER - lifted * 0.45),
+          quaternion: lying(SEATS[0].angle, true),
+          scale: TABLE_HAND_SCALE,
+        };
+      }
       const camera = this.stage.camera;
       // Раскладку считаем так, будто веер в 5 единицах от глаз (на вертикальном экране — в 4.6),
       // а потом уменьшаем всё в одно и то же число раз и ставим веер у самых глаз:
@@ -266,13 +286,7 @@ export class TableView {
       // Карты веера — одной и той же доли высоты экрана при любом угле обзора
       // (на широком экране обзор уже, и без этого веер разрастался на полстола).
       let unit = halfHeight / (HAND_REFERENCE_TAN * distance);
-      // Вид сверху: веер маленький (в 0.6 раза) и у самого нижнего края — стол виден целиком,
-      // а ходить можно, не возвращаясь к своим глазам. Пока камера переезжает между видами,
-      // веер плавно меняется вместе с ней (compact — насколько камера уже наверху, 0…1).
-      // Так же плавно, как едет камера (то же смягчение, что у режиссёра камеры).
-      const h = this.stage.director.height;
-      const compact = h < 0.5 ? 4 * h * h * h : 1 - Math.pow(-2 * h + 2, 3) / 2;
-      unit *= THREE.MathUtils.lerp(1, 0.6, compact);
+
       // Карты не должны «слипаться»: у каждой видна полоска не уже 0.42 ширины карты
       // (с уголком ранга и масти). На узком экране веер для этого чуть уменьшается.
       if (count > 1) unit = Math.min(unit, (halfWidth * 2 * 0.96) / (0.42 * (count - 1) + 1.1));
@@ -280,10 +294,9 @@ export class TableView {
       const offset = index - (count - 1) / 2;
       const raised =
         ((playable ? 0.14 : 0) + (this.hovered === label && playable ? 0.14 : 0) + (this.selected === label ? 0.36 : 0)) * unit;
-      // Веер в нижней части экрана, на 10–20 % выше нижнего края, под рядом взятки;
-      // в виде сверху — у самого нижнего края.
+      // Веер в нижней части экрана, на 10–20 % выше нижнего края, под рядом взятки.
       const away = this.handAway ? halfHeight * 0.85 : 0;
-      const baseY = THREE.MathUtils.lerp(-halfHeight * 0.62, -halfHeight + 0.9 * unit, compact);
+      const baseY = -halfHeight * 0.62;
       // Каждая следующая карта заметно ближе к глазам, чтобы соседние карты не прорезали
       // друг друга (поднятая карта наклонена и иначе «втыкалась» в соседнюю). Чтобы на экране
       // это не было видно, ближнюю карту во столько же раз уменьшаем и сдвигаем к центру.
@@ -307,7 +320,9 @@ export class TableView {
 
   private pilePose(seat: number): Pose {
     return {
-      position: seatPoint(seat, -1.2, 0.1, 5.2),
+      // У моего места стопка ближе к центру: на краю стола её закрывал бы мой веер, и карты
+      // «улетали» бы за него.
+      position: seat === 0 ? seatPoint(0, -1.2, 0.1, 3.3) : seatPoint(seat, -1.2, 0.1, 5.2),
       quaternion: lying(SEATS[seat].angle, false),
       scale: 0.8,
     };
@@ -475,7 +490,9 @@ export class TableView {
     if (this.dealRun || this.dealHold) return;
     let pickupIndex = 0;
     // Колода — справа от раздающего; после раздачи — справа от следующего раздающего.
-    const handMoved = state.handAway !== this.handAway;
+    const handModeChanged = this.handOnTable !== this.lastHandOnTable;
+    this.lastHandOnTable = this.handOnTable;
+    const handMoved = state.handAway !== this.handAway || handModeChanged;
     this.handAway = state.handAway;
     const deckSeat = options.deal ? state.dealerSeat : state.deckSeat;
     const deckMoved = deckSeat !== this.deckSeat;
@@ -578,7 +595,12 @@ export class TableView {
       else if (deckMoved && want.key.startsWith('d:')) void card.moveTo(want.pose, { duration: 0.7, arc: 0.9, delay: Number(want.key.slice(2)) * 0.012 });
       // Веер уезжает и возвращается плавно, карты чуть друг за другом.
       else if (handMoved && want.key.startsWith('c:') && state.hands[0].some((c) => c && `c:${cardLabel(c)}` === want.key)) {
-        void card.moveTo(want.pose, { duration: 0.45, delay: (want.key.length % 4) * 0.025 });
+        // Рука ложится на стол / поднимается в веер: небольшая дуга, карты чуть друг за другом.
+        void card.moveTo(want.pose, {
+          duration: handModeChanged ? 0.5 : 0.45,
+          arc: handModeChanged ? 0.35 : 0,
+          delay: (want.key.length % 4) * 0.03,
+        });
       } else void card.moveTo(want.pose, { duration: 0.18 });
     }
 
