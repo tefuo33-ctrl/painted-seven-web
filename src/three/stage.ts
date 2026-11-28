@@ -80,6 +80,8 @@ export interface Stage {
 const EYE_HEIGHT = 7.0;
 const EYE_DISTANCE = 11.2;
 const LOOK_HEIGHT = 0.5;
+/** Выше этой высоты камера оказывается над потолком комнаты (низ потолка — 21 в координатах игры). */
+const CEILING_HIDE_Y = 19;
 const VIEW_TURN = THREE.MathUtils.degToRad(18);
 
 export const WARDROBE_SPOT = new THREE.Vector3(0, 0, 16);
@@ -209,6 +211,11 @@ export function createStage(container: HTMLElement): Stage {
   // к исходному виду, чтобы после раздачи камера пришла ровно на место игрока.
   const director = new CameraDirector();
   const chandeliers: THREE.Object3D[] = [];
+  let ceiling: THREE.Object3D | null = null;
+  let sceneReady = false;
+  void location.ready.then(() => {
+    sceneReady = true;
+  });
   director.onModeChange = (mode) => {
     orbit.locked = mode !== 'gameplay';
     if (mode === 'toTop') orbit.reset();
@@ -333,6 +340,10 @@ export function createStage(container: HTMLElement): Stage {
           if (object) chandeliers.push(object);
         }
       }
+      // Потолок рисуется только снизу: камера над ним (вид сверху на вертикальном телефоне) смотрела бы
+      // на его верх и не видела стола — тогда потолок прячем.
+      if (!ceiling && sceneReady) ceiling = scene.getObjectByName('ceiling') ?? null;
+      if (ceiling) ceiling.visible = camera.position.y < CEILING_HIDE_Y;
       const showChandelier = director.height < 0.35;
       // На вертикальном телефоне глаза игрока на 5 единиц выше, чем на компьютере, — люстру
       // поднимаем на столько же: она висит над столом так же, как на компьютере, и не закрывает обзор.

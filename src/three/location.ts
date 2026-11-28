@@ -9,7 +9,8 @@ import { gfx, smooth } from './gfx';
 import { AMBIENT_COLOR, LANTERN_POSITIONS, SUN_COLOR, SUN_DIRECTION, loadSunsetScene, mergeStatic } from './sunset';
 import { METRE } from './table';
 
-const CEILING_Y = 12.5;
+/** Низ потолочных балок в координатах игры: (3.4 м − 0.72 м) · METRE; до него доходит цепь люстры. */
+const CEILING_Y = 19.6;
 /** Лампа включена: свет тёплый и ярче. */
 const LAMP_COLOR = new THREE.Color(0xffb35a);
 const LAMP_LIGHT = 64;

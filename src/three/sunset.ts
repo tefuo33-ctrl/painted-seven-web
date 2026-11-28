@@ -24,12 +24,12 @@ const SCENE_SHIFT = 2.4;
 /** На сколько метров терраса сдвинута вправо: стол с игроками в кадре на 5 % левее. */
 const SCENE_SIDE = 0.65;
 /**
- * Терраса и две боковые стены: справа — камин, слева — окна на закат (видны, когда игрок оглядывается).
+ * Терраса, потолок с балками и две боковые стены: справа — камин, слева — окна на закат (видны, когда игрок оглядывается).
  * back_room.glb (продолжение комнаты за спиной игрока: задняя стена, бильярд, шахматы) лежит в
  * public/models/scene, но не подключён: камера за столом не поворачивается назад, и он остался бы
  * невидимым, а стоит ~200 тыс. треугольников и 3 МБ загрузки. Включить — добавить в этот список.
  */
-const NEAR_FILES = ['terrace', 'fireplace_wall', 'left_wall'];
+const NEAR_FILES = ['terrace', 'fireplace_wall', 'left_wall', 'ceiling'];
 const FAR_FILES = ['bg_sky', 'bg_sea', 'bg_sun', 'bg_clouds', 'bg_far', 'bg_left_island', 'bg_right_town', 'bg_sailboat'];
 
 /** Перевод из метров сцены в координаты игры. */
@@ -105,7 +105,8 @@ export async function loadSunsetScene(): Promise<SunsetScene> {
     Promise.all(FAR_FILES.map(load)),
   ]);
   const near = sceneRoot();
-  nearModels.forEach((model) => {
+  nearModels.forEach((model, i) => {
+    model.name = NEAR_FILES[i]; // по имени (например, «ceiling») сцена находит часть комнаты
     prepare(model, true);
     near.inner.add(mergeStatic(model));
   });
