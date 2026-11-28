@@ -23,7 +23,13 @@ const BASE = `${import.meta.env.BASE_URL}models/scene/`;
 const SCENE_SHIFT = 2.4;
 /** На сколько метров терраса сдвинута вправо: стол с игроками в кадре на 5 % левее. */
 const SCENE_SIDE = 0.65;
-const NEAR_FILES = ['terrace'];
+/**
+ * Терраса и две боковые стены: справа — камин, слева — окна на закат (видны, когда игрок оглядывается).
+ * back_room.glb (продолжение комнаты за спиной игрока: задняя стена, бильярд, шахматы) лежит в
+ * public/models/scene, но не подключён: камера за столом не поворачивается назад, и он остался бы
+ * невидимым, а стоит ~200 тыс. треугольников и 3 МБ загрузки. Включить — добавить в этот список.
+ */
+const NEAR_FILES = ['terrace', 'fireplace_wall', 'left_wall'];
 const FAR_FILES = ['bg_sky', 'bg_sea', 'bg_sun', 'bg_clouds', 'bg_far', 'bg_left_island', 'bg_right_town', 'bg_sailboat'];
 
 /** Перевод из метров сцены в координаты игры. */
