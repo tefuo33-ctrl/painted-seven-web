@@ -75,7 +75,7 @@ LIGHT = dict(sun_energy=5.0, sun_color=(0.99, 0.73, 0.23),   # СОЛНЦЕ — 
              ambient="#8a3a3c", ambient_strength=1.5, exposure=0.0)   # тёплый свет закатного неба (оно у горизонта оранжевое)
 
 # Участки рельефа: центр в мире, размер, кубик, какие края уходят в воду.
-RIGHT = dict(loc=(390.0, 520.0, 0.0), size=(560.0, 720.0), voxel=2.5, fade=("left", "right", "back"),
+RIGHT = dict(loc=(390.0, 470.0, 0.0), size=(560.0, 820.0), voxel=2.5, fade=("left", "right", "back"),
              fade_band=(43.2, 86.4))   # гора продлена вправо и плавно сходит к морю; полосы — как до продления
 RIGHT_TREES = 220                        # деревья на правой (пустой) части горы
 ISLAND = dict(loc=(-415.0, 860.0, 0.0), size=(230.0, 190.0), voxel=2.0, fade=("left", "right", "front", "back"))
@@ -140,9 +140,12 @@ def _right_raw(wx, wy):
     taper = np.clip((690 - wx) / 210, 0, 1) ** 0.7
     h = h * taper + 18 * (fbm(wx, wy, 60, seed=13) - 0.3) * (1 - taper) * np.clip((wx - 470) / 40, 0, 1)
     # Спереди (ближний к нам край, y ≈ 160) за городом — тоже без обрыва: склон сходит к воде.
+    # Под городом склон тоже не обрывается: участок продлён к нам (до y = 60) и плавно сходит к воде до домов.
     behind_town = np.clip((wx - 215) / 45, 0, 1)
-    front = np.clip((wy - 162) / 240, 0, 1) ** 0.9
-    h = h * (1 - behind_town * (1 - front)) - 4 * behind_town * (1 - front)
+    front_far = np.clip((wy - 162) / 240, 0, 1) ** 0.9
+    front_town = np.clip((wy - 62) / 120, 0, 1) ** 0.9
+    front = front_town * (1 - behind_town) + front_far * behind_town
+    h = h * front - 4 * (1 - front)
     return np.where(s > 0, SEA_Z + np.maximum(h, -3), SEA_Z - 4)
 
 
@@ -194,7 +197,7 @@ def terrain(name, col, spec, z_top, fn, **kw):
 # ---------------------------------------------------------------------------
 def build_right(col, rng):
     """Город справа: рельеф + дворец на террасе в деревьях + ряды домов вдоль берега + зелень."""
-    ter, H, foam = terrain("BgRight_Terrain", col, RIGHT, SEA_Z + 165, right_height, seed=1)
+    ter, H, foam = terrain("BgRight_Terrain", col, RIGHT, SEA_Z + 165, right_height, seed=1, seabed=False)
     objs = [ter] + ([foam] if foam else [])
     lib = Library(col)
     for key, kw in bg_buildings.HOUSES.items():
@@ -238,7 +241,7 @@ def build_right(col, rng):
             y += d / 2 + rng.uniform(16, 50)          # дома ряда расходятся вдоль всего берега
 
     # Деревья по точкам кадра (как на картинке): ищем на склоне место, куда попадает низ дерева.
-    lx0, ly0 = RIGHT["loc"][0], RIGHT["loc"][1]
+    lx0, ly0 = 390.0, 520.0                          # опорные точки расстановки (как были)
     gx, gy = np.meshgrid(np.arange(SHORE_X + 4, lx0 + 180, 1.5), np.arange(ly0 - 340, TIP_Y, 1.5))
     gx, gy = gx.ravel(), gy.ravel()
     ok = right_s(gx, gy) > 4

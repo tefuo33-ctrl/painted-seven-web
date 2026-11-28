@@ -128,7 +128,7 @@ FOAM = Palette("BgFoam", ["#9a8cb4", "#b8aacc", "#d4c8e0", "#ece2f2", "#fbf4fa"]
 
 def build_terrain(name, col, voxel, size_x, size_y, z_top, height_fn, location,
                   rock="rock", grass="grass", sand="sand", seed=0, grass_slope=1.1, haze=0,
-                  fade=("left", "right", "front", "back"), shore=True, flat=False, fade_band=None):
+                  fade=("left", "right", "front", "back"), shore=True, flat=False, fade_band=None, seabed=True):
     """height_fn(x, y) -> высота поверхности (мировая Z) в ЛОКАЛЬНЫХ координатах участка.
     location — где центр участка в мире. fade — какие края плавно уходят под воду (видимые из камеры).
     shore — у берега камушки из воды и пена прибоя (отдельный объект).
@@ -154,6 +154,8 @@ def build_terrain(name, col, voxel, size_x, size_y, z_top, height_fn, location,
         foam_cells = (f1, f2)
     Hq = H[:, :, None]
     solid = g.Z < Hq
+    if not seabed:                                       # дно далеко от берега не нужно (под ним нет моря)
+        solid &= Hq >= SEA_Z - 3.5
     g.put(solid, MAT_ROCK)
     gx, gy = np.gradient(H, voxel)
     slope = np.hypot(gx, gy)[:, :, None]
