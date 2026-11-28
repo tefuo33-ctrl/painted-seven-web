@@ -367,7 +367,7 @@ def build_terrace(col):
     c2 = co.copy()
     col.objects.link(c2)
     c2.location = (col_x, 0, 0)
-    ar = arch.build(col, span=2 * col_x)[0]
+    ar = arch.build(col, span=2 * col_x, width=11.24)[0]       # до боковых стен комнаты
     ar.location = (0, 0, 0)
     objs += [co, c2, ar]
     # Лоза с цветами — только на правой колонне (как на картинке), на углу, который смотрит в кадр.
@@ -393,12 +393,9 @@ def build_terrace(col):
     # Вазоны — у колонн, перед концом балюстрады (как на картинке с террасы — у краёв кадра).
     ux = col_x - 0.40
     uy = -(balustrade.DEPTH / 2 + 0.04) - urn.PEDESTAL_HALF
-    for o in urn.build(col):
+    for o in urn.build(col):                                     # только слева: справа в углу — деревце у стены
         o.location = (-ux, uy, 0)
-        c = o.copy()
-        col.objects.link(c)
-        c.location = (ux, uy, 0)
-        objs += [o, c]
+        objs.append(o)
     # Пол из каменных плит: ряд швов — по передней кромке цоколя балюстрады, швы между балясинами.
     from parts import floor as floor_part
     fl = floor_part.build(col)[0]
@@ -574,8 +571,9 @@ def main():
         # Комната вокруг террасы: правая стена с камином, продолжение комнаты сзади, левая стена с окнами
         # (каждая — своя деталь в parts/, в игре — свой .glb). Добавляются после рендеров, чтобы превью фона
         # остались прежними.
-        from parts import back_room, fireplace_wall, left_wall
-        for name, part in (("RightWall", fireplace_wall), ("BackRoom", back_room), ("LeftWall", left_wall)):
+        from parts import back_room, ceiling, fireplace_wall, left_wall
+        for name, part in (("RightWall", fireplace_wall), ("BackRoom", back_room), ("LeftWall", left_wall),
+                           ("Ceiling", ceiling)):
             part.build(ps3d.collection(name))
     ps3d.save_blend(os.path.join(ps3d.BLEND_DIR, "background.blend"))
     print("OK background")

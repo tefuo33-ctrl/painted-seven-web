@@ -23,7 +23,7 @@ from parts import back_room as br, chair, fireplace_wall as fw
 STONE_VOXEL, VOXEL, FRONT, HEIGHT = fw.STONE_VOXEL, fw.VOXEL, fw.FRONT, fw.HEIGHT
 PLACE = (-5.34, -7.76)          # рамка стены → мир (поворот +90°): лицо стены на x = -5.22
 LENGTH = 14.52                  # от колонны у балюстрады (y = -0.5) до угла (y = -15.02)
-PILASTERS = [7.04, -7.04]       # по краям
+PILASTERS = []                  # у колонны — без пилястры, в заднем углу — угловой столб
 WINDOWS = [5.86, 3.06, 0.26, -2.54, -5.34]     # середины окон вдоль стены (мир: y = x - 7.76)
 WIN_HALF = 0.70                 # полуширина окна, м
 SILL = 0.50                     # подоконник
@@ -31,7 +31,7 @@ SPRING = 2.30                   # откуда начинается полукр
 LANTERNS = [4.46, 1.66, -1.14, -3.94]          # фонари между окнами
 BUST_X = 4.46
 GLOBE_X = -1.14
-PLANTS = [6.55, -6.55]
+PLANTS = [-6.4]                 # у балюстрады слева — вазон с розой, деревце не нужно
 DESK_X = -2.54
 CLOCK_X = -3.94
 SEED = 31

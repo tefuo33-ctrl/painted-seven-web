@@ -29,7 +29,7 @@ FLOOR_EXT = (11.24, 6.12)        # продолжение пола, м (швы �
 FLOOR_EXT_Y = -11.96             # середина продолжения по y (пол террасы кончается на y = -8.9)
 BACK_PLACE = (-0.26, -14.74)     # рамка задней стены → мир (поворот 180°); лицо стены на y = -14.62
 BACK_LENGTH = 10.72              # от левого края пола до правой стены
-BACK_PILASTERS = [5.14, 2.2, -5.14]
+BACK_PILASTERS = [2.2]           # по краям — угловые столбы (make_corner)
 RIGHT_PLACE = (5.22, -11.96)     # продолжение правой стены (как у fireplace_wall, поворот -90°)
 RIGHT_LENGTH = 6.12
 RIGHT_PILASTERS = [0.0]
@@ -378,6 +378,31 @@ def _light(name, hex_color, watts, loc, radius=0.08):
 
 
 # ---------------------------------------------------------------------------
+# Угловые столбы: в задних углах обе стены уходят в один каменный столб (как пилястра на два лица).
+# ---------------------------------------------------------------------------
+CORNERS = (("Corner_BackLeft", (-5.22, -14.62)), ("Corner_BackRight", (5.10, -14.62)))   # внутренние углы стен
+
+
+def make_corner(name, loc, rng):
+    g = Grid(STONE_VOXEL, size_xy=0.96, height=HEIGHT, size_y=0.96)
+    sq = lambda half, z0, z1: g.square_at(0, 0, half, z0, z1)
+    g.put(sq(0.36, 0.0, 3.20), 1)                      # столб (на 0.36 м в комнату от каждой стены)
+    g.put(sq(0.40, 0.0, 0.28), 1)                      # база
+    g.put(sq(0.40, 2.96, 3.20), 1)                     # капитель
+    g.put(sq(0.40, 3.20, 3.36), 1)                     # карниз — как у стен
+    g.put(sq(0.48, 3.36, 3.48), 1)
+    g.put(sq(0.44, 3.48, 3.60), 1)
+    s = g.mat == 1
+    fw._blocks(g, s & (g.Z < 2.96) & (g.Z > 0.28), rng, course=fw.COURSE * 2, block=200)
+    g.tint(s, +1)
+    g.tint(s & (g.Z > 2.96) & (g.Z < 3.0), -2)
+    g.tint(s & (g.Z > 3.2), +1)
+    g.noise(1, 0.16, 0.08, seed=SEED + 9, blot=2)
+    obj = g.build_mesh(name, {1: STONE}, _col())
+    obj.location = (loc[0], loc[1], 0)
+    return obj
+
+
 def _frame(col, name, loc, rot_z):
     e = bpy.data.objects.new(name, None)
     col.objects.link(e)
@@ -421,6 +446,7 @@ def build(col):
     for o in objs:
         o.parent = back
     roots.append(back)
+    roots += [make_corner(name, loc, rng) for name, loc in CORNERS]
     return roots
 
 

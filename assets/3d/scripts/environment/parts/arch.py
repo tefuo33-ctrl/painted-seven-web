@@ -26,11 +26,12 @@ from voxel import Grid
 VOXEL = column.VOXEL          # 4 см, как у колонны
 SPAN = 11.6                   # между центрами колонн, м (в сцене колонны стоят на x = ±5.8)
 SPRING_Z = column.HEIGHT      # арка начинается на верху плиты капители
-SPRING_ANGLE = 55.0           # под каким углом кольцо уходит от капители (90 — полукруг, меньше — положе)
-RING = 0.44                   # толщина кольца (длина клина), м
+SPRING_ANGLE = 55.0           # (считается само в geometry: дуга подбирается так, чтобы верх был на TOP_Z)
+TOP_Z = 3.60                  # верх арки с карнизом = потолок комнаты, м
+RING = 0.36                   # толщина кольца (длина клина), м
 STONE = 0.40                  # ширина клина по середине кольца, м (число клиньев считается само)
 DEPTH = 0.92                  # толщина арки вглубь — как плита капители, м
-WALL_ABOVE = 0.36             # стена над замковым камнем, м
+WALL_ABOVE = 0.08             # стена над замковым камнем, м
 CORNICE = 0.24                # высота карниза, м
 CHIPS = 0.03                  # доля сколов на рёбрах кольца
 SEED = 9
@@ -41,21 +42,23 @@ MAT_STONE = 1
 
 def geometry(span=SPAN):
     """Окружность арки: радиус по низу кольца, центр по высоте, вершина и верх стены."""
+    global SPRING_ANGLE
     half = span / 2 - column.CAPITAL[-1][0]          # кольцо начинается у внутреннего края плиты капители
-    a = math.radians(SPRING_ANGLE)
-    r_in = half / math.sin(a)
-    zc = SPRING_Z - r_in * math.cos(a)
-    apex = zc + r_in + RING
-    top = apex + WALL_ABOVE + CORNICE
+    top = TOP_Z
+    apex = top - CORNICE - WALL_ABOVE
+    rise = apex - RING - SPRING_Z                    # насколько низ кольца поднимается над капителями
+    r_in = (half * half + rise * rise) / (2 * rise)  # окружность через капители и вершину
+    zc = apex - RING - r_in
+    SPRING_ANGLE = math.degrees(math.asin(half / r_in))
     return half, r_in, zc, apex, top
 
 
-def make_grid(span=SPAN, seed=SEED):
+def make_grid(span=SPAN, seed=SEED, width=None):
     rng = np.random.default_rng(seed)
     v = VOXEL
     half, r_in, zc, apex, top = geometry(span)
     r_out = r_in + RING
-    g = Grid(v, size_xy=span, size_y=DEPTH + 4 * v, height=top - SPRING_Z + 2 * v, origin_z=SPRING_Z)
+    g = Grid(v, size_xy=width or span, size_y=DEPTH + 4 * v, height=top - SPRING_Z + 2 * v, origin_z=SPRING_Z)
     ay = np.abs(g.Y)
     r = np.sqrt(g.X ** 2 + (g.Z - zc) ** 2)
     ang = np.degrees(np.arctan2(g.Z - zc, g.X))       # 90 — вершина
@@ -123,8 +126,9 @@ def decorate(g, rng, r, ang, k, n, key_k, r_in, r_out, zc, top, ring, wall):
         g.cut(edge & (rng.random(g.mat.shape) < CHIPS))
 
 
-def build(col, span=SPAN, seed=SEED):
-    g = make_grid(span, seed)
+def build(col, span=SPAN, seed=SEED, width=None):
+    """width — ширина детали (больше пролёта: стена над колоннами доходит до боковых стен комнаты)."""
+    g = make_grid(span, seed, width)
     obj = g.build_mesh("Arch", {MAT_STONE: STONE_PAL}, col)
     half, r_in, zc, apex, top = geometry(span)
     print(f"Arch: пролёт {span:.2f} м, радиус {r_in:.2f} м, вершина кольца {apex:.2f} м, верх {top:.2f} м, "
