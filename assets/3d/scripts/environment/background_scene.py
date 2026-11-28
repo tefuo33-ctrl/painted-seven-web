@@ -571,6 +571,12 @@ def main():
         render(camera(c_pre, "TableCam", loc=TABLE_CAM["loc"], lens=18.0 / math.tan(math.radians(TABLE_CAM["hfov"] / 2)),
                       pitch_deg=TABLE_CAM["pitch"]),
                os.path.join(prev, "background_table.png"), (1448, 1086))
+        # Комната вокруг террасы: правая стена с камином, продолжение комнаты сзади, левая стена с окнами
+        # (каждая — своя деталь в parts/, в игре — свой .glb). Добавляются после рендеров, чтобы превью фона
+        # остались прежними.
+        from parts import back_room, fireplace_wall, left_wall
+        for name, part in (("RightWall", fireplace_wall), ("BackRoom", back_room), ("LeftWall", left_wall)):
+            part.build(ps3d.collection(name))
     ps3d.save_blend(os.path.join(ps3d.BLEND_DIR, "background.blend"))
     print("OK background")
 
