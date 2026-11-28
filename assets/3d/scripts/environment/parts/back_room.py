@@ -86,7 +86,20 @@ def _stone_grid(length, pilasters, size_y=0.8):
     return g, pil
 
 
-def _finish_stone(g, pil, rng, name):
+def cut_piers(g, frame):
+    """Убрать из стены (рамка frame = (место, поворот)) всё, что занимает угловой столб: в углу — только столб,
+    поверхности разных кусков не совпадают, и ничего не мерцает."""
+    (fx, fy), rot = frame
+    c, s = math.cos(rot), math.sin(rot)
+    WX, WY = fx + c * g.X - s * g.Y, fy + s * g.X + c * g.Y
+    h = pier_half(g.Z)
+    for cx, cy in PIERS.values():
+        g.cut((np.abs(WX - cx) < h) & (np.abs(WY - cy) < h))
+
+
+def _finish_stone(g, pil, rng, name, frame=None):
+    if frame:
+        cut_piers(g, frame)
     stone = g.mat == 1
     fw._blocks(g, stone & ~pil, rng)
     fw._blocks(g, stone & pil, rng, course=fw.COURSE * 2, block=200)
@@ -117,7 +130,7 @@ def make_back_wall(rng):
     opening = ((np.abs(g.X - dx) < r_in) & (g.Z < spring)) | ((rr < r_in) & (g.Z >= spring))
     g.cut(opening & (g.Y < F + 0.24))
     g.put(opening & (g.Y >= F + 0.24) & (g.Y < F + 0.28), 2)
-    return _finish_stone(g, pil, rng, "Back_Stone")
+    return _finish_stone(g, pil, rng, "Back_Stone", (BACK_PLACE, math.pi))
 
 
 def make_door():
@@ -380,18 +393,22 @@ def _light(name, hex_color, watts, loc, radius=0.08):
 # ---------------------------------------------------------------------------
 # Угловые столбы: в задних углах обе стены уходят в один каменный столб (как пилястра на два лица).
 # ---------------------------------------------------------------------------
-CORNERS = (("Corner_BackLeft", (-5.22, -14.62)), ("Corner_BackRight", (5.10, -14.62)))   # внутренние углы стен
+# Столб квадратный: от внешнего угла стен до 0.36 м внутрь комнаты от каждой стены.
+PIERS = {"Corner_BackLeft": (-5.24, -14.64), "Corner_BackRight": (5.12, -14.64)}
+PIER_PROFILE = [(0.42, 0.0, 0.28), (0.38, 0.28, 2.96), (0.42, 2.96, 3.36), (0.50, 3.36, 3.48), (0.46, 3.48, 3.60)]
+
+
+def pier_half(Z):
+    h = np.zeros_like(Z)
+    for half, z0, z1 in PIER_PROFILE:
+        h = np.where((Z >= z0) & (Z < z1), half, h)
+    return h
 
 
 def make_corner(name, loc, rng):
-    g = Grid(STONE_VOXEL, size_xy=0.96, height=HEIGHT, size_y=0.96)
-    sq = lambda half, z0, z1: g.square_at(0, 0, half, z0, z1)
-    g.put(sq(0.36, 0.0, 3.20), 1)                      # столб (на 0.36 м в комнату от каждой стены)
-    g.put(sq(0.40, 0.0, 0.28), 1)                      # база
-    g.put(sq(0.40, 2.96, 3.20), 1)                     # капитель
-    g.put(sq(0.40, 3.20, 3.36), 1)                     # карниз — как у стен
-    g.put(sq(0.48, 3.36, 3.48), 1)
-    g.put(sq(0.44, 3.48, 3.60), 1)
+    g = Grid(STONE_VOXEL, size_xy=1.04, height=HEIGHT, size_y=1.04)
+    for half, z0, z1 in PIER_PROFILE:
+        g.put(g.square_at(0, 0, half, z0, z1), 1)
     s = g.mat == 1
     fw._blocks(g, s & (g.Z < 2.96) & (g.Z > 0.28), rng, course=fw.COURSE * 2, block=200)
     g.tint(s, +1)
@@ -400,6 +417,22 @@ def make_corner(name, loc, rng):
     g.noise(1, 0.16, 0.08, seed=SEED + 9, blot=2)
     obj = g.build_mesh(name, {1: STONE}, _col())
     obj.location = (loc[0], loc[1], 0)
+    return obj
+
+
+def make_front_fill(name, x0, x1, rng):
+    """Кусок стены между концом боковой стены (y = -0.5) и аркой: от пола до арки, вокруг колонны — по её профилю."""
+    from parts import column
+    g = Grid(STONE_VOXEL, size_xy=x1 - x0, size_y=0.96, height=column.HEIGHT)
+    cx = (x0 + x1) / 2
+    g.put(np.ones(g.mat.shape, dtype=bool), 1)
+    col_x = 4.94 * (1 if cx > 0 else -1)
+    for half, z0, z1, _ in column.BASE + column.CAPITAL + [(column.SHAFT_HALF, *column.SHAFT_Z, False)]:
+        g.cut((np.abs(g.X + cx - col_x) < half) & (np.abs(g.Y + 0.02) < half) & g.zs(z0, z1))
+    fw._blocks(g, g.mat == 1, rng)
+    g.noise(1, 0.16, 0.08, seed=SEED + 11, blot=2)
+    obj = g.build_mesh(name, {1: STONE}, _col())
+    obj.location = (cx, -0.02, 0)
     return obj
 
 
@@ -426,7 +459,7 @@ def build(col):
     # Продолжение правой стены.
     right = _frame(col, "RightWallExt", RIGHT_PLACE, -math.pi / 2)
     g, pil = _stone_grid(RIGHT_LENGTH, RIGHT_PILASTERS)
-    _finish_stone(g, pil, rng, "RightExt_Stone").parent = right
+    _finish_stone(g, pil, rng, "RightExt_Stone", (RIGHT_PLACE, -math.pi / 2)).parent = right
     for o in [fw.make_sconce(-1.4, "RightExt_Lantern_L"), fw.make_sconce(1.4, "RightExt_Lantern_R")]:
         o.parent = right
     for dx in (-1.4, 1.4):
@@ -446,7 +479,7 @@ def build(col):
     for o in objs:
         o.parent = back
     roots.append(back)
-    roots += [make_corner(name, loc, rng) for name, loc in CORNERS]
+    roots += [make_corner(name, loc, rng) for name, loc in PIERS.items()]
     return roots
 
 

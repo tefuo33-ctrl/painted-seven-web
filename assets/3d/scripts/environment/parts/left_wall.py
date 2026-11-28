@@ -72,7 +72,7 @@ def make_wall(rng):
         g.cut(_window_hole(g, wx) & (g.Z >= SILL))
         g.tint((g.mat == 1) & arch & (rr > WIN_HALF + 0.08), +1)
         g.tint((g.mat == 1) & (np.abs(_rr(g, wx, SPRING) - WIN_HALF - 0.02) < 0.03) & (g.Z > SPRING) & (np.abs(g.X - wx) < 0.05), +2)   # замковый камень
-    return br._finish_stone(g, pil, rng, "Left_Stone")
+    return br._finish_stone(g, pil, rng, "Left_Stone", (PLACE, math.pi / 2))
 
 
 def make_window(wx, i):
@@ -238,7 +238,7 @@ def build(col):
         objs += fw.make_plant(x, f"Left_Plant{i + 1}", rng)
     for o in objs:
         o.parent = root
-    return [root]
+    return [root, br.make_front_fill("Left_FrontFill", -5.62, -5.22, rng)]
 
 
 def preview(objects, path):

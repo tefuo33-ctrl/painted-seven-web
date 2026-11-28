@@ -382,6 +382,8 @@ def build(col, place=True):
     if place:
         root.location = (PLACE[0], PLACE[1], 0)
         root.rotation_euler = (0, 0, -math.pi / 2)
+        from parts import back_room                       # кусок стены у колонны арки (щель под аркой)
+        return [root, back_room.make_front_fill("Wall_FrontFill", 5.10, 5.50, rng)]
     return [root]
 
 
