@@ -75,7 +75,9 @@ LIGHT = dict(sun_energy=5.0, sun_color=(0.99, 0.73, 0.23),   # СОЛНЦЕ — 
              ambient="#8a3a3c", ambient_strength=1.5, exposure=0.0)   # тёплый свет закатного неба (оно у горизонта оранжевое)
 
 # Участки рельефа: центр в мире, размер, кубик, какие края уходят в воду.
-RIGHT = dict(loc=(290.0, 520.0, 0.0), size=(360.0, 720.0), voxel=2.5, fade=("left", "back"))
+RIGHT = dict(loc=(390.0, 520.0, 0.0), size=(560.0, 720.0), voxel=2.5, fade=("left", "right", "back"),
+             fade_band=(43.2, 86.4))   # гора продлена вправо и плавно сходит к морю; полосы — как до продления
+RIGHT_TREES = 220                        # деревья на правой (пустой) части горы
 ISLAND = dict(loc=(-415.0, 860.0, 0.0), size=(230.0, 190.0), voxel=2.0, fade=("left", "right", "front", "back"))
 FAR_LEFT = dict(loc=(-1400.0, 2550.0, 0.0), size=(1500.0, 700.0), voxel=10.0, fade=("right", "front"))
 FAR_CAPE = dict(loc=(-960.0, 3500.0, 0.0), size=(520.0, 220.0), voxel=12.0, fade=("left", "right", "front", "back"))
@@ -133,7 +135,15 @@ def right_s(wx, wy):
 def _right_raw(wx, wy):
     s = right_s(wx, wy)
     h = 6 * np.clip(s / 4, 0, 1) + 0.55 * np.clip(s, 0, None) + 10 * (fbm(wx, wy, 30, seed=12) - 0.5) * np.clip(s / 30, 0, 1)
-    return np.where(s > 0, SEA_Z + np.minimum(h, 160), SEA_Z - 4)
+    h = np.minimum(h, 160)
+    # Дальше вправо (за прежним краем x = 470) гора не обрывается, а пологими холмами сходит вниз.
+    taper = np.clip((690 - wx) / 210, 0, 1) ** 0.7
+    h = h * taper + 18 * (fbm(wx, wy, 60, seed=13) - 0.3) * (1 - taper) * np.clip((wx - 470) / 40, 0, 1)
+    # Спереди (ближний к нам край, y ≈ 160) за городом — тоже без обрыва: склон сходит к воде.
+    behind_town = np.clip((wx - 215) / 45, 0, 1)
+    front = np.clip((wy - 162) / 240, 0, 1) ** 0.9
+    h = h * (1 - behind_town * (1 - front)) - 4 * behind_town * (1 - front)
+    return np.where(s > 0, SEA_Z + np.maximum(h, -3), SEA_Z - 4)
 
 
 def right_height(x, y):
@@ -177,7 +187,8 @@ def far_right_height(x, y):
 
 
 def terrain(name, col, spec, z_top, fn, **kw):
-    return build_terrain(name, col, spec["voxel"], *spec["size"], z_top, fn, spec["loc"], fade=spec["fade"], **kw)
+    return build_terrain(name, col, spec["voxel"], *spec["size"], z_top, fn, spec["loc"], fade=spec["fade"],
+                         fade_band=spec.get("fade_band"), **kw)
 
 
 # ---------------------------------------------------------------------------
@@ -287,8 +298,23 @@ def build_right(col, rng):
         objs.append(o)
         taken.append((x, y, 1.8))
         n += 1
+    # Лес на правой части горы, где нет домов (по просьбе Тима): деревья и кипарисы вразброс.
+    n, tries = 0, 0
+    keys = ["tree_round", "tree_wide", "tree_round", "cypress_tall", "cypress_small"]
+    while n < RIGHT_TREES and tries < 30000:
+        tries += 1
+        x, y = rng.uniform(250, 650), rng.uniform(ly0 - 330, TIP_Y - 20)
+        z = float(H(x, y))
+        if z < SEA_Z + 4 or right_s(np.array(x), np.array(y)) < 60 or not free(x, y, 4.0):
+            continue
+        key = keys[int(rng.integers(len(keys)))]
+        o = lib.place(key, (x, y, z - 0.6), int(rng.integers(4)))
+        o.scale = (rng.uniform(1.8, 2.8),) * 3
+        objs.append(o)
+        taken.append((x, y, 4.5))
+        n += 1
     lib.drop_unused()
-    print("right: houses", placed)
+    print("right: houses", placed, "forest", n)
     return objs
 
 

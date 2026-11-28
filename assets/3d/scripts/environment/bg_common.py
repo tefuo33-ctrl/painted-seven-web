@@ -95,10 +95,10 @@ def fbm(x, y, scale, seed=0, octaves=3):
 MAT_ROCK, MAT_GRASS, MAT_SAND = 1, 2, 3
 
 
-def _edge_fade(x, y, size_x, size_y, sides):
-    """1 внутри участка, плавно к 0 у тех краёв, которые видно из камеры (sides)."""
+def _edge_fade(x, y, size_x, size_y, sides, band=None):
+    """1 внутри участка, плавно к 0 у тех краёв, которые видно из камеры (sides). band — ширина полосы (м)."""
     e = np.ones_like(np.asarray(x, dtype=float))
-    fx, fy = 0.12 * size_x, 0.12 * size_y
+    fx, fy = band if band else (0.12 * size_x, 0.12 * size_y)
     if "left" in sides:
         e = np.minimum(e, (x + size_x / 2) / fx)
     if "right" in sides:
@@ -128,7 +128,7 @@ FOAM = Palette("BgFoam", ["#9a8cb4", "#b8aacc", "#d4c8e0", "#ece2f2", "#fbf4fa"]
 
 def build_terrain(name, col, voxel, size_x, size_y, z_top, height_fn, location,
                   rock="rock", grass="grass", sand="sand", seed=0, grass_slope=1.1, haze=0,
-                  fade=("left", "right", "front", "back"), shore=True, flat=False):
+                  fade=("left", "right", "front", "back"), shore=True, flat=False, fade_band=None):
     """height_fn(x, y) -> высота поверхности (мировая Z) в ЛОКАЛЬНЫХ координатах участка.
     location — где центр участка в мире. fade — какие края плавно уходят под воду (видимые из камеры).
     shore — у берега камушки из воды и пена прибоя (отдельный объект).
@@ -137,7 +137,7 @@ def build_terrain(name, col, voxel, size_x, size_y, z_top, height_fn, location,
     g = Grid(voxel, size_x, z_top - z_bottom, origin_z=z_bottom, size_y=size_y)
     X2, Y2 = g.X[:, :, 0], g.Y[:, :, 0]
     H = height_fn(X2, Y2)
-    H = (SEA_Z - 4) + (H - (SEA_Z - 4)) * _edge_fade(X2, Y2, size_x, size_y, fade)
+    H = (SEA_Z - 4) + (H - (SEA_Z - 4)) * _edge_fade(X2, Y2, size_x, size_y, fade, fade_band)
     rng = np.random.default_rng(seed + 50)
     foam_cells = None
     if shore:
@@ -183,7 +183,7 @@ def build_terrain(name, col, voxel, size_x, size_y, z_top, height_fn, location,
 
     def world_height(x, y):
         x, y = np.asarray(x) - lx, np.asarray(y) - ly
-        return (SEA_Z - 4) + (height_fn(x, y) - (SEA_Z - 4)) * _edge_fade(x, y, size_x, size_y, fade)
+        return (SEA_Z - 4) + (height_fn(x, y) - (SEA_Z - 4)) * _edge_fade(x, y, size_x, size_y, fade, fade_band)
 
     foam = None
     if foam_cells is not None:
