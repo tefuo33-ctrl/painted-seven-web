@@ -91,9 +91,11 @@ function pack(file) {
       usage.set(index, { mode: 'TRIANGLES', count: accessor.count, size });
       return;
     }
-    if (size % 4 !== 0 || size > 256) return;
-    if (view.byteStride !== undefined && view.byteStride !== size) return;
-    usage.set(index, { mode: 'ATTRIBUTES', count: accessor.count, size });
+    // Шаг вершины: квантованные нормали (3 байта) лежат с шагом 4 — сжимаем по шагу.
+    const stride = view.byteStride ?? size;
+    if (stride % 4 !== 0 || stride > 256 || stride < size) return;
+    if (view.byteLength !== stride * accessor.count) return;
+    usage.set(index, { mode: 'ATTRIBUTES', count: accessor.count, size: stride });
   });
 
   // Новый буфер: сжатые данные и несжатые (картинки) — в BIN; распакованный вид — «запасной» буфер 1.
