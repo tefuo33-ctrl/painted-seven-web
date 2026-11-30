@@ -35,7 +35,7 @@
       "pivot_m": [
         -0.3,
         0.0,
-        1.06
+        1.04
       ]
     },
     {
@@ -51,18 +51,63 @@
       "name": "hand_R",
       "parent": "forearm_R",
       "pivot_m": [
-        -0.3,
-        -0.18,
-        0.77
+        -0.29,
+        -0.17,
+        0.76
+      ]
+    },
+    {
+      "name": "finger1_R",
+      "parent": "hand_R",
+      "pivot_m": [
+        -0.36,
+        -0.2,
+        0.86
+      ]
+    },
+    {
+      "name": "finger2_R",
+      "parent": "hand_R",
+      "pivot_m": [
+        -0.32,
+        -0.2,
+        0.86
+      ]
+    },
+    {
+      "name": "finger3_R",
+      "parent": "hand_R",
+      "pivot_m": [
+        -0.28,
+        -0.2,
+        0.86
+      ]
+    },
+    {
+      "name": "finger4_R",
+      "parent": "hand_R",
+      "pivot_m": [
+        -0.24,
+        -0.2,
+        0.86
+      ]
+    },
+    {
+      "name": "thumb_R",
+      "parent": "hand_R",
+      "pivot_m": [
+        -0.22,
+        -0.2,
+        0.78
       ]
     },
     {
       "name": "upperarm_L",
       "parent": "torso",
       "pivot_m": [
-        0.29,
+        0.3,
         0.0,
-        1.06
+        1.04
       ]
     },
     {
@@ -78,9 +123,54 @@
       "name": "hand_L",
       "parent": "forearm_L",
       "pivot_m": [
-        0.31,
-        -0.03,
-        0.61
+        0.33,
+        -0.01,
+        0.64
+      ]
+    },
+    {
+      "name": "finger1_L",
+      "parent": "hand_L",
+      "pivot_m": [
+        0.38,
+        -0.04,
+        0.52
+      ]
+    },
+    {
+      "name": "finger2_L",
+      "parent": "hand_L",
+      "pivot_m": [
+        0.34,
+        -0.04,
+        0.52
+      ]
+    },
+    {
+      "name": "finger3_L",
+      "parent": "hand_L",
+      "pivot_m": [
+        0.3,
+        -0.04,
+        0.52
+      ]
+    },
+    {
+      "name": "finger4_L",
+      "parent": "hand_L",
+      "pivot_m": [
+        0.26,
+        -0.04,
+        0.52
+      ]
+    },
+    {
+      "name": "thumb_L",
+      "parent": "hand_L",
+      "pivot_m": [
+        0.24,
+        -0.04,
+        0.6
       ]
     },
     {
@@ -148,9 +238,19 @@
         "M_body__upperarm_R",
         "M_body__forearm_R",
         "M_body__hand_R",
+        "M_body__finger1_R",
+        "M_body__finger2_R",
+        "M_body__finger3_R",
+        "M_body__finger4_R",
+        "M_body__thumb_R",
         "M_body__upperarm_L",
         "M_body__forearm_L",
         "M_body__hand_L",
+        "M_body__finger1_L",
+        "M_body__finger2_L",
+        "M_body__finger3_L",
+        "M_body__finger4_L",
+        "M_body__thumb_L",
         "M_body__thigh_R",
         "M_body__shin_R",
         "M_body__foot_R",
@@ -179,10 +279,19 @@
         "M_shirt_sleeves__upperarm_R",
         "M_shirt_sleeves__forearm_R",
         "M_shirt_sleeves__upperarm_L",
-        "M_shirt_sleeves__forearm_L",
-        "M_shirt_sleeves__hand_L"
+        "M_shirt_sleeves__forearm_L"
       ],
       "default": false,
+      "tint": [
+        "shirt"
+      ]
+    },
+    {
+      "item": "collar",
+      "objects": [
+        "M_collar__torso"
+      ],
+      "default": true,
       "tint": [
         "shirt"
       ]
@@ -196,8 +305,7 @@
         "M_jacket_double__upperarm_R",
         "M_jacket_double__forearm_R",
         "M_jacket_double__upperarm_L",
-        "M_jacket_double__forearm_L",
-        "M_jacket_double__hand_L"
+        "M_jacket_double__forearm_L"
       ],
       "default": true,
       "tint": [
@@ -214,8 +322,7 @@
         "M_jacket_single__upperarm_R",
         "M_jacket_single__forearm_R",
         "M_jacket_single__upperarm_L",
-        "M_jacket_single__forearm_L",
-        "M_jacket_single__hand_L"
+        "M_jacket_single__forearm_L"
       ],
       "default": false,
       "tint": [
@@ -232,8 +339,7 @@
         "M_jacket_single_stripe__upperarm_R",
         "M_jacket_single_stripe__forearm_R",
         "M_jacket_single_stripe__upperarm_L",
-        "M_jacket_single_stripe__forearm_L",
-        "M_jacket_single_stripe__hand_L"
+        "M_jacket_single_stripe__forearm_L"
       ],
       "default": false,
       "tint": [
@@ -370,12 +476,12 @@
     "unimpressed"
   ],
   "default_colors": {
-    "jacket": "#f2e4c4",
-    "trousers": "#f2e4c4",
+    "jacket": "#ead2a6",
+    "trousers": "#ead2a6",
     "shirt": "#f4f1ea",
-    "tie": "#141418",
-    "hair": "#22140c",
-    "shoes": "#141416"
+    "tie": "#121214",
+    "hair": "#2a1c12",
+    "shoes": "#221811"
   },
-  "notes": "Рукава рубашки (shirt_sleeves) и рукава пиджака не носятся вместе: с пиджаком прячь shirt_sleeves."
+  "notes": "Рукава рубашки (shirt_sleeves) и рукава пиджака не носятся вместе: с пиджаком прячь shirt_sleeves. Пальцы: finger1..4_R/L и thumb_R/L — шарниры на костяшках, сгибать по x."
 }
