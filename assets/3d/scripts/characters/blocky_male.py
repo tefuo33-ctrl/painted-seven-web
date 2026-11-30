@@ -59,7 +59,7 @@ SQUARE = Palette("BlockSquare", ["#c8c4bc", "#e4e0d8", "#f6f4ee", "#ffffff"], ba
 
 # Цвета по умолчанию (как на референсе: кремовый двубортный костюм, белая рубашка, чёрный галстук).
 COLORS = {"jacket": "#f2e4c4", "trousers": "#f2e4c4", "shirt": "#f4f1ea", "tie": "#141418",
-          "hair": "#3a2618", "shoes": "#141416"}
+          "hair": "#22140c", "shoes": "#141416"}
 
 # Ткань: шаги светотени маленькие — цвет вещи ровный, как на референсе (объём даёт свет сцены).
 CLOTH = ["#8c8c8c", "#a2a2a2", "#b4b4b4", "#c4c4c4", "#d2d2d2", "#dedede", "#e8e8e8", "#f1f1f1", "#f8f8f8",
@@ -129,8 +129,8 @@ FACE_Y = -9                   # передний слой лица
 # Голова по рядам (как на референсе): (z, полуширина, перед y, зад y). Скулы шире всего, челюсть
 # сужается ступеньками к круглому подбородку, макушка скруглена.
 HEAD_ROWS = [
-    (57, 5, -8, 3), (58, 7, -9, 4), (59, 8, -9, 5), (60, 8, -9, 6), (61, 9, -9, 7), (62, 9, -9, 8), (63, 9, -9, 8),
-] + [(z, 9, -9, 9) for z in range(64, 77)] + [(77, 9, -8, 9), (78, 8, -8, 8), (79, 7, -7, 7)]
+    (56, 7, -8, 4), (57, 8, -9, 5), (58, 9, -9, 6), (59, 9, -9, 7), (60, 9, -9, 8),
+] + [(z, 9, -9, 9) for z in range(61, 77)] + [(77, 9, -8, 9), (78, 8, -8, 8), (79, 7, -7, 7)]
 
 # Поза рук (в кубиках): плечо S, локоть E, запястье W. Правая (x < 0) держит карты у груди,
 # левая опущена, кулак у бедра — как на референсе. Рука — «трубка» со скруглённым локтем.
@@ -138,8 +138,8 @@ ARMS = {
     "R": dict(S=(-15.0, 0.0, 53.0), E=(-15.0, 0.0, 38.5), W=(-15.0, -9.0, 38.5), hand_dir=(0.0, -0.25, 1.0)),
     "L": dict(S=(14.5, 0.0, 53.0), E=(15.0, -0.5, 41.5), W=(15.5, -1.5, 30.5)),
 }
-ARM_R = (2.7, 2.5)              # толщина (радиус) плеча и предплечья, кубики
-HAND = (7.0, 5.0, 4.0)          # кисть: длина, ширина, толщина
+ARM_R = (3.0, 2.8)              # толщина (радиус) плеча и предплечья, кубики
+HAND = (7.0, 7.0, 4.0)          # кисть: длина, ширина (4 пальца с бороздками), толщина
 
 
 def _cells(G):
@@ -168,6 +168,7 @@ def hand_frame(arm):
 
 
 def hand_mask(G, arm):
+    """Кулак: ладонь, 4 пальца полосками спереди (бороздки между ними) и большой палец сбоку."""
     X, Y, Z = _cells(G)
     W, d, s, n = hand_frame(arm)
     px, py, pz = X - W[0], Y - W[1], Z - W[2]
@@ -175,15 +176,25 @@ def hand_mask(G, arm):
     b = px * s[0] + py * s[1] + pz * s[2]
     c = px * n[0] + py * n[1] + pz * n[2]
     L, w, t = HAND
-    fist = (a >= -0.5) & (a < L) & (np.abs(b) < w / 2) & (np.abs(c) < t / 2)
-    fist &= ~((a >= L - 1.2) & (np.abs(b) >= w / 2 - 1) & (np.abs(c) >= t / 2 - 1))       # скруглённые костяшки
-    thumb = (a >= 1) & (a < 5) & (np.abs(b) < 1.2) & (c >= t / 2 - 0.5) & (c < t / 2 + 1.2)
-    return fist | thumb, a, c
+    palm = (a >= -0.5) & (a < L - 1) & (np.abs(b) < w / 2) & (c >= -t / 2 + 1) & (c < t / 2)
+    col = np.floor(b + w / 2)                                         # 0…6 поперёк кисти
+    fingers = (a >= 0.5) & (a < L) & np.isin(col, [0, 2, 4, 6]) & (c >= -t / 2) & (c < -t / 2 + 1)
+    fingers |= (a >= L - 1) & (a < L) & (np.abs(b) < w / 2) & (c >= -t / 2) & (c < t / 2 - 1)   # согнутые кончики
+    thumb = (a >= 1) & (a < 5) & (b >= -w / 2 - 1.2) & (b < -w / 2) & (c >= -t / 2) & (c < 0.5)
+    return palm | fingers | thumb, a, c
+
+
+SHOULDER_TOP = {6: 56, 7: 56, 8: 56, 9: 56, 10: 55, 11: 55, 12: 55, 13: 55, 14: 54, 15: 54, 16: 53, 17: 52,
+                18: 50, 19: 48}
 
 
 def shoulder_cut(G, lift):
-    """Скат плеча ступеньками: от шеи (|x| = 6) вниз к руке. lift — на сколько кубиков выше (слой одежды)."""
-    return (G.AX >= 6) & (G.Z >= 54 + lift - np.floor(np.maximum(0, G.AX - 6) * 0.55)) & (G.Z < 60)
+    """Линия плеч (верх пиджака) по столбцам: lift = 2 — пиджак, 1 — рубашка, 0 — тело (ниже на 1–2 кубика)."""
+    top = np.full(G.Z.shape, 99)
+    for ax, z in SHOULDER_TOP.items():
+        top = np.where(G.AX == ax, z, top)
+    top = np.where(G.AX > 19, 46, top)
+    return (G.AX >= 6) & (G.Z >= top - 2 + lift) & (G.Z < 62)
 
 
 def hand_b(G, arm):
@@ -200,13 +211,14 @@ def body_parts(G):
         row = (G.Z == z) & (G.AX < hw) & (G.Y >= y0) & (G.Y < y1)
         row &= ~((G.AX == hw - 1) & ((G.Y == y0) | (G.Y == y1 - 1)))                       # скруглённые рёбра
         head |= row
-    head |= G.mbox(9, 10, -1, 2, 63, 70)                                                    # уши
-    head |= G.mbox(10, 11, 0, 2, 64, 69)
-    head |= G.box(-1, 1, -11, -9, 63, 68) & ~((G.Y == -11) & (G.Z >= 66))                  # нос
+    head |= G.mbox(9, 10, -1, 2, 62, 68)                                                    # уши
+    head |= G.mbox(10, 11, 0, 2, 63, 67)
+    head |= G.box(-1, 1, -10, -9, 61, 66)                                                   # спинка носа
+    head |= G.box(-1, 1, -11, -10, 61, 63)                                                  # кончик носа
     p["head"] = head
-    p["neck"] = G.box(-4, 4, -4, 3, 54, 60)
-    torso = G.box(-10, 10, -5, 5, WAIST_Z, 55) | G.box(-10, 10, -6, 5, 44, 54)              # грудь чуть вперёд
-    torso |= G.box(-11, 11, -5, 5, 50, 55)                                                 # плечи
+    p["neck"] = G.box(-4, 4, -4, 3, 52, 58)
+    torso = G.box(-10, 10, -5, 5, WAIST_Z, 54) | G.box(-10, 10, -6, 5, 44, 53)              # грудь чуть вперёд
+    torso |= G.box(-12, 12, -5, 5, 49, 54)                                                 # плечи
     p["torso"] = torso & ~shoulder_cut(G, 0)
     p["pelvis"] = G.box(-9, 9, -5, 5, 28, WAIST_Z)
     p["upper"], p["fore"], p["hand"] = G.empty(), G.empty(), G.empty()
@@ -218,7 +230,7 @@ def body_parts(G):
         hm, _, _ = hand_mask(G, arm)
         up = (du < ARM_R[0]) & sidem
         fo = (df < ARM_R[1]) & (tf <= 1.0) & ~up & sidem
-        p["upper"] |= (up | (G.mbox(9, 14, -3, 3, 49, 55) & sidem)) & ~shoulder_cut(G, 0)
+        p["upper"] |= (up | (G.mbox(10, 16, -3, 3, 48, 54) & sidem)) & ~shoulder_cut(G, 0)
         p["fore"] |= fo
         p["hand"] |= hm & ~up & ~fo & sidem
         p["fore_t"] = np.where(sidem & (df < ARM_R[1] + 2.5), tf, p["fore_t"])
@@ -232,7 +244,7 @@ def body_parts(G):
 SEGMENTS = [
     ("pelvis", None, (0, 0, 32)),
     ("torso", "pelvis", (0, 0, WAIST_Z)),
-    ("head", "torso", (0, 0, 57)),
+    ("head", "torso", (0, 0, 56)),
     ("upperarm_R", "torso", ARMS["R"]["S"]), ("forearm_R", "upperarm_R", ARMS["R"]["E"]), ("hand_R", "forearm_R", ARMS["R"]["W"]),
     ("upperarm_L", "torso", ARMS["L"]["S"]), ("forearm_L", "upperarm_L", ARMS["L"]["E"]), ("hand_L", "forearm_L", ARMS["L"]["W"]),
     ("thigh_R", "pelvis", (-5, 0, 28)), ("shin_R", "thigh_R", (-5, 0, 16)), ("foot_R", "shin_R", (-5, 0, HEM_Z)),
@@ -248,8 +260,8 @@ def segment_of(G, P=None):
 
     def put(mask, name):
         seg[mask & (seg < 0)] = names.index(name)
-    core = dil(G.box(-11, 11, -6, 5, 24, 56), 2)                       # туловище с пиджаком
-    put(G.Z >= 57, "head")
+    core = dil(G.box(-12, 12, -6, 5, 24, 54), 2) & ~((G.AX >= 14) & (G.Z < 52))   # туловище с пиджаком
+    put(G.Z >= 56, "head")
     for side, arm in ARMS.items():
         sm = (~left) if side == "R" else left
         du, _ = seg_dist(G, arm["S"], arm["E"])
@@ -311,37 +323,35 @@ def make_body(G, P):
     it.put(skin, 1, SKIN)
     Z, AX, Y = G.Z, G.AX, G.Y
     it.tint(P["head"] & (AX >= 7) & (Y > -6), -1)                       # бока головы в тени
-    it.tint(P["head"] & (Z <= 58), -1)                                  # челюсть
-    it.tint(P["head"] & (Z == 62) & (AX <= 1) & (Y <= -8), -1)          # тень под носом
+    it.tint(P["head"] & (Z <= 57), -1)                                  # челюсть
+    it.tint(P["head"] & (Z == 60) & (AX <= 1) & (Y <= -8), -1)          # тень под носом
     it.tint(P["head"] & (Y == -11), +1)                                 # кончик носа
+    it.tint(P["head"] & (Y <= -10) & (G.X == -1), -1)                   # бок носа в тени
     it.tint(P["head"] & (AX >= 9), -1)                                  # уши
     it.tint(P["neck"], -2)
-    for side, arm in ARMS.items():                                      # пальцы: полоски поперёк кулака
+    for side, arm in ARMS.items():                                      # пальцы: кончики и большой палец
         hm, a, c = hand_mask(G, arm)
-        _, b = hand_b(G, arm)
-        frontc = c <= -HAND[2] / 2 + 1.0                                # сторона пальцев
-        it.tint(P["hand"] & hm & frontc & (a >= 2.5) & np.isin(np.floor(b + HAND[1] / 2), [1, 3]), -2)   # бороздки
-        it.tint(P["hand"] & hm & (a >= HAND[0] - 1.5), -1)              # костяшки
-        it.tint(P["hand"] & hm & (c >= HAND[2] / 2 - 0.5), +1)          # большой палец светлее
+        it.tint(P["hand"] & hm & (a >= HAND[0] - 1), -1)                # согнутые кончики пальцев
+        it.tint(P["hand"] & hm & (c < -HAND[2] / 2 + 1) & (a < HAND[0] - 1), +1)   # пальцы светлее ладони
     return it
 
 
 def make_shirt(G, P):
-    torso_core = P["torso"] | (P["neck"] & (G.Z < 58)) | P["pelvis"]
+    torso_core = P["torso"] | (P["neck"] & (G.Z < 56)) | P["pelvis"]
     t = Item("shirt", "body", G)
-    s = dil(torso_core) & (G.Z >= WAIST_Z) & (G.Z < 58) & ~(shoulder_cut(G, 1) & (G.AX >= 6))
-    s &= ~(G.box(-1, 1, -12, -3, 55, 58))                               # ворот чуть расстёгнут под узлом
+    s = dil(torso_core) & (G.Z >= WAIST_Z) & (G.Z < 56) & ~(shoulder_cut(G, 1) & (G.AX >= 6))
     vw = v_width(G.Z)
-    panel = dil(s) & ~s & (G.Y <= -6) & (G.AX < vw) & (G.Z >= BUTTON_Z) & (G.Z < 56)   # в вырезе пиджака
+    panel = dil(s) & ~s & (G.Y <= -6) & (G.AX < vw) & (G.Z >= BUTTON_Z) & (G.Z < 54)   # в вырезе пиджака
     s = s | panel
     t.put(s, 1, tint("shirt"))
-    t.tint(s & (G.Z >= 55), +1)                                         # воротник
-    # Уголки воротника — поверх рубашки, по бокам от узла галстука (видны в вырезе пиджака).
-    collar = dil(s) & ~s & (G.Y <= -6) & (((G.AX >= 2) & (G.AX < 4) & (G.Z >= 53) & (G.Z < 57))
-                                        | ((G.AX == 2) & (G.Z == 52)))
+    t.tint(s & (G.Z >= 54), +1)                                         # воротник
+    # Уголки воротника — поверх рубашки, по бокам от узла галстука, острием вниз.
+    collar = dil(s) & ~s & (G.Y <= -7) & (((G.AX >= 1) & (G.AX < 4) & (G.Z >= 53) & (G.Z < 56))
+                                        | ((G.AX >= 2) & (G.AX < 4) & (G.Z == 52)) | ((G.AX == 3) & (G.Z == 51)))
+    collar &= ~((G.AX < 1))
     t.put(collar, 1, tint("shirt"))
-    t.tint(collar & (G.Z >= 55), +1)
-    t.tint(s & (G.AX == 0) & (G.Y <= -6) & (G.Z < 55), -1)              # планка
+    t.tint(collar, +1)
+    t.tint(s & (G.AX == 0) & (G.Y <= -6) & (G.Z < 53), -1)              # планка
     sl = Item("shirt", "sleeves", G)
     sleeve = dil(P["upper"] | P["fore"]) & ~s & ~P["hand"] & ((P["fore_t"] < 1.0) | (P["fore_t"] > 8)) & ~shoulder_cut(G, 1)
     sl.put(sleeve, 1, tint("shirt"))
@@ -356,14 +366,14 @@ def v_width(Z):
 def make_jacket(G, P, shirt_torso, double=True, striped=False):
     j = Item("jacket", ("double" if double else "single") + ("_stripe" if striped else ""), G)
     Z, AX, Y, X = G.Z, G.AX, G.Y, G.X
-    core = P["torso"] | P["pelvis"] | G.box(-9, 9, -5, 5, 26, 28) | (P["neck"] & (Z < 56))   # полы до бёдер
+    core = P["torso"] | P["pelvis"] | G.box(-9, 9, -5, 5, 26, 28) | (P["neck"] & (Z < 54))   # полы до бёдер
     body = dil(core, 2) & (Z >= 26) & (Z < 56) & ~shoulder_cut(G, 2)
-    body |= dil(P["neck"], 2) & (Y >= 0) & (Z >= 54) & (Z < 58)                   # воротник сзади
+    body |= dil(P["neck"], 2) & (Y >= 0) & (Z >= 53) & (Z < 57)                   # воротник сзади
     vw = v_width(Z)
     opening = (Y <= -6) & (AX < vw) & (Z >= BUTTON_Z)
     body &= ~opening
-    lapel = dil(body) & ~body & ~dil(shirt_torso, 0) & (Y <= -6) & (AX >= vw) & (AX < vw + 4) & (Z >= BUTTON_Z) & (Z < 56)
-    lapel &= ~((Z >= 52) & (Z < 54) & (AX >= vw + 1.5))                           # вырез на лацкане
+    lapel = dil(body) & ~body & ~dil(shirt_torso, 0) & (Y <= -6) & (AX >= vw) & (AX < vw + 4) & (Z >= BUTTON_Z) & (Z < 55)
+    lapel &= ~((Z >= 51) & (Z < 53) & (AX >= vw + 1.5))                           # вырез на лацкане
     body |= lapel
     ft = P["fore_t"]
     arm_d = dil(P["upper"] | P["fore"]) & ~body & ~P["hand"] & ~shoulder_cut(G, 2)
@@ -386,17 +396,26 @@ def make_jacket(G, P, shirt_torso, double=True, striped=False):
         j.tint(m & (G.X % 3 == 0) & ~lapel, +2)
     j.tint(m & ~lapel & (G.Y <= -6) & np.isin(G.AX, [6]) & (Z < BUTTON_Z) & (Z >= 30), -1)   # складка от пуговиц
     j.tint(m & sleeve & np.isin(G.Z, [36, 37]) & (G.Y <= -3), -1)                    # складки на рукаве
-    f = front(j.mat > 0)
     if double:
-        for x in (-4, 3):
-            for z in (36, 41):
-                j.put(f & (X == x) & (Z == z), 3, BUTTON)
-        j.tint(m & f & (X == 1) & (Z < BUTTON_Z) & (Z >= 26), -2)                 # край запаха
+        # Запах: правая пола (x ≥ -5) лежит поверх — на кубик выше, с краем-ступенькой.
+        outer = dil(j.mat > 0) & ~(j.mat > 0) & (Y <= -7)
+        flap = outer & (X >= -5) & (X < 12) & (Z >= 26) & (Z < BUTTON_Z)
+        j.put(flap, 1, tint("jacket"))
+        j.tint(flap & (X == -5), -2)                                              # край запаха
+        j.tint(flap & (Z == 26), -1)
     else:
-        j.put(f & (X == 0) & (Z == BUTTON_Z - 2), 3, BUTTON)
-        j.tint(m & f & (AX == 0) & (Z < BUTTON_Z - 2), -2)
-    # Платок в нагрудном кармане (левая сторона персонажа, x > 0).
-    outer = dil(j.mat > 0) & ~(j.mat > 0) & (Y <= -7)
+        f0 = front(j.mat > 0)
+        j.tint((j.mat == 1) & f0 & (AX == 0) & (Z < BUTTON_Z - 2), -2)
+    # Всё «поверх ткани» — отдельными кубиками: пуговицы, клапаны карманов, нагрудный карман, платок.
+    outer = dil(j.mat > 0) & ~(j.mat > 0) & (Y <= -7) & ~dil(shirt_torso)
+    btn = [(-7, 44), (6, 44), (-4, 39), (3, 39), (-4, 34), (3, 34)] if double else [(0, BUTTON_Z - 2), (0, 37)]
+    for x, z in btn:
+        j.put(outer & (X == x) & (Z == z), 3, BUTTON)
+    flaps = outer & (AX >= 6) & (AX < 11) & (Z == 33)
+    j.put(flaps, 1, tint("jacket"))
+    j.tint(flaps, -1)
+    welt = outer & (X >= 4) & (X < 9) & (Z == 47)
+    j.put(welt, 1, tint("jacket"))
     sq = outer & (((X >= 5) & (X < 9) & (Z == 48)) | ((X >= 6) & (X < 9) & (Z == 49)) | ((X == 7) & (Z == 50)))
     j.put(sq, 4, SQUARE)
     return j, body
@@ -406,12 +425,12 @@ def make_tie(G, P, shirt_torso):
     t = Item("tie", "", G)
     Z, AX, X = G.Z, G.AX, G.X
     layer = dil(shirt_torso) & ~shirt_torso & (G.Y <= -7)
-    width = np.ones_like(Z)
-    blade = layer & (AX < width) & (Z >= BUTTON_Z - 1) & (Z < 54)
-    knot = layer & (AX < 2) & (Z >= 54) & (Z < 57)
+    blade = layer & (AX < 1) & (Z >= BUTTON_Z - 1) & (Z < 52)
+    blade |= layer & (AX < 2) & (AX >= 1) & (Z >= BUTTON_Z) & (Z < 48) & (G.X >= 0)   # лезвие чуть шире книзу
+    knot = layer & (AX < 1) & (Z >= 52) & (Z < 55) | layer & (AX == 1) & (Z == 53)
     t.put(blade | knot, 1, tint("tie"))
     t.tint(knot, +1)
-    t.tint(blade & (Z == 53), -2)
+    t.tint(blade & (Z == 51), -2)
     t.tint(blade & (X == 0) & (Z < 51), -1)                                       # складка по середине
     return t
 
@@ -438,34 +457,31 @@ def make_shoes(G, P):
 
 
 def make_hair_curly(G, P):
-    """Кудри как на референсе: пышная шапка выше и шире головы, из «клубков» 2×2×2 — неровный край,
-    тёмные ямки между завитками; по бокам — до очков, надо лбом — неровная чёлка."""
+    """Кудри как на референсе: пышная шапка (сверху на 4–5 кубиков), вся из отдельных пучков 2×2;
+    у каждого пучка свой оттенок, между пучками тёмные ямки; надо лбом — пучки свисают на край лба,
+    по бокам — до уха, сзади — до шеи."""
     t = Item("hair", "curly", G)
     rng = np.random.default_rng(SEED + 5)
     H = P["head"]
     Z, Y, AX, X = G.Z, G.Y, G.AX, G.X
-    # Линия роста: надо лбом (лоб — 4 ряда над бровями), на висках до очков, сзади — до шеи.
-    line = np.where(Y <= -7, 75, np.where(Y >= 3, 60, np.where(Y >= -2, 69, 71)))
-    vol = (dil(H, 3) & (Z >= 74)) | (dil(H, 3) & (Z >= line) & (Y > -8))
-    vol |= G.box(-12, 12, -9, 12, 77, 88) & (((X + 0.5) / 11.5) ** 2 + ((Y - 1.0) / 10.8) ** 2 + ((Z - 77) / 10.5) ** 2 < 1)
-    vol &= ~H
-    blk = rng.random((NX // 2 + 2, NY // 2 + 2, NZ // 2 + 2))
-    bi, bj, bk = (G.X + 30) // 2 % blk.shape[0], (G.Y + 20) // 2 % blk.shape[1], G.Z // 2 % blk.shape[2]
-    w = blk[bi, bj, bk]
-    edge = vol & ~dil(H, 3)
-    hair = vol & ~(edge & (w < 0.42))
-    bump = dil(hair) & ~hair & ~H & (Z >= 72) & (w > 0.74) & (Y > -12)
-    hair |= bump
-    fringe = dil(hair) & ~H & (Y <= -10) & (Z >= 74) & (Z < 76) & (w > 0.45) & (AX < 9)
-    hair |= fringe
-    hair &= ~((Y <= -10) & (Z < 74))
+    line = np.where(Y <= -7, 75, np.where(Y >= 3, 62, np.where(Y >= -2, 66, 69)))   # линия роста
+    bx, by, bz = (X + 40) // 2, (Y + 40) // 2, (Z + 1) // 2
+    key = bx * 10007 + by * 101 + bz
+    uniq, inv = np.unique(key, return_inverse=True)
+    sel = rng.random(len(uniq))[inv.reshape(key.shape)]                             # у каждого пучка своё число
+    base = dil(H, 2) & ~H & (Z >= line)
+    dome = dil(H, 4) & ~H & (Z >= 77) & (Y > -11)                                   # объём сверху
+    hair = base | (dome & ~(~dil(H, 3) & (sel < 0.35)))
+    outer = dil(hair) & ~hair & ~H & (Z >= line - 1) & (Y > -12)
+    hair |= outer & (sel > 0.55)                                                    # пучки торчат наружу
+    fringe = (Y >= -11) & (Y < -9) & (Z >= 73) & (Z < 76) & (AX < 9) & (sel > 0.5) & ~H
+    hair |= fringe & dil(hair)                                                      # пучки на край лба
+    hair &= ~((Y <= -10) & (Z < 73))
     t.put(hair, 1, tint("hair"))
-    parity = ((G.X // 2 + G.Y // 2 + G.Z // 2) % 2 == 0)
-    t.tint(hair & parity & ~dil(H, 1), -1)                                          # ямки между клубками
-    t.tint(hair & (w > 0.8), +1)
-    t.tint(hair & (Z >= 82), +1)
-    t.tint(hair & (Z < 70), -1)
-    t.tint(hair & ~parity & (Z >= 76) & ~dil(H, 2), +1)                             # верхушки завитков
+    tone = np.floor(sel * 4).astype(int) - 2                                       # -2 … +1
+    t.shade[hair] += tone[hair].astype(np.int16)
+    t.tint(hair & ((X // 2 + Y // 2 + (Z + 1) // 2) % 2 == 0), -1)                  # ямки между пучками
+    t.tint(hair & (Z >= 81), +1)
     return t
 
 
@@ -473,13 +489,13 @@ def make_glasses(G, P):
     t = Item("glasses", "sunglasses", G)
     Z, X, Y, AX = G.Z, G.X, G.Y, G.AX
     ly = FACE_Y - 1
-    lens = (Y == ly) & (AX >= 1) & (AX < 9) & (Z >= 64) & (Z < 69) & ~((AX >= 7) & (Z == 64))
-    rim = lens & ((Z == 68) | (AX == 8) | (AX == 1))
-    bridge = (Y == ly) & (AX < 1) & (Z >= 67) & (Z < 69)
-    temple = (AX == 9) & (Z == 68) & (Y >= ly) & (Y < -1)
+    bar = (Y == ly) & (AX < 10) & (Z == 67)                                       # верхняя планка
+    lens = (Y == ly) & (AX >= 1) & (AX < 9) & (Z >= 64) & (Z < 67) & ~((AX == 8) & (Z == 64)) & ~((AX == 1) & (Z == 64))
+    temple = (AX == 9) & (Z == 67) & (Y > ly) & (Y < -1)
     t.put(lens, 1, LENS)
-    t.put(rim | bridge | temple, 2, FRAME)
-    t.tint(lens & (((X + Z) % 5) == 0) & (Z >= 66), +3)                          # блик
+    t.put(bar | temple, 2, FRAME)
+    glint = lens & (((X == -4) & (Z == 65)) | ((X == -3) & (Z == 66)) | ((X == 5) & (Z == 65)) | ((X == 6) & (Z == 66)))
+    t.tint(glint, +3)
     return t
 
 
@@ -489,123 +505,38 @@ def make_glasses(G, P):
 # Нос (x -1…0, z 64…68) — объёмный и в рисунок не входит.
 # ---------------------------------------------------------------------------
 FACE_TOP = 71
+# Строки: 0 z71 · 1 z70 брови · 4 z67 веки (под планкой очков) · 5–6 z66–65 глаза · 12 z59 рот · 14 z57 ямка.
+_E = "................"
+
+
+def _face(rows):
+    out = [_E] * 15
+    for i, r in rows.items():
+        out[i] = r
+    return out
+
+
 EMOTIONS = {
-    "neutral": [
-        "................",
-        "................",
-        "..BBBBB..BBBBB..",
-        "................",
-        "...LLL....LLL...",
-        "...WPW....WPW...",
-        "................",
-        "................",
-        "................",
-        "................",
-        "......MMMM......",
-        "................",
-        "................"],
-    "smile": [
-        "................",
-        "..BBBBB..BBBBB..",
-        "................",
-        "................",
-        "...LLL....LLL...",
-        "...WPW....WPW...",
-        "................",
-        "................",
-        "................",
-        ".....M....M.....",
-        "......MMMM......",
-        "................",
-        "................"],
-    "laugh": [
-        "................",
-        "..BBBBB..BBBBB..",
-        "................",
-        "................",
-        "....L......L....",
-        "...L.L....L.L...",
-        "................",
-        "................",
-        "................",
-        ".....MMMMMM.....",
-        ".....MTTTTM.....",
-        ".....MRRRRM.....",
-        "......MMMM......"],
-    "angry": [
-        "................",
-        "..BB........BB..",
-        "....BBB..BBB....",
-        "................",
-        "...LLL....LLL...",
-        "...WPW....WPW...",
-        "................",
-        "................",
-        "................",
-        "................",
-        "......MMMM......",
-        ".....M....M.....",
-        "................"],
-    "sad": [
-        "................",
-        ".....BB..BB.....",
-        "..BBB......BBB..",
-        "................",
-        "...LLL....LLL...",
-        "...WPW....WPW...",
-        "................",
-        "................",
-        "................",
-        "................",
-        "......MMMM......",
-        ".....M....M.....",
-        "................"],
-    "surprised": [
-        "..BBBBB..BBBBB..",
-        "................",
-        "................",
-        "...LLL....LLL...",
-        "...WWW....WWW...",
-        "...WPW....WPW...",
-        "...WWW....WWW...",
-        "................",
-        "................",
-        "................",
-        "......MMMM......",
-        ".....MRRRRM.....",
-        "......MMMM......"],
-    "smirk": [
-        "................",
-        ".........BBBBB..",
-        "..BBBBB.........",
-        "................",
-        "...LLL....LLL...",
-        "...WPW....WPW...",
-        "................",
-        "................",
-        "................",
-        "..........M.....",
-        "......MMMM......",
-        "................",
-        "................"],
-    "unimpressed": [
-        "................",
-        "................",
-        "................",
-        "................",
-        "..BBBBB..BBBBB..",
-        "...LLL....LLL...",
-        "...WPW....WPW...",
-        "................",
-        "................",
-        "................",
-        "................",
-        ".......MMMM.....",
-        "................",
-        "................"],
+    "neutral": _face({1: ".BBBBBB..BBBBBB.", 4: "..LLL......LLL..", 5: "..WPW......WPW..",
+                      12: ".....MMMMMM.....", 14: ".......DD......."}),
+    "smile": _face({0: ".BBBBBB..BBBBBB.", 4: "..LLL......LLL..", 5: "..WPW......WPW..",
+                    11: "....M......M....", 12: ".....MMMMMM.....", 14: ".......DD......."}),
+    "laugh": _face({0: ".BBBBBB..BBBBBB.", 4: "...L.......L....", 5: "..L.L.....L.L...",
+                    11: ".....MMMMMM.....", 12: ".....MTTTTM.....", 13: ".....MRRRRM.....", 14: "......MMMM......"}),
+    "angry": _face({0: ".BB..........BB.", 1: "...BBBB..BBBB...", 4: "..LLL......LLL..", 5: "..WPW......WPW..",
+                    12: ".....MMMMMM.....", 13: "....M......M...."}),
+    "sad": _face({0: ".....BB..BB.....", 1: ".BBBB......BBBB.", 4: "..LLL......LLL..", 5: "..WPW......WPW..",
+                  12: ".....MMMMMM.....", 13: "....M......M...."}),
+    "surprised": _face({0: ".BBBBBB..BBBBBB.", 4: "..LLL......LLL..", 5: "..WWW......WWW..", 6: "..WPW......WPW..",
+                        7: "..WWW......WWW..", 11: "......MMMM......", 12: ".....MRRRRM.....", 13: "......MMMM......"}),
+    "smirk": _face({0: ".........BBBBBB.", 1: ".BBBBBB.........", 4: "..LLL......LLL..", 5: "..WPW......WPW..",
+                    11: "..........M.....", 12: ".....MMMMM......", 14: ".......DD......."}),
+    "unimpressed": _face({2: ".BBBBBB..BBBBBB.", 4: "..LLL......LLL..", 5: "..LLL......LLL..", 6: "..WPW......WPW..",
+                          12: "......MMMMM.....", 14: ".......DD......."}),
 }
+DIMPLE = Palette("BlockDimple", ["#7a4428", "#8e5434", "#a06440"], base=1, roughness=0.75)
 FACE_PALS = {"B": (1, BROW), "L": (2, LID), "W": (3, EYE_W), "P": (4, PUPIL), "M": (5, MOUTH), "R": (6, MOUTH_IN),
-             "T": (7, TEETH)}
+             "T": (7, TEETH), "D": (8, DIMPLE)}
 
 
 def make_face(G, name, rows):

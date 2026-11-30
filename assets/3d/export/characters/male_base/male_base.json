@@ -26,7 +26,7 @@
       "pivot_m": [
         0.0,
         0.0,
-        1.14
+        1.12
       ]
     },
     {
@@ -164,8 +164,7 @@
     {
       "item": "shirt_body",
       "objects": [
-        "M_shirt_body__torso",
-        "M_shirt_body__head"
+        "M_shirt_body__torso"
       ],
       "default": true,
       "tint": [
@@ -375,7 +374,7 @@
     "trousers": "#f2e4c4",
     "shirt": "#f4f1ea",
     "tie": "#141418",
-    "hair": "#3a2618",
+    "hair": "#22140c",
     "shoes": "#141416"
   },
   "notes": "Рукава рубашки (shirt_sleeves) и рукава пиджака не носятся вместе: с пиджаком прячь shirt_sleeves."
