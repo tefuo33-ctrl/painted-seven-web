@@ -10,7 +10,7 @@ import { CameraDirector } from './cameraDirector';
 import { gfx, updateSnap } from './gfx';
 import { buildLocation } from './location';
 import { type Obstacle, type OrbitView, OrbitCamera } from './orbit';
-import { FLOOR_Y, SEATS, buildChairs, buildTable } from './table';
+import { SEATS, buildChairs, buildTable } from './table';
 
 /** Виньетка: края кадра слегка темнеют. */
 const VignetteShader = {
@@ -36,8 +36,6 @@ const VignetteShader = {
     }`,
 };
 
-export type StageView = 'table' | 'wardrobe';
-
 export interface Stage {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
@@ -46,7 +44,6 @@ export interface Stage {
   /** Где на экране находится точка сцены: координаты в пикселях страницы. */
   toScreen(point: THREE.Vector3): { x: number; y: number; visible: boolean };
   /** Куда смотрит камера: на стол или на персонажа в «Гардеробе». */
-  setView(view: StageView): void;
   /** Вернуть камеру в исходное положение. */
   resetView(): void;
   /** Игрок повернул или приблизил камеру? (тогда показываем кнопку «вернуть вид») */
@@ -83,8 +80,6 @@ const LOOK_HEIGHT = 0.5;
 /** Выше этой высоты камера оказывается над потолком комнаты (низ потолка — 21 в координатах игры). */
 const CEILING_HIDE_Y = 19;
 const VIEW_TURN = THREE.MathUtils.degToRad(18);
-
-export const WARDROBE_SPOT = new THREE.Vector3(0, 0, 16);
 
 export function createStage(container: HTMLElement): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -157,7 +152,6 @@ export function createStage(container: HTMLElement): Stage {
 
   // ---------- Камера ----------
 
-  let view: StageView = 'table';
 
   /** Угол обзора за столом без приближения. */
   let tableFov = 60;
@@ -193,19 +187,6 @@ export function createStage(container: HTMLElement): Stage {
     };
   }
 
-  function wardrobeView(aspect: number): OrbitView {
-    return {
-      target: new THREE.Vector3(WARDROBE_SPOT.x, FLOOR_Y + 4.6, WARDROBE_SPOT.z),
-      azimuth: 0,
-      elevation: 0.06,
-      distance: aspect < 1 ? 17 : 13.5,
-      minDistance: 4,
-      maxDistance: 18,
-      minElevation: -0.15,
-      maxElevation: 0.9,
-    };
-  }
-
   const orbit = new OrbitCamera(camera, renderer.domElement, tableView(1.6));
   // Пока режиссёр ведёт камеру (раздача сверху), игрок её не крутит; уходя наверх — возвращаемся
   // к исходному виду, чтобы после раздачи камера пришла ровно на место игрока.
@@ -226,28 +207,13 @@ export function createStage(container: HTMLElement): Stage {
 
   function applyView(instant: boolean): void {
     const aspect = camera.aspect;
-    if (view === 'table') {
-      orbit.setView(tableView(aspect), instant);
-      orbit.obstacles = tableObstacles;
-      orbit.maxRadius = 12.2; // дальше — балюстрада и колонны
-      orbit.minHeight = 0.9;
-      orbit.maxHeight = 10.5;
-      camera.clearViewOffset();
-    } else {
-      orbit.setView(wardrobeView(aspect), instant);
-      orbit.obstacles = [];
-      orbit.maxRadius = Infinity;
-      orbit.minHeight = FLOOR_Y + 0.8;
-      orbit.maxHeight = 12;
-    }
+    orbit.setView(tableView(aspect), instant);
+    orbit.obstacles = tableObstacles;
+    orbit.maxRadius = 12.2; // дальше — балюстрада и колонны
+    orbit.minHeight = 0.9;
+    orbit.maxHeight = 10.5;
+    camera.clearViewOffset();
   }
-
-  // В «Гардеробе» персонаж стоит спиной к закату — подсвечиваем его спереди и сбоку.
-  // Пока он не нужен, он выключен совсем (visible = false): каждый точечный свет, даже тёмный,
-  // считается в шейдере для каждой точки экрана.
-  const wardrobeLight = new THREE.PointLight(0xffe2b8, 0, 60, 1);
-  wardrobeLight.visible = false;
-  scene.add(wardrobeLight);
 
   function resize(): void {
     const width = Math.max(1, container.clientWidth);
@@ -275,14 +241,9 @@ export function createStage(container: HTMLElement): Stage {
     // Обзор не сужаем: в кадре должны быть все три соперника.
     const tighten = 1;
     tableFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(tableFov) / 2) / tighten));
-    camera.fov = view === 'wardrobe' ? (aspect < 1 ? 60 : 44) : zoomedFov();
+    camera.fov = zoomedFov();
     if (aspectChanged) applyView(true);
-    if (view === 'wardrobe' && aspect >= 1) {
-      // На широком экране панель гардероба справа — сдвигаем картинку влево.
-      camera.setViewOffset(width, height, width * 0.16, 0, width, height);
-    } else {
-      camera.clearViewOffset();
-    }
+    camera.clearViewOffset();
     camera.updateProjectionMatrix();
   }
 
@@ -298,21 +259,6 @@ export function createStage(container: HTMLElement): Stage {
     resize();
   }
 
-  // Двойное нажатие — приблизиться к предмету, чтобы рассмотреть его.
-  const raycaster = new THREE.Raycaster();
-  renderer.domElement.addEventListener('dblclick', (event) => {
-    const rect = renderer.domElement.getBoundingClientRect();
-    const pointer = new THREE.Vector2(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    raycaster.setFromCamera(pointer, camera);
-    raycaster.far = 40; // фон (море, город) не приближаем
-    const hit = raycaster.intersectObjects(scene.children, true).find((h) => h.object.visible && h.distance > 2);
-    // Только в гардеробе: за столом двойное нажатие — это ход картой, камера не должна прыгать вперёд.
-    if (hit && view === 'wardrobe') orbit.focus(hit.point, 4.5);
-  });
-
   const callbacks: ((time: number, delta: number) => void)[] = [];
   const clock = new THREE.Clock();
 
@@ -324,7 +270,7 @@ export function createStage(container: HTMLElement): Stage {
     const delta = Math.min(clock.getDelta(), 0.1);
     const time = clock.elapsedTime;
     orbit.update(delta);
-    if (view === 'table') {
+    {
       // Приближение за столом — сужением угла обзора.
       const fov = zoomedFov();
       if (Math.abs(camera.fov - fov) > 1e-3) {
@@ -354,10 +300,6 @@ export function createStage(container: HTMLElement): Stage {
         object.position.y = (object.userData.baseY as number) + lift;
       }
     }
-    if (view === 'wardrobe') {
-      // Свет держится у камеры, чтобы персонаж был хорошо виден с любой стороны.
-      wardrobeLight.position.copy(camera.position).add(new THREE.Vector3(0, 2.5, 0));
-    }
     location.update(time);
     // Камера дальнего фона смотрит так же, как основная.
     backgroundCamera.position.copy(camera.position);
@@ -369,7 +311,7 @@ export function createStage(container: HTMLElement): Stage {
       backgroundCamera.updateProjectionMatrix();
     }
     // Своё кресло видно, только когда камера ушла со своего места.
-    chairs.own.visible = view === 'table' && awayFromSeat();
+    chairs.own.visible = awayFromSeat();
     for (const callback of callbacks) callback(time, delta);
     composer.render(delta);
   }
@@ -400,18 +342,11 @@ export function createStage(container: HTMLElement): Stage {
       };
     },
     applySettings,
-    setView(next) {
-      view = next;
-      wardrobeLight.intensity = next === 'wardrobe' ? 26 : 0;
-      wardrobeLight.visible = next === 'wardrobe';
-      applyView(true);
-      resize();
-    },
     resetView: () => orbit.reset(),
     viewChanged: () => orbit.offset > 0.12,
     awayFromSeat,
     consumeDrag: () => orbit.consumeDrag(),
-    zoom: () => (view === 'table' ? orbit.zoom : 1),
+    zoom: () => orbit.zoom,
     orbit,
     director,
     onFrame(callback) {

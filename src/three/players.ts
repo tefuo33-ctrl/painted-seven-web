@@ -1,9 +1,9 @@
 // Персонажи за столом и персонаж в «Гардеробе».
 
 import * as THREE from 'three';
-import { Character, STANDING_LEG, type Skin } from './character';
-import { type Stage, WARDROBE_SPOT } from './stage';
-import { CHARACTER_SEAT_Y, FLOOR_Y, SEATS } from './table';
+import { Character, type Skin } from './character';
+import { type Stage } from './stage';
+import { CHARACTER_SEAT_Y, SEATS } from './table';
 
 /** Где персонаж сидит относительно центра кресла (ближе к спинке). */
 const SIT_OFFSET = 0.3;
@@ -11,7 +11,6 @@ const SIT_OFFSET = 0.3;
 export class Players {
   private stage: Stage;
   private characters = new Map<number, Character>();
-  private wardrobe: Character | null = null;
   private anchor = new THREE.Vector3();
 
   constructor(stage: Stage) {
@@ -22,7 +21,6 @@ export class Players {
         if (seat === 0) character.group.visible = this.stage.awayFromSeat();
         character.update(time, delta);
       }
-      this.wardrobe?.update(time, delta);
     });
   }
 
@@ -88,29 +86,6 @@ export class Players {
 
   nod(seat: number): void {
     this.characters.get(seat)?.nod();
-  }
-
-  /** Показать стоящего персонажа для «Гардероба» (null — убрать). Вращает его игрок — камерой. */
-  showWardrobe(skin: Skin | null): void {
-    if (!skin) {
-      if (this.wardrobe) {
-        this.stage.scene.remove(this.wardrobe.group);
-        disposeObject(this.wardrobe.group);
-      }
-      this.wardrobe = null;
-      this.stage.setView('table');
-      return;
-    }
-    if (!this.wardrobe) {
-      this.wardrobe = new Character(skin, false);
-      this.wardrobe.group.position.copy(WARDROBE_SPOT);
-      this.wardrobe.group.position.y = FLOOR_Y + 1.2 + STANDING_LEG; // бёдра модели — на y = -1.2
-      this.wardrobe.group.rotation.y = Math.PI; // лицом к камере
-      this.stage.scene.add(this.wardrobe.group);
-      this.stage.setView('wardrobe');
-    } else {
-      this.wardrobe.setSkin(skin);
-    }
   }
 }
 

@@ -56,7 +56,7 @@ import {
   setSoundScene,
   unlockSound,
 } from './sound';
-import { type UiState, type WardrobeTab, HUMAN, appHtml } from './view';
+import { type UiState, HUMAN, appHtml } from './view';
 
 /** Сохранённая партия: состояние движка и внешний вид игроков за столом. */
 interface SavedTable {
@@ -117,7 +117,6 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     settings: { ...DEFAULT_SETTINGS, ...(load<Partial<RuleSettings>>(SETTINGS_KEY) ?? {}) },
     hasSave: load<SavedTable>(SAVE_KEY) !== null,
     modal: { kind: 'none' },
-    wardrobeTab: 'suit',
     selected: null,
     dealing: false,
     topView: false,
@@ -372,7 +371,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     }
     // Кнопка «вернуть вид» появляется, когда игрок повернул камеру.
     const changed = stage.viewChanged();
-    if (changed !== ui.viewChanged && (ui.screen === 'game' || ui.screen === 'wardrobe')) {
+    if (changed !== ui.viewChanged && ui.screen === 'game') {
       ui.viewChanged = changed;
       render();
     }
@@ -977,30 +976,6 @@ export function startApp(root: HTMLElement, stage: Stage): void {
           ui.linkCopied = true;
           render();
         });
-        break;
-      }
-      case 'open-wardrobe':
-        ui.screen = 'wardrobe';
-        players.showWardrobe(ui.profile.skin);
-        render();
-        break;
-      case 'close-wardrobe':
-        ui.screen = 'menu';
-        players.showWardrobe(null);
-        render();
-        break;
-      case 'wardrobe-tab':
-        ui.wardrobeTab = value as WardrobeTab;
-        render();
-        break;
-      case 'skin': {
-        // value вида «tie:3» или «gender:female».
-        const [key, raw] = value.split(':');
-        const skin = sanitizeSkin({ ...ui.profile.skin, [key]: key === 'gender' ? raw : Number(raw) });
-        ui.profile = { ...ui.profile, skin };
-        saveProfile(ui.profile);
-        players.showWardrobe(skin);
-        render();
         break;
       }
       case 'open-rules':

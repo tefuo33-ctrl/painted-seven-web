@@ -25,21 +25,7 @@ import { type Language, type TextKey, LANGUAGES, cardsCount, getLanguage, localN
 import type { SeatInfo } from '../net/protocol';
 import { cardImage } from '../three/cardAtlas';
 import { seatOfPlayer } from '../three/tableState';
-import {
-  type Skin,
-  ACCESSORIES_FEMALE,
-  ACCESSORIES_MALE,
-  HAIR_COLORS,
-  HAIR_FEMALE,
-  HAIR_MALE,
-  SHIRTS,
-  SHOES_FEMALE,
-  SHOES_MALE,
-  SKIRTS,
-  SUITS_MALE,
-  TIES,
-} from '../three/character';
-import { DEAL_SPEEDS, gfx, hex } from '../three/gfx';
+import { DEAL_SPEEDS, gfx } from '../three/gfx';
 import type { Profile } from './profile';
 
 export const HUMAN = 0;
@@ -66,10 +52,9 @@ export interface OnlineState {
   error: string | null;
 }
 
-export type WardrobeTab = Exclude<keyof Skin, 'gender'>;
 
 export interface UiState {
-  screen: 'menu' | 'game' | 'wardrobe' | 'lobby';
+  screen: 'menu' | 'game' | 'lobby';
   /** Игра с друзьями: состояние комнаты (null — играем одни против ботов). */
   online: OnlineState | null;
   /** Код комнаты, который человек вводит сам. */
@@ -80,7 +65,6 @@ export interface UiState {
   settings: RuleSettings;
   hasSave: boolean;
   modal: Modal;
-  wardrobeTab: WardrobeTab;
   /** Выбранная карта в руке (первое нажатие выбирает, второе — ходит). */
   selected: string | null;
   /** Идёт анимация (раздача, сбор взятки) — подсказка это учитывает. */
@@ -184,7 +168,9 @@ function menuHtml(ui: UiState): string {
       <button class="btn primary" data-action="start">${t('menu.playBots')}</button>
       ${ui.hasSave ? `<button class="btn" data-action="continue">${t('menu.continue')}</button>` : ''}
       <button class="btn" data-action="open-lobby">${t('menu.friends')}</button>
-      <button class="btn" data-action="open-wardrobe">${t('menu.wardrobe')}</button>
+      <label class="name-field">${t('wardrobe.name')}
+        <input type="text" data-profile="name" maxlength="14" value="${escapeHtml(ui.profile.name)}" placeholder="${t('common.you')}" autocomplete="off">
+      </label>
       <div class="menu-row">
         <button class="btn" data-action="open-settings">${t('menu.settings')}</button>
         <button class="btn" data-action="open-rules">${t('menu.rules')}</button>
@@ -230,73 +216,6 @@ function menuHtml(ui: UiState): string {
         <p class="hint">${t('menu.settingsNote')}</p>
       </details>
     </div>
-  </div>`;
-}
-
-// ---------- Гардероб ----------
-
-interface WardrobeOption {
-  key: string;
-  color?: number;
-}
-
-/** Какие разделы есть у мужчины и у женщины и какие в них варианты. */
-function wardrobeTabs(skin: Skin): { tab: WardrobeTab; options: WardrobeOption[] }[] {
-  if (skin.gender === 'male') {
-    return [
-      { tab: 'suit', options: SUITS_MALE },
-      { tab: 'shirt', options: SHIRTS },
-      { tab: 'tie', options: TIES },
-      { tab: 'hair', options: HAIR_MALE },
-      { tab: 'hairColor', options: HAIR_COLORS },
-      { tab: 'shoes', options: SHOES_MALE },
-      { tab: 'accessory', options: ACCESSORIES_MALE },
-    ];
-  }
-  return [
-    { tab: 'shirt', options: SHIRTS },
-    { tab: 'skirt', options: SKIRTS },
-    { tab: 'hair', options: HAIR_FEMALE },
-    { tab: 'hairColor', options: HAIR_COLORS },
-    { tab: 'shoes', options: SHOES_FEMALE },
-    { tab: 'accessory', options: ACCESSORIES_FEMALE },
-  ];
-}
-
-function wardrobeHtml(ui: UiState): string {
-  const { skin, name } = ui.profile;
-  const male = skin.gender === 'male';
-  const tabs = wardrobeTabs(skin);
-  const active = tabs.find((entry) => entry.tab === ui.wardrobeTab) ?? tabs[0];
-
-  const tabButtons = tabs
-    .map((entry) => `<button class="btn tab ${entry === active ? 'active' : ''}" data-action="wardrobe-tab" data-value="${entry.tab}">${t(`tab.${entry.tab}` as TextKey)}</button>`)
-    .join('');
-  const current = skin[active.tab];
-  const options = active.options
-    .map((option, index) => {
-      const swatch = option.color !== undefined ? `<span class="swatch" style="background:${hex(option.color)}"></span>` : '';
-      return `<button class="btn option ${index === current ? 'active' : ''}" data-action="skin" data-value="${active.tab}:${index}">
-        ${swatch}<span>${tKey(option.key)}</span></button>`;
-    })
-    .join('');
-
-  return `<div class="wardrobe">
-    <div class="wardrobe-head">
-      <h2>${t('wardrobe.title')}</h2>
-      <button class="btn primary" data-action="close-wardrobe">${t('common.done')}</button>
-    </div>
-    <label class="name-field">${t('wardrobe.name')}
-      <input type="text" data-profile="name" maxlength="14" value="${escapeHtml(name)}" placeholder="${t('common.you')}" autocomplete="off">
-    </label>
-    <div class="row">
-      <button class="btn seg ${male ? 'active' : ''}" data-action="skin" data-value="gender:male">${t('wardrobe.male')}</button>
-      <button class="btn seg ${male ? '' : 'active'}" data-action="skin" data-value="gender:female">${t('wardrobe.female')}</button>
-    </div>
-    <div class="tabs">${tabButtons}</div>
-    <div class="options">${options}</div>
-    <p class="hint">${t('wardrobe.hint')}</p>
-    ${ui.viewChanged ? `<button class="btn small" data-action="reset-view">⟲ ${t('hud.resetView')}</button>` : ''}
   </div>`;
 }
 
@@ -733,7 +652,6 @@ function overlayHtml(ui: UiState): string {
 }
 
 export function appHtml(ui: UiState): string {
-  if (ui.screen === 'wardrobe') return wardrobeHtml(ui) + overlayHtml(ui);
   if (ui.screen === 'lobby') return lobbyHtml(ui) + overlayHtml(ui);
   if (ui.screen === 'menu' || !ui.game) return menuHtml(ui) + overlayHtml(ui);
   return hudHtml(ui, ui.game) + overlayHtml(ui);
