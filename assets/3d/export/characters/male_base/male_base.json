@@ -1,0 +1,375 @@
+{
+  "units": "метры, стопы на z = 0 (glTF: y = 0), лицом к -Y (glTF: +Z)",
+  "voxel_m": 0.02,
+  "segments": [
+    {
+      "name": "pelvis",
+      "parent": null,
+      "pivot_m": [
+        0.0,
+        0.0,
+        0.64
+      ]
+    },
+    {
+      "name": "torso",
+      "parent": "pelvis",
+      "pivot_m": [
+        0.0,
+        0.0,
+        0.72
+      ]
+    },
+    {
+      "name": "head",
+      "parent": "torso",
+      "pivot_m": [
+        0.0,
+        0.0,
+        1.16
+      ]
+    },
+    {
+      "name": "upperarm_R",
+      "parent": "torso",
+      "pivot_m": [
+        -0.29,
+        0.0,
+        1.06
+      ]
+    },
+    {
+      "name": "forearm_R",
+      "parent": "upperarm_R",
+      "pivot_m": [
+        -0.29,
+        -0.02,
+        0.84
+      ]
+    },
+    {
+      "name": "hand_R",
+      "parent": "forearm_R",
+      "pivot_m": [
+        -0.29,
+        -0.02,
+        0.6
+      ]
+    },
+    {
+      "name": "upperarm_L",
+      "parent": "torso",
+      "pivot_m": [
+        0.29,
+        0.0,
+        1.06
+      ]
+    },
+    {
+      "name": "forearm_L",
+      "parent": "upperarm_L",
+      "pivot_m": [
+        0.29,
+        -0.02,
+        0.84
+      ]
+    },
+    {
+      "name": "hand_L",
+      "parent": "forearm_L",
+      "pivot_m": [
+        0.29,
+        -0.02,
+        0.6
+      ]
+    },
+    {
+      "name": "thigh_R",
+      "parent": "pelvis",
+      "pivot_m": [
+        -0.1,
+        0.0,
+        0.56
+      ]
+    },
+    {
+      "name": "shin_R",
+      "parent": "thigh_R",
+      "pivot_m": [
+        -0.1,
+        0.0,
+        0.32
+      ]
+    },
+    {
+      "name": "foot_R",
+      "parent": "shin_R",
+      "pivot_m": [
+        -0.1,
+        0.0,
+        0.12
+      ]
+    },
+    {
+      "name": "thigh_L",
+      "parent": "pelvis",
+      "pivot_m": [
+        0.1,
+        0.0,
+        0.56
+      ]
+    },
+    {
+      "name": "shin_L",
+      "parent": "thigh_L",
+      "pivot_m": [
+        0.1,
+        0.0,
+        0.32
+      ]
+    },
+    {
+      "name": "foot_L",
+      "parent": "shin_L",
+      "pivot_m": [
+        0.1,
+        0.0,
+        0.12
+      ]
+    }
+  ],
+  "items": [
+    {
+      "item": "body",
+      "objects": [
+        "M_body__pelvis",
+        "M_body__torso",
+        "M_body__head",
+        "M_body__upperarm_R",
+        "M_body__forearm_R",
+        "M_body__hand_R",
+        "M_body__upperarm_L",
+        "M_body__forearm_L",
+        "M_body__hand_L",
+        "M_body__thigh_R",
+        "M_body__shin_R",
+        "M_body__foot_R",
+        "M_body__thigh_L",
+        "M_body__shin_L",
+        "M_body__foot_L"
+      ],
+      "default": true,
+      "tint": []
+    },
+    {
+      "item": "shirt_body",
+      "objects": [
+        "M_shirt_body__torso",
+        "M_shirt_body__upperarm_R",
+        "M_shirt_body__upperarm_L"
+      ],
+      "default": true,
+      "tint": [
+        "shirt"
+      ]
+    },
+    {
+      "item": "shirt_sleeves",
+      "objects": [
+        "M_shirt_sleeves__torso",
+        "M_shirt_sleeves__upperarm_R",
+        "M_shirt_sleeves__forearm_R",
+        "M_shirt_sleeves__upperarm_L",
+        "M_shirt_sleeves__forearm_L"
+      ],
+      "default": false,
+      "tint": [
+        "shirt"
+      ]
+    },
+    {
+      "item": "jacket_double",
+      "objects": [
+        "M_jacket_double__pelvis",
+        "M_jacket_double__torso",
+        "M_jacket_double__upperarm_R",
+        "M_jacket_double__forearm_R",
+        "M_jacket_double__upperarm_L",
+        "M_jacket_double__forearm_L"
+      ],
+      "default": true,
+      "tint": [
+        "jacket",
+        "shirt"
+      ]
+    },
+    {
+      "item": "jacket_single",
+      "objects": [
+        "M_jacket_single__pelvis",
+        "M_jacket_single__torso",
+        "M_jacket_single__upperarm_R",
+        "M_jacket_single__forearm_R",
+        "M_jacket_single__upperarm_L",
+        "M_jacket_single__forearm_L"
+      ],
+      "default": false,
+      "tint": [
+        "jacket",
+        "shirt"
+      ]
+    },
+    {
+      "item": "jacket_single_stripe",
+      "objects": [
+        "M_jacket_single_stripe__pelvis",
+        "M_jacket_single_stripe__torso",
+        "M_jacket_single_stripe__upperarm_R",
+        "M_jacket_single_stripe__forearm_R",
+        "M_jacket_single_stripe__upperarm_L",
+        "M_jacket_single_stripe__forearm_L"
+      ],
+      "default": false,
+      "tint": [
+        "jacket",
+        "shirt"
+      ]
+    },
+    {
+      "item": "tie",
+      "objects": [
+        "M_tie__torso"
+      ],
+      "default": true,
+      "tint": [
+        "tie"
+      ]
+    },
+    {
+      "item": "trousers_plain",
+      "objects": [
+        "M_trousers_plain__pelvis",
+        "M_trousers_plain__thigh_R",
+        "M_trousers_plain__shin_R",
+        "M_trousers_plain__thigh_L",
+        "M_trousers_plain__shin_L"
+      ],
+      "default": true,
+      "tint": [
+        "trousers"
+      ]
+    },
+    {
+      "item": "shoes_oxford",
+      "objects": [
+        "M_shoes_oxford__foot_R",
+        "M_shoes_oxford__foot_L"
+      ],
+      "default": true,
+      "tint": [
+        "shoes"
+      ]
+    },
+    {
+      "item": "hair_curly",
+      "objects": [
+        "M_hair_curly__head"
+      ],
+      "default": true,
+      "tint": [
+        "hair"
+      ]
+    },
+    {
+      "item": "glasses_sunglasses",
+      "objects": [
+        "M_glasses_sunglasses__head"
+      ],
+      "default": true,
+      "tint": []
+    },
+    {
+      "item": "face_neutral",
+      "objects": [
+        "M_face_neutral__head"
+      ],
+      "default": true,
+      "tint": []
+    },
+    {
+      "item": "face_smile",
+      "objects": [
+        "M_face_smile__head"
+      ],
+      "default": false,
+      "tint": []
+    },
+    {
+      "item": "face_laugh",
+      "objects": [
+        "M_face_laugh__head"
+      ],
+      "default": false,
+      "tint": []
+    },
+    {
+      "item": "face_angry",
+      "objects": [
+        "M_face_angry__head"
+      ],
+      "default": false,
+      "tint": []
+    },
+    {
+      "item": "face_sad",
+      "objects": [
+        "M_face_sad__head"
+      ],
+      "default": false,
+      "tint": []
+    },
+    {
+      "item": "face_surprised",
+      "objects": [
+        "M_face_surprised__head"
+      ],
+      "default": false,
+      "tint": []
+    },
+    {
+      "item": "face_smirk",
+      "objects": [
+        "M_face_smirk__head"
+      ],
+      "default": false,
+      "tint": []
+    },
+    {
+      "item": "face_unimpressed",
+      "objects": [
+        "M_face_unimpressed__head"
+      ],
+      "default": false,
+      "tint": []
+    }
+  ],
+  "emotions": [
+    "neutral",
+    "smile",
+    "laugh",
+    "angry",
+    "sad",
+    "surprised",
+    "smirk",
+    "unimpressed"
+  ],
+  "default_colors": {
+    "jacket": "#e4d6b8",
+    "trousers": "#e4d6b8",
+    "shirt": "#f4f1ea",
+    "tie": "#141418",
+    "hair": "#3a2618",
+    "shoes": "#141416"
+  },
+  "notes": "Рукава рубашки (shirt_sleeves) и рукава пиджака не носятся вместе: с пиджаком прячь shirt_sleeves."
+}
