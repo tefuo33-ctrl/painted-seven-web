@@ -133,7 +133,10 @@ function mergeJoints(scene: THREE.Object3D): void {
           face.name = node.name;
           joint.add(face);
         } else {
+          // Геометрия уже в координатах шарнира, а лицо лежит внутри группы — снимаем её сдвиг,
+          // иначе он учитывался бы дважды и лицо оказывалось на полу.
           node.clear();
+          face.applyMatrix4(node.matrix.clone().invert());
           node.add(face);
         }
         continue;
@@ -279,8 +282,6 @@ export class Character {
   private lipTime = 0;
   /** Через сколько секунд в покое мелькнёт небольшая эмоция (улыбка, ухмылка, недовольство). */
   private microLeft = 3 + Math.random() * 6;
-  /** 1 — обе руки держат карты по центру, 0 — левая занята (подбородок, радость…): веер идёт за правой. */
-  private holdWeight = 1;
   private anchorTemp = new THREE.Vector3();
 
   /** `skin` больше не влияет на внешность: персонаж один на всех (параметр оставлен для совместимости). */
@@ -432,13 +433,9 @@ export class Character {
       const base = this.rest.get(`M_${name}_L`)?.x ?? 0;
       finger.rotation.x = base + Math.max(0, Math.sin(t * 7 + i * 1.3)) * 0.35 * tap;
     });
-    // Веер карт — там, где кисти: по центру между ними, пока обе руки держат карты, иначе — у правой.
-    this.holdWeight += ((mood === 'idle' || mood === 'proud' ? 1 : 0.15) - this.holdWeight) * k;
-    this.root.updateMatrixWorld(true);
-    const right = this.root.worldToLocal(this.joint('M_hand_R').getWorldPosition(this.anchorTemp)).clone();
-    const left = this.root.worldToLocal(this.joint('M_hand_L').getWorldPosition(this.anchorTemp)).clone();
-    const centre = right.clone().lerp(left, 0.5 * this.holdWeight);
-    this.handAnchor.position.set(centre.x, centre.y + 0.01, centre.z + 0.02);
+    // Веер карт — в согнутой правой руке: нижний край карт в ладони, чуть впереди запястья.
+    const right = this.root.worldToLocal(this.joint('M_hand_R').getWorldPosition(this.anchorTemp));
+    this.handAnchor.position.set(right.x, right.y + 0.02, right.z + 0.05);
     // Правая кисть с картами слегка «играет» веером.
     this.joint('M_hand_R').rotation.z = (this.rest.get('M_hand_R')?.z ?? 0) + Math.sin(t * 0.9) * 0.05;
   }
