@@ -139,7 +139,7 @@ HEAD_ROWS = [(56, 6, -8, 3), (57, 7, -9, 4), (58, 8, -9, 5), (59, 9, -9, 6), (60
 # Правая (x < 0) держит карты у груди, левая опущена, кулак у бедра — как на референсе.
 ARMS = {
     "R": dict(S=(-15.0, 0.0, 52.0), E=(-15.0, 0.0, 38.5), W=(-15, -9, 38), up=True),
-    "L": dict(S=(15.0, 0.0, 52.0), E=(15.0, -0.5, 41.5), W=(16, -1, 31), up=False),
+    "L": dict(S=(15.0, 0.0, 52.0), E=(15.0, -0.5, 41.5), W=(16, -1, 31), up=False, palm_in=True),
 }
 ARM_R = (3.0, 2.8)            # радиус плеча и предплечья, кубики
 
@@ -173,10 +173,12 @@ def hand_local(G, arm, side):
     """Локальные координаты кисти для каждого кубика сетки (кисть ровно по кубикам)."""
     Wx, Wy, Wz = arm["W"]
     inner = 1 if side == "R" else -1          # большой палец — к телу
-    if arm["up"]:
-        lx, lz = (G.X - Wx) * inner, G.Z - Wz
-    else:                                     # кисть вниз: повёрнута на 180° вокруг y
-        lx, lz = (G.X - Wx) * inner, Wz - 1 - G.Z
+    lz = G.Z - Wz if arm["up"] else Wz - 1 - G.Z
+    if arm.get("palm_in"):                    # ладонью к бедру: пальцы к телу, большой палец вперёд
+        lx = -(G.Y - Wy) - 1
+        ly = (G.X - Wx) * (-inner) - 1 if inner < 0 else (G.X - Wx)
+        return lx, ly, lz
+    lx = (G.X - Wx) * inner
     ly = G.Y - Wy
     return lx, ly, lz
 
@@ -189,7 +191,7 @@ def hand_parts(G, arm, side):
         f = box(x0, x1, -2, 0, KNUCKLE_Z, KNUCKLE_Z + 3)            # фаланги по тыльной стороне
         f |= box(x0, x1, 0, 2, KNUCKLE_Z + 1, KNUCKLE_Z + 3)        # кончик загнут к ладони
         parts[f"finger{i + 1}"] = f
-    thumb = box(4, 6, -2, 1, 1, 4) | box(2, 5, -3, -2, 3, 5)        # большой палец: сбоку и поперёк
+    thumb = box(4, 6, -2, 1, 1, 5)                                  # большой палец сбоку
     parts["thumb"] = thumb
     return parts, (lx, ly, lz)
 
@@ -205,6 +207,8 @@ def hand_pivot(arm, side, part):
     else:                                     # большой палец
         lx, ly, lz = 4.0, -1.0, 1.0
     wz = Wz + lz if arm["up"] else Wz - lz
+    if arm.get("palm_in"):
+        return (Wx - ly - 0.5 if inner < 0 else Wx + ly, Wy - lx - 0.5, wz)
     return (Wx + lx * inner, Wy + ly, wz)
 
 
@@ -384,7 +388,8 @@ def v_width(Z):
 def make_shirt(G, P):
     torso_core = P["torso"] | (P["neck"] & (G.Z < 56)) | P["pelvis"]
     t = Item("shirt", "body", G)
-    s = dil(torso_core) & (G.Z >= WAIST_Z) & (G.Z < 56) & ~(shoulder_cut(G, 1) & (G.AX >= 6))
+    s = dil(torso_core) & (G.Z >= WAIST_Z) & (G.Z < 53) & ~(shoulder_cut(G, 1) & (G.AX >= 6))
+    s |= G.box(-6, 6, -7, 5, 52, 56) & ~G.box(-5, 5, -6, 4, 52, 56) | G.box(-5, 5, -6, 4, 52, 56)   # ворот-полоса
     vw = v_width(G.Z)
     panel = dil(s) & ~s & (G.Y <= -6) & (G.AX < vw) & (G.Z >= BUTTON_Z) & (G.Z < 54)   # вровень с пиджаком
     s = s | panel
@@ -403,9 +408,10 @@ def make_jacket(G, P, shirt_torso, double=True, striped=False):
     """Пиджак в три слоя (см. описание сверху)."""
     j = Item("jacket", ("double" if double else "single") + ("_stripe" if striped else ""), G)
     Z, AX, Y, X = G.Z, G.AX, G.Y, G.X
-    core = P["torso"] | P["pelvis"] | G.box(-9, 9, -5, 5, 26, 28) | (P["neck"] & (Z < 54))
+    core = P["torso"] | P["pelvis"] | G.box(-9, 9, -5, 5, 26, 28)
     body = dil(core, 2) & (Z >= 26) & (Z < 56) & ~shoulder_cut(G, 2)
-    body |= dil(P["neck"], 2) & (Y >= 0) & (Z >= 53) & (Z < 57)                 # воротник сзади
+    body &= ~G.box(-6, 6, -7, 5, 52, 60)                                         # ворот рубашки — свой
+    body |= G.box(-8, 8, 4, 7, 52, 57) & ~G.box(-6, 6, 4, 5, 52, 57)              # воротник пиджака сзади
     vw = v_width(Z)
     opening = (Y <= -6) & (AX < vw) & (Z >= BUTTON_Z)
     body &= ~opening
@@ -573,25 +579,25 @@ def _face(rows):
     return out
 
 
-_BROWS = ".BBBBBB..BBBBBB."
+_BROWS = ".BBBBB....BBBBB."
 _LIDS = "..LLLL....LLLL.."
 _EYES = "..WPPW....WPPW.."
 _MOUTH = ".....MMMMMM....."
 EMOTIONS = {
-    "neutral": _face({1: _BROWS, 2: _BROWS, 5: _LIDS, 6: _EYES, 13: _MOUTH, 16: ".......DD......."}),
-    "smile": _face({0: _BROWS, 1: _BROWS, 5: _LIDS, 6: _EYES, 12: "....M......M....", 13: _MOUTH,
+    "neutral": _face({1: _BROWS, 5: _LIDS, 6: _EYES, 13: _MOUTH, 16: ".......DD......."}),
+    "smile": _face({0: _BROWS, 5: _LIDS, 6: _EYES, 12: "....M......M....", 13: _MOUTH,
                     16: ".......DD......."}),
-    "laugh": _face({0: _BROWS, 1: _BROWS, 5: "...LL......LL...", 6: "..L..L....L..L..",
+    "laugh": _face({0: _BROWS, 5: "...LL......LL...", 6: "..L..L....L..L..",
                     12: _MOUTH, 13: ".....MTTTTM.....", 14: ".....MRRRRM.....", 15: "......MMMM......"}),
-    "angry": _face({1: ".BB..........BB.", 2: "...BBBB..BBBB...", 5: _LIDS, 6: _EYES,
+    "angry": _face({0: ".BB..........BB.", 1: "...BBB....BBB...", 5: _LIDS, 6: _EYES,
                     13: _MOUTH, 14: "....M......M...."}),
-    "sad": _face({1: ".....BB..BB.....", 2: ".BBBB......BBBB.", 5: _LIDS, 6: _EYES,
+    "sad": _face({0: "....BB....BB....", 1: ".BBB........BBB.", 5: _LIDS, 6: _EYES,
                   13: _MOUTH, 14: "....M......M...."}),
-    "surprised": _face({0: _BROWS, 1: _BROWS, 4: _LIDS, 5: "..WWWW....WWWW..", 6: _EYES, 7: "..WWWW....WWWW..",
+    "surprised": _face({0: _BROWS, 4: _LIDS, 5: "..WWWW....WWWW..", 6: _EYES, 7: "..WWWW....WWWW..",
                         12: "......MMMM......", 13: ".....MRRRRM.....", 14: "......MMMM......"}),
-    "smirk": _face({1: ".........BBBBBB.", 2: ".BBBBBB..BBBBBB.", 5: _LIDS, 6: _EYES,
+    "smirk": _face({0: "..........BBBBB.", 1: ".BBBBB..........", 5: _LIDS, 6: _EYES,
                     12: "..........M.....", 13: ".....MMMMM......", 16: ".......DD......."}),
-    "unimpressed": _face({3: _BROWS, 4: _BROWS, 5: _LIDS, 6: _LIDS, 7: _EYES,
+    "unimpressed": _face({2: _BROWS, 5: _LIDS, 6: _LIDS, 7: _EYES,
                           13: "......MMMMM.....", 16: ".......DD......."}),
 }
 FACE_PALS = {"B": (1, BROW), "L": (2, LID), "W": (3, EYE_W), "P": (4, PUPIL), "M": (5, MOUTH), "R": (6, MOUTH_IN),
