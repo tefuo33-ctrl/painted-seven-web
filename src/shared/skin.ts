@@ -49,13 +49,7 @@ export const SKIN_TONES: { key: string; color?: number; swatch: number }[] = [
 export const HAIRS: { key: string; item: string }[] = [
   { key: 'hair.curly', item: 'curly' },
   { key: 'hair.crop', item: 'crop' },
-  { key: 'hair.sidePart', item: 'side_part' },
-  { key: 'hair.slicked', item: 'slicked' },
-  { key: 'hair.pompadour', item: 'pompadour' },
   { key: 'hair.swept', item: 'swept' },
-  { key: 'hair.ponytail', item: 'ponytail' },
-  { key: 'hair.spiky', item: 'spiky' },
-  { key: 'hair.long', item: 'long' },
 ];
 
 export const DEFAULT_SKIN: Skin = { gender: 'male', suit: 0, tone: 1, glasses: true, hair: 0 };

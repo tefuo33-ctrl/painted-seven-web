@@ -716,8 +716,9 @@ def make_hair_long(G, P):
     return t
 
 
-HAIR_MAKERS = [make_hair_crop, make_hair_side_part, make_hair_slicked, make_hair_pompadour, make_hair_swept,
-               make_hair_ponytail, make_hair_spiky, make_hair_long]
+# Тим оставил три причёски: кудри (make_hair_curly), короткую и чёлку набок. Остальные функции
+# остаются в файле на будущее, но в модель не идут.
+HAIR_MAKERS = [make_hair_crop, make_hair_swept]
 
 
 def make_glasses(G, P):
@@ -782,9 +783,6 @@ EMOTIONS = {
     # Уверенность: одна бровь приподнята, взгляд из-под век, улыбка уголком.
     "confident": _face({1: ".........BBBBBB.", 2: ".BBBBBB.........", 5: _LIDS, 6: "..LLLL....LLLL..",
                         7: _EYES, 11: "............M...", 12: "....MMMMMMMM....", 15: _DIMPLE}),
-    # Прищур: брови сведены и опущены, глаза — узкие щёлки, губы сжаты.
-    "squint": _face({3: "..BBBBB..BBBBB..", 5: "..LLLL....LLLL..", 6: "..LPPL....LPPL..",
-                     7: "..LLLL....LLLL..", 12: "......MMMM......"}),
 }
 FACE_PALS = {"B": (1, BROW), "L": (2, LID), "W": (3, EYE_W), "P": (4, PUPIL), "M": (5, MOUTH), "R": (6, MOUTH_IN),
              "T": (7, TEETH), "D": (8, DIMPLE)}

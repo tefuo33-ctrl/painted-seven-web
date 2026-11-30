@@ -90,7 +90,7 @@ export function createReactions(reactor: Reactor, seatOf: (game: GameState, play
         const winner = game.trickWinner;
         reactor.emote(seatOf(game, winner), pick<Emotion>(['smile', 'smile', 'laugh']), 2, 'proud');
         const losers = all.filter((player) => player !== winner);
-        if (losers.length > 0) reactor.emote(seatOf(game, pick(losers)), pick<Emotion>(['sad', 'unimpressed', 'angry', 'squint']), 1.8, 'sulk');
+        if (losers.length > 0) reactor.emote(seatOf(game, pick(losers)), pick<Emotion>(['sad', 'unimpressed', 'angry']), 1.8, 'sulk');
       }
 
       // Раунд закончен: кто набрал очков — радуется, кто потерял — огорчён.

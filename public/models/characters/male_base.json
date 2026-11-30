@@ -411,69 +411,9 @@
       ]
     },
     {
-      "item": "hair_side_part",
-      "objects": [
-        "M_hair_side_part__head"
-      ],
-      "default": false,
-      "tint": [
-        "hair"
-      ]
-    },
-    {
-      "item": "hair_slicked",
-      "objects": [
-        "M_hair_slicked__head"
-      ],
-      "default": false,
-      "tint": [
-        "hair"
-      ]
-    },
-    {
-      "item": "hair_pompadour",
-      "objects": [
-        "M_hair_pompadour__head"
-      ],
-      "default": false,
-      "tint": [
-        "hair"
-      ]
-    },
-    {
       "item": "hair_swept",
       "objects": [
         "M_hair_swept__head"
-      ],
-      "default": false,
-      "tint": [
-        "hair"
-      ]
-    },
-    {
-      "item": "hair_ponytail",
-      "objects": [
-        "M_hair_ponytail__head"
-      ],
-      "default": false,
-      "tint": [
-        "hair"
-      ]
-    },
-    {
-      "item": "hair_spiky",
-      "objects": [
-        "M_hair_spiky__head"
-      ],
-      "default": false,
-      "tint": [
-        "hair"
-      ]
-    },
-    {
-      "item": "hair_long",
-      "objects": [
-        "M_hair_long__head"
       ],
       "default": false,
       "tint": [
@@ -567,14 +507,6 @@
       ],
       "default": false,
       "tint": []
-    },
-    {
-      "item": "face_squint",
-      "objects": [
-        "M_face_squint__head"
-      ],
-      "default": false,
-      "tint": []
     }
   ],
   "emotions": [
@@ -588,8 +520,7 @@
     "unimpressed",
     "furious",
     "shocked",
-    "confident",
-    "squint"
+    "confident"
   ],
   "default_colors": {
     "jacket": "#ead2a6",

@@ -304,8 +304,7 @@ export type Emotion =
   | 'unimpressed'
   | 'furious'
   | 'shocked'
-  | 'confident'
-  | 'squint';
+  | 'confident';
 
 /** Поза тела: куда повёрнуты суставы. */
 export type Mood = 'idle' | 'think' | 'cheer' | 'sulk' | 'shock' | 'proud';
@@ -380,7 +379,6 @@ const EMOTIONS: Emotion[] = [
   'furious',
   'shocked',
   'confident',
-  'squint',
 ];
 const FINGERS = ['finger1', 'finger2', 'finger3', 'finger4'];
 
@@ -523,9 +521,7 @@ export class Character {
     if (this.waiting !== null) this.waiting += delta;
     const thinking = this.emoteLeft <= 0 && this.waiting !== null && this.waiting > 2.2;
     const mood: Mood = this.emoteLeft > 0 ? this.mood : thinking ? 'think' : 'idle';
-    // Долго думает — щурится в карты (то прищур, то недовольство).
-    const ponder: Emotion = Math.floor((this.waiting ?? 0) / 2.5) % 2 === 0 ? 'squint' : 'unimpressed';
-    let face: Emotion = this.emoteLeft > 0 ? this.emotion : thinking ? ponder : 'neutral';
+    let face: Emotion = this.emoteLeft > 0 ? this.emotion : thinking ? 'unimpressed' : 'neutral';
     // Губы: смех — улыбка и смех быстро сменяют друг друга; в покое иногда мелькает ухмылка.
     this.lipTime += delta;
     if (face === 'laugh') face = Math.floor(this.lipTime * 6) % 2 === 0 ? 'laugh' : 'smile';
@@ -535,7 +531,7 @@ export class Character {
       this.microLeft -= delta;
       if (this.microLeft <= 0) {
         this.microLeft = 6 + Math.random() * 10;
-        const pool: Emotion[] = ['smile', 'smirk', 'unimpressed', 'surprised', 'smile', 'confident', 'squint'];
+        const pool: Emotion[] = ['smile', 'smirk', 'unimpressed', 'surprised', 'smile', 'confident'];
         this.emote(pool[Math.floor(Math.random() * pool.length)], 1.1 + Math.random() * 0.9, 'idle');
       }
     }
