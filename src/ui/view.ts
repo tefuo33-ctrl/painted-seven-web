@@ -21,7 +21,7 @@ import {
   totals,
   winners,
 } from '../engine';
-import { type Language, type TextKey, LANGUAGES, cardsCount, getLanguage, localName, t, tKey } from '../i18n';
+import { type Language, type TextKey, LANGUAGES, cardsCount, getLanguage, localName, rankLetter, t, tKey } from '../i18n';
 import type { SeatInfo } from '../net/protocol';
 import { cardImage } from '../three/cardAtlas';
 import { seatOfPlayer } from '../three/tableState';
@@ -343,6 +343,17 @@ function bidLine(game: GameState, player: number): string {
   return `<b>${bid === null ? '—' : bid}</b> / <b>${taken}</b>`;
 }
 
+/** Карта, которую игрок уже кинул в текущую взятку (пока не кинул — пусто). */
+function playedHtml(game: GameState, player: number): string {
+  if (game.phase !== 'playing' && game.phase !== 'trickEnd') return '';
+  const play = game.trick.find((item) => item.player === player);
+  if (!play) return '';
+  const label = isJoker(play.card)
+    ? `<span class="joker-mark">★ ${t('hud.joker')}</span>`
+    : `${rankLetter(play.card.rank)}${suitHtml(play.card.suit)}`;
+  return `<span class="plate-played"><img src="${cardImage(play.card)}" alt="">${label}</span>`;
+}
+
 /** Табличка игрока. Для соперников её положение задаёт 3D-сцена (см. app.ts). */
 function plateHtml(game: GameState, player: number): string {
   const active = (game.phase === 'bidding' || game.phase === 'playing') && game.turn === player;
@@ -356,7 +367,7 @@ function plateHtml(game: GameState, player: number): string {
     <span class="plate-name">${playerName(game, player)}${dealer}${auto}</span>
     <span class="plate-bid" title="${t('hud.bidTaken')}">${bidLine(game, player)}</span>
     <span class="plate-score">${plain(totals(game)[player])}</span>
-    ${penalty}${timer}
+    ${playedHtml(game, player)}${penalty}${timer}
   </div>`;
 }
 

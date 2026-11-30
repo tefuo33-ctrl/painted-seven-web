@@ -686,6 +686,37 @@ body.scene-only #app {
   color: var(--gold);
 }
 
+/* Карта, которую игрок кинул в эту взятку: маленькая картинка и надпись «Т♠». */
+.plate-played {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 15px;
+  font-weight: bold;
+  color: var(--ink);
+}
+
+.plate-played img {
+  width: 22px;
+  height: 33px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--gold-dark);
+}
+
+.plate-played .suit {
+  font-size: 1.2em;
+}
+
+.plate-played .suit.black {
+  color: #e2e2ee;
+}
+
+.plate-played .joker-mark {
+  color: var(--gold);
+  font-size: 13px;
+}
+
 .badge {
   display: inline-block;
   margin-left: 5px;
