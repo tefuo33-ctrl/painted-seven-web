@@ -8,6 +8,9 @@ import { dealSeconds } from '../src/shared/dealTiming';
 import { FEMALE_NAMES, MALE_NAMES, pickBotNames } from '../src/shared/names';
 import { DEFAULT_SKIN, sanitizeSkin } from '../src/shared/skin';
 
+// Места выбираются по порядку (первое свободное): так номер игрока совпадает с порядком входа.
+Room.pickSlot = (free) => free[0];
+
 /** Поддельное соединение: просто запоминает, что прислал сервер. */
 function fakeConnection() {
   const messages: ServerMessage[] = [];

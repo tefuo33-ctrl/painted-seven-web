@@ -32,6 +32,8 @@ export type ClientMessage =
   | { t: 'play'; card: Card; joker?: JokerChoice }
   /** Пропустить анимацию раздачи — у всех за столом. */
   | { t: 'skipDeal' }
+  /** Сесть на место `seat` (0…3, номер места в комнате) или на случайное свободное (без номера) — до начала игры. */
+  | { t: 'sit'; seat?: number }
   | { t: 'leave' };
 
 /** Сообщения от сервера браузеру. */
@@ -51,6 +53,8 @@ export type ServerMessage =
       freeSeats: number;
       /** Секрет места получателя: сохранить и прислать при возвращении в комнату (join). */
       token?: string;
+      /** Место получателя за столом (0…3, до начала игры): от него отсчитывается список `seats`. */
+      slot?: number;
     }
   /** `now` — время сервера: по нему браузер показывает общий для всех таймер хода. */
   | { t: 'state'; game: GameState; now: number }
@@ -88,6 +92,7 @@ export function viewFor(game: GameState, me: number): GameState {
     autoPlay: rotate(game.autoPlay, me),
     trick: game.trick.map((play) => ({ ...play, player: seatOf(play.player) })),
     trickWinner: game.trickWinner === null ? null : seatOf(game.trickWinner),
+    layout: game.layout ? rotate(game.layout, me) : undefined,
     sheet: game.sheet.map((row) => ({
       ...row,
       dealer: seatOf(row.dealer),

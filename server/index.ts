@@ -65,6 +65,7 @@ const KNOWN_ERRORS = new Set([
   'err.busy',
   'err.tooFast',
   'err.replaced',
+  'err.seatTaken',
 ]);
 
 const rooms = new Map<string, Room>();
@@ -197,6 +198,12 @@ wss.on('connection', (socket: LiveSocket) => {
       case 'skipDeal':
         room?.skipDeal(clientId);
         break;
+      case 'sit': {
+        const slot = message.seat === undefined ? undefined : cleanInt(message.seat, 0, 3);
+        if (message.seat !== undefined && slot === undefined) throw new Error('err.badRequest');
+        room?.sit(clientId, slot);
+        break;
+      }
       case 'config':
         room?.configure(clientId, cleanBotLevel(message.botLevel), cleanInt(message.bots, 0, 4));
         break;

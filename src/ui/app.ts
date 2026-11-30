@@ -32,14 +32,14 @@ import type { ServerMessage } from '../net/protocol';
 import { DEAL_TIMING, dealSpread } from '../shared/dealTiming';
 import { pickBotNames } from '../shared/names';
 import { repaintCardAtlas } from '../three/cardAtlas';
-import { type Skin, randomGender, randomSkin, sanitizeSkin } from '../three/character';
+import { type Skin, DEFAULT_SKIN, randomGender, randomSkin, sanitizeSkin } from '../three/character';
 import type { ShotName } from '../three/cameraDirector';
 import { gfx, saveGfx } from '../three/gfx';
 import { Players } from '../three/players';
 import { Card3D } from '../three/card3d';
 import type { Stage } from '../three/stage';
 import { SEATS } from '../three/table';
-import { seatOfPlayer, skinsBySeat, tableStateFromGame } from '../three/tableState';
+import { occupiedSeats, roomSeatOf, seatOfPlayer, tableStateFromGame } from '../three/tableState';
 import { TableView } from '../three/tableView';
 import { TurnMarker } from '../three/turnMarker';
 import { displayName, loadProfile, saveProfile } from './profile';
@@ -154,7 +154,22 @@ export function startApp(root: HTMLElement, stage: Stage): void {
 
   /** Кресло, в котором сидит игрок (вдвоём и втроём кресла заняты не все). */
   function seatOf(game: GameState, player: number): number {
-    return seatOfPlayer(game.playerNames.length, player);
+    return seatOfPlayer(game, player);
+  }
+
+  /** Рассадка, которая сейчас показана (ключ: места игроков), чтобы не пересаживать зря. */
+  let seatedKey = '';
+
+  /**
+   * Посадить персонажей на места партии и повернуть комнату так, чтобы игрок смотрел со своего места.
+   * Зовётся при старте и когда приходит состояние партии (в сетевой игре — первое).
+   */
+  function seatPlayers(game: GameState): void {
+    const key = `${game.playerNames.length}:${(game.layout ?? []).join(',')}`;
+    if (key === seatedKey) return;
+    seatedKey = key;
+    players.seat(occupiedSeats(game).map((taken) => (taken ? DEFAULT_SKIN : null)));
+    stage.setRoomSeat(roomSeatOf(game));
   }
 
   /** Номер «запуска» игры. Меняется при выходе в меню — старые таймеры это видят и молчат. */
@@ -301,6 +316,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       else playCardSound();
     }
     lastTrickLength = game.trick.length;
+    seatPlayers(game);
     table.selected = ui.selected;
     const state = tableState(game);
     followTrickCamera();
@@ -612,6 +628,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       botLevel: ui.online?.botLevel ?? 'normal',
       bots: ui.online?.bots ?? 0,
       freeSeats: ui.online?.freeSeats ?? 0,
+      slot: ui.online?.slot ?? 0,
       error: key,
     };
     render();
@@ -659,7 +676,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       lobbyError('err.noServer');
       return null;
     }
-    ui.online = { status: 'connecting', code: null, seats: [], host: false, started: false, botLevel: 'normal', bots: 0, freeSeats: 0, error: null };
+    ui.online = { status: 'connecting', code: null, seats: [], host: false, started: false, botLevel: 'normal', bots: 0, freeSeats: 0, slot: 0, error: null };
     render();
     try {
       net = await connect(url, { onMessage: onServerMessage, onClose: onServerClose });
@@ -707,12 +724,9 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         botLevel: message.botLevel,
         bots: message.bots,
         freeSeats: message.freeSeats ?? 0,
+        slot: message.slot ?? 0,
         error: null,
       };
-      if (message.started && skins.length === 0) {
-        skins = message.seats.map((seat) => (seat ? sanitizeSkin(seat.skin) : null));
-        players.seat(skinsBySeat(skins));
-      }
       render(); // лобби и окно итогов показывают, кто готов
       return;
     }
@@ -789,6 +803,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     incoming.length = 0;
     ui.online = null;
     skins = [];
+    seatedKey = '';
+    stage.setRoomSeat(0);
     session++;
     abortDeal();
     working = false;
@@ -855,7 +871,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
 
   function startGame(game: GameState, tableSkins: (Skin | null)[]): void {
     skins = tableSkins.map((skin) => (skin ? sanitizeSkin(skin) : null));
-    players.seat(skinsBySeat(skins));
+    seatedKey = '';
+    seatPlayers(game);
     session++;
     abortDeal();
     firstDeal = true; // сели за стол — первая раздача с плавным «садимся»
@@ -882,7 +899,10 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         const genders = [randomGender(), randomGender(), randomGender()];
         const myName = displayName(ui.profile);
         const names = pickBotNames(genders, [myName]);
-        startGame(createGame({ settings: ui.settings, playerNames: [ui.profile.name.trim(), ...names] }), [
+        // Игрока кидает на случайное место за столом: от него зависит, куда он смотрит в комнате.
+        const mySeat = Math.floor(Math.random() * 4);
+        const layout = [0, 1, 2, 3].map((i) => (mySeat + i) % 4);
+        startGame(createGame({ settings: ui.settings, playerNames: [ui.profile.name.trim(), ...names], layout }), [
           ui.profile.skin,
           ...genders.map((gender) => randomSkin(gender)),
         ]);
@@ -913,6 +933,12 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         break;
       case 'reset-view':
         stage.resetView();
+        break;
+      case 'sit':
+        net?.send({ t: 'sit', seat: Number(value) });
+        break;
+      case 'sit-random':
+        net?.send({ t: 'sit' });
         break;
       case 'skip-deal':
         skipDeal();

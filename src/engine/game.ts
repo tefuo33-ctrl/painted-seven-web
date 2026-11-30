@@ -94,9 +94,17 @@ export interface GameState {
   /** Когда начался текущий ход (мс, часы того, кто ведёт партию). Нужно для таймера. */
   turnStartedAt: number;
   sheet: SheetRow[];
+  /**
+   * Где за круглым столом сидит каждый игрок: номер места 0…3 по часовой стрелке (по порядку игроков —
+   * порядок хода тоже по часовой, поэтому номера растут). Нет поля — игроки сидят «как обычно»
+   * (вдвоём напротив друг друга). Куда смотрит камера и где комната — определяет место игрока.
+   */
+  layout?: number[];
 }
 
 export interface NewGameOptions {
+  /** Места игроков за столом (см. GameState.layout). */
+  layout?: number[];
   settings?: Partial<RuleSettings>;
   seed?: number;
   playerNames?: string[];
@@ -144,6 +152,10 @@ export function createGame(options: NewGameOptions = {}): GameState {
     turnStartedAt: 0,
     sheet: [],
   };
+  const layout = options.layout;
+  if (layout && layout.length === players && layout.every((seat, i) => Number.isInteger(seat) && seat >= 0 && seat < 4 && layout.indexOf(seat) === i)) {
+    state.layout = layout.slice();
+  }
   startRound(state);
   return state;
 }

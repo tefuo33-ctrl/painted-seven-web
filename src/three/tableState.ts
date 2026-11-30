@@ -10,24 +10,38 @@ import type { TableState } from './tableView';
  */
 const SEAT_LAYOUT: Record<number, number[]> = { 2: [0, 2], 3: [0, 1, 3], 4: [0, 1, 2, 3] };
 
-/** Кресло игрока `player` (номер относительно меня: 0 — я) при `players` игроках. */
-export function seatOfPlayer(players: number, player: number): number {
-  return (SEAT_LAYOUT[players] ?? SEAT_LAYOUT[4])[player] ?? player;
+type SeatedGame = Pick<GameState, 'layout' | 'playerNames'>;
+
+/** Места за столом (0…3 по часовой) всех игроков партии: из `game.layout` или «как обычно». */
+function layoutOf(game: SeatedGame): number[] {
+  const count = game.playerNames.length;
+  return game.layout ?? SEAT_LAYOUT[count] ?? SEAT_LAYOUT[4];
 }
 
-/** Внешность игроков (по номерам игроков) → по креслам; пустые кресла — null. */
-export function skinsBySeat<T>(skins: (T | null)[]): (T | null)[] {
-  const result: (T | null)[] = [null, null, null, null];
-  skins.forEach((skin, player) => {
-    result[seatOfPlayer(skins.length, player)] = skin;
-  });
+/**
+ * Кресло игрока `player` в моей картинке: 0 — моё (внизу), дальше по часовой. `me` — игрок, глазами
+ * которого смотрим (в «виде игрока» это 0).
+ */
+export function seatOfPlayer(game: SeatedGame, player: number, me = 0): number {
+  const layout = layoutOf(game);
+  return (((layout[player] ?? player) - (layout[me] ?? 0)) % 4 + 4) % 4;
+}
+
+/** Где в комнате сидит игрок `me` (0…3): комната повёрнута так, чтобы он смотрел со своего места. */
+export function roomSeatOf(game: SeatedGame, me = 0): number {
+  return layoutOf(game)[me] ?? 0;
+}
+
+/** Какие из четырёх кресел за столом заняты игроками (в моей картинке). */
+export function occupiedSeats(game: SeatedGame, me = 0): boolean[] {
+  const result = [false, false, false, false];
+  for (let player = 0; player < game.playerNames.length; player++) result[seatOfPlayer(game, player, me)] = true;
   return result;
 }
 
 export function tableStateFromGame(game: GameState, me: number): TableState {
   const count = game.playerNames.length;
-  const relative = (player: number) => (player - me + count) % count;
-  const seatOf = (player: number) => seatOfPlayer(count, relative(player));
+  const seatOf = (player: number) => seatOfPlayer(game, player, me);
   const myTurn = game.phase === 'playing' && game.turn === me;
   const bySeat = <T>(value: (player: number) => T, empty: T): T[] => {
     const result: T[] = [empty, empty, empty, empty];

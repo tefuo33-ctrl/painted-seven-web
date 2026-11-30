@@ -67,6 +67,8 @@ export interface Stage {
    * которые появятся позже: иначе первый кадр с ними подвисает на треть секунды.
    */
   warmUp(objects: THREE.Object3D[]): Promise<void>;
+  /** Игрок сидит на месте `seat` (0…3 по часовой): комната поворачивается вокруг стола, и он смотрит со своего места. */
+  setRoomSeat(seat: number): void;
   /** Окружение (терраса, небо, люстра) загрузилось. */
   ready: Promise<void>;
 }
@@ -107,8 +109,14 @@ export function createStage(container: HTMLElement): Stage {
   void location.ready.finally(() => loading.remove());
   // Стол со стульями стоит на террасе наискосок: всё окружение (терраса, небо, море, город)
   // повёрнуто вокруг стола, и с места игрока взгляд уходит чуть больше на город справа.
-  location.group.rotation.y = VIEW_TURN;
-  background.rotation.y = VIEW_TURN;
+  const turnRoom = (seat: number): void => {
+    // Место k — это поворот комнаты на k·90° вокруг стола (по часовой, если смотреть сверху).
+    location.group.rotation.y = VIEW_TURN + (seat * Math.PI) / 2;
+    background.rotation.y = VIEW_TURN + (seat * Math.PI) / 2;
+    roomSeat = seat;
+  };
+  let roomSeat = 0;
+  turnRoom(0);
   scene.add(location.group);
   const table = buildTable();
   scene.add(table);
@@ -193,6 +201,7 @@ export function createStage(container: HTMLElement): Stage {
   const director = new CameraDirector();
   const chandeliers: THREE.Object3D[] = [];
   let ceiling: THREE.Object3D | null = null;
+  let backRoom: THREE.Object3D | null = null;
   let sceneReady = false;
   void location.ready.then(() => {
     sceneReady = true;
@@ -290,6 +299,8 @@ export function createStage(container: HTMLElement): Stage {
       // на его верх и не видела стола — тогда потолок прячем.
       if (!ceiling && sceneReady) ceiling = scene.getObjectByName('ceiling') ?? null;
       if (ceiling) ceiling.visible = camera.position.y < CEILING_HIDE_Y;
+      if (!backRoom && sceneReady) backRoom = scene.getObjectByName('back_room') ?? null;
+      if (backRoom) backRoom.visible = roomSeat !== 0; // на место 0 комната за спиной не видна
       const showChandelier = director.height < 0.35;
       // На вертикальном телефоне глаза игрока на 5 единиц выше, чем на компьютере, — люстру
       // поднимаем на столько же: она висит над столом так же, как на компьютере, и не закрывает обзор.
@@ -372,6 +383,7 @@ export function createStage(container: HTMLElement): Stage {
         scene.remove(holder);
       }
     },
+    setRoomSeat: turnRoom,
     ready: location.ready,
   };
 }

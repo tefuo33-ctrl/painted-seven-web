@@ -11,6 +11,9 @@ import type { ServerMessage } from '../src/net/protocol';
 import { dealSeconds } from '../src/shared/dealTiming';
 import { DEFAULT_SKIN } from '../src/shared/skin';
 
+// Места выбираются по порядку (первое свободное): так номер игрока совпадает с порядком входа.
+Room.pickSlot = (free) => free[0];
+
 function fakeConnection() {
   const messages: ServerMessage[] = [];
   let open = true;
@@ -361,6 +364,62 @@ describe('Пропуск раздачи в сетевой игре', () => {
     // Повторный пропуск в той же раздаче ничего не рассылает.
     room.skipDeal('a');
     expect(a.messages.filter((m) => m.t === 'dealSkipped')).toHaveLength(1);
+    room.dispose();
+  });
+});
+
+describe('Места за столом', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    Room.pickSlot = (free) => free[0];
+  });
+
+  it('игрок может пересесть на свободное место, на занятое — нельзя', () => {
+    const room = new Room('ABCDE', 'a', {});
+    const a = fakeConnection();
+    room.join('a', 'a', DEFAULT_SKIN, a);
+    room.join('b', 'b', DEFAULT_SKIN, fakeConnection());
+    room.sit('b', 3);
+    expect(room.seatOf('b')).toBe(3);
+    expect(() => room.sit('a', 3)).toThrow('err.seatTaken');
+    expect(() => room.sit('a', 7)).toThrow();
+    // Список мест у «a» идёт от него: «b» — на три места дальше по кругу.
+    const message = a.messages.filter((m) => m.t === 'room').pop();
+    expect(message && message.t === 'room' && message.slot).toBe(0);
+    expect(message && message.t === 'room' && message.seats[3]?.name).toBe('b');
+    room.dispose();
+  });
+
+  it('«случайное место» выбирает свободное, а в начатой игре пересесть нельзя', () => {
+    const room = new Room('ABCDE', 'a', {});
+    room.join('a', 'a', DEFAULT_SKIN, fakeConnection());
+    Room.pickSlot = (free) => free[free.length - 1];
+    room.sit('a');
+    expect(room.seatOf('a')).toBe(3);
+    room.join('b', 'b', DEFAULT_SKIN, fakeConnection());
+    room.start('a');
+    expect(() => room.sit('a', 0)).not.toThrow();
+    expect(room.seats.some((seat) => seat?.clientId === 'a')).toBe(true);
+    room.dispose();
+  });
+
+  it('порядок хода — по часовой: игроки идут по номеру места, и каждый видит свои места по кругу', () => {
+    const room = new Room('ABCDE', 'a', {});
+    const a = fakeConnection();
+    const b = fakeConnection();
+    room.join('a', 'a', DEFAULT_SKIN, a);
+    room.join('b', 'b', DEFAULT_SKIN, b);
+    room.sit('a', 2);
+    room.sit('b', 0);
+    room.configure('a', undefined, 0);
+    room.start('a');
+    const game = room.game!;
+    expect(game.layout).toEqual([0, 2]); // b сидит на месте 0, a — на месте 2
+    expect(game.playerNames).toEqual(['b', 'a']);
+    const state = a.messages.filter((m) => m.t === 'state').pop();
+    // Для «a» он сам — игрок 0, а его место в комнате — 2.
+    expect(state && state.t === 'state' && state.game.layout).toEqual([2, 0]);
     room.dispose();
   });
 });

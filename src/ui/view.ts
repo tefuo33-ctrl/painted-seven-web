@@ -48,6 +48,8 @@ export interface OnlineState {
   botLevel: RuleSettings['botLevel'];
   bots: number;
   freeSeats: number;
+  /** Моё место за столом (0…3) до начала игры: от него отсчитывается список мест. */
+  slot: number;
   /** Ключ перевода или готовый текст ошибки. */
   error: string | null;
 }
@@ -249,7 +251,13 @@ function lobbyHtml(ui: UiState): string {
 
   const seats = online.seats
     .map((seat, index) => {
-      if (!seat) return `<li class="seat-free">${t('lobby.free')}</li>`;
+      // Свободное место: можно пересесть (номер места за столом — от моего, по кругу).
+      if (!seat) {
+        const sit = online.started
+          ? ''
+          : ` <button class="btn small" data-action="sit" data-value="${(online.slot + index) % 4}">${t('lobby.sitHere')}</button>`;
+        return `<li class="seat-free">${t('lobby.free')}${sit}</li>`;
+      }
       const you = index === 0 ? ` <span class="badge">${t('common.youBadge')}</span>` : '';
       const bot = seat.bot ? ` <span class="badge dim">${t('lobby.bot')}</span>` : '';
       const off = seat.connected ? '' : ` (${t('lobby.offline')})`;
@@ -257,6 +265,7 @@ function lobbyHtml(ui: UiState): string {
     })
     .join('');
   const humans = online.seats.filter((seat) => seat && !seat.bot).length;
+  const sitRandom = !online.started && online.freeSeats > 0 ? `<button class="btn small" data-action="sit-random">${t('lobby.sitRandom')}</button>` : '';
   const link = `${location.origin}${location.pathname}?room=${online.code}`;
   // Сложность ботов выбирает создатель комнаты; остальные её видят.
   const level = online.host
@@ -280,6 +289,7 @@ function lobbyHtml(ui: UiState): string {
       <button class="btn" data-action="copy-link">${ui.linkCopied ? t('lobby.copied') : t('lobby.copy')}</button>
     </div>
     <ol class="seat-list">${seats}</ol>
+    ${sitRandom}
     <p class="hint">${t('lobby.players', { humans, bots: online.bots })}</p>
     ${botCount}
     ${online.bots > 0 ? level : ''}
@@ -341,7 +351,7 @@ function plateHtml(game: GameState, player: number): string {
   // Таймер хода: время подставляет app.ts каждый кадр.
   const timer = active && game.settings.turnSeconds > 0 && !game.autoPlay[player] ? '<span class="timer" data-timer></span>' : '';
   const penalty = game.penalties[player] < 0 ? `<span class="plate-penalty">⏱ ${plain(game.penalties[player])}</span>` : '';
-  const seat = seatOfPlayer(game.playerNames.length, player);
+  const seat = seatOfPlayer(game, player);
   return `<div class="plate ${active ? 'active' : ''} ${player === HUMAN ? 'mine' : ''}" data-seat="${seat}">
     <span class="plate-name">${playerName(game, player)}${dealer}${auto}</span>
     <span class="plate-bid" title="${t('hud.bidTaken')}">${bidLine(game, player)}</span>

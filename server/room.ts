@@ -73,6 +73,8 @@ function newToken(): string {
 }
 
 export class Room {
+  /** Как выбрать место из свободных: случайно (в тестах подменяется, чтобы порядок был предсказуем). */
+  static pickSlot: (free: number[]) => number = (free) => free[Math.floor(Math.random() * free.length)];
   readonly code: string;
   /** До начала — четыре места (null — свободно). После начала — только игроки партии, по порядку хода. */
   seats: (Seat | null)[] = [null, null, null, null];
@@ -123,7 +125,8 @@ export class Room {
     if (index < 0) {
       // Не говорим, почему нельзя войти (идёт игра или мест нет): одна и та же ошибка.
       if (this.started) throw new Error('err.cannotJoin');
-      index = this.seats.findIndex((seat) => seat === null);
+      // Игроков рассаживают случайно; выбрать место можно самому (sit) до начала игры.
+      index = this.randomFreeSlot();
       if (index < 0) throw new Error('err.cannotJoin');
       this.seats[index] = { clientId, name, skin, connection, ready: false, token: newToken() };
     } else {
@@ -204,10 +207,19 @@ export class Room {
       ready: true,
       token: '',
     }));
-    this.seats = [...humans, ...bots];
+    // Боты садятся на случайные свободные места; порядок хода — по часовой стрелке, то есть по номеру места.
+    const slots: { seat: Seat; slot: number }[] = this.seats.flatMap((seat, slot) => (seat ? [{ seat, slot }] : []));
+    for (const bot of bots) {
+      const slot = this.randomFreeSlot();
+      this.seats[slot] = bot;
+      slots.push({ seat: bot, slot });
+    }
+    slots.sort((a, b) => a.slot - b.slot);
+    this.seats = slots.map((entry) => entry.seat);
     this.game = createGame({
       settings: { ...this.settings, botLevel: this.botLevel },
       playerNames: this.seats.map((seat) => seat!.name),
+      layout: slots.map((entry) => entry.slot),
     });
     this.broadcastRoom();
     this.schedule();
@@ -260,6 +272,35 @@ export class Room {
     if (game.turnStartedAt > this.dealEndsAt) game.turnStartedAt = this.dealEndsAt;
     if (this.automatic(game.turn)) this.dealPause = SKIPPED_DEAL_PAUSE;
     this.schedule();
+  }
+
+  /** Случайное свободное место (-1 — все заняты). */
+  private randomFreeSlot(): number {
+    const free = this.seats.flatMap((seat, slot) => (seat === null ? [slot] : []));
+    return free.length === 0 ? -1 : Room.pickSlot(free);
+  }
+
+  /**
+   * Игрок пересаживается до начала игры: на место `slot` (0…3, если оно свободно) или на случайное
+   * свободное. Можно сесть и на то же место — ничего не меняется.
+   */
+  sit(clientId: string, slot?: number): void {
+    const index = this.seatOf(clientId);
+    if (index < 0 || this.started) return;
+    let target = slot;
+    if (target === undefined) {
+      // «Случайно»: любое свободное место, кроме своего (если есть другие).
+      const free = this.seats.flatMap((seat, i) => (seat === null && i !== index ? [i] : []));
+      if (free.length === 0) return;
+      target = Room.pickSlot(free);
+    }
+    if (!Number.isInteger(target) || target < 0 || target >= this.seats.length) throw new Error('err.badRequest');
+    if (target === index) return;
+    if (this.seats[target] !== null) throw new Error('err.seatTaken');
+    this.seats[target] = this.seats[index];
+    this.seats[index] = null;
+    this.lastActivity = Date.now();
+    this.broadcastRoom();
   }
 
   /** Создатель комнаты выбирает сложность ботов и их число (только до начала игры). */
@@ -455,6 +496,7 @@ export class Room {
         bots: this.started ? this.seats.filter((s) => s?.clientId === null).length : this.plannedBots(),
         freeSeats: this.started ? 0 : this.seats.filter((s) => s === null).length,
         token: seat.token,
+        slot: this.started ? undefined : index,
       });
     });
   }
