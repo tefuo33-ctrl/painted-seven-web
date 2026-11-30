@@ -3,10 +3,10 @@
 import * as THREE from 'three';
 import { Character, type Skin } from './character';
 import { type Stage } from './stage';
-import { CHARACTER_SEAT_Y, SEATS } from './table';
+import { FLOOR_Y, SEATS } from './table';
 
 /** Где персонаж сидит относительно центра кресла (ближе к спинке). */
-const SIT_OFFSET = 0.3;
+const SIT_OFFSET = 0.15;
 
 export class Players {
   private stage: Stage;
@@ -37,7 +37,7 @@ export class Players {
       const character = new Character(skin);
       const distance = Math.hypot(spot.x, spot.z);
       const scale = (distance + SIT_OFFSET) / distance;
-      character.group.position.set(spot.x * scale, CHARACTER_SEAT_Y, spot.z * scale);
+      character.group.position.set(spot.x * scale, FLOOR_Y, spot.z * scale);
       character.group.rotation.y = spot.angle;
       character.group.visible = seat !== 0;
       this.characters.set(seat, character);
