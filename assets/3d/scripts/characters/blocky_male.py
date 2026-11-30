@@ -434,8 +434,9 @@ def make_jacket(G, P, shirt_torso, double=True, striped=False):
     chest = (AX <= 12) & (Z >= 26) & (Z < 55)
     # --- 2-й слой: на кубик поверх «стены».
     o1 = dil(body) & ~body & ~dil(shirt_torso) & (Y <= -7) & chest
-    lapel_l = o1 & (X < 0) & (AX >= vw) & (AX < vw + 4) & (Z >= BUTTON_Z)
-    lapel_l &= ~((Z >= 51) & (Z < 53) & (AX >= vw + 2))                         # вырез на лацкане
+    LW = 5                                                                        # ширина лацкана
+    lapel_l = o1 & (X < 0) & (AX >= vw) & (AX < vw + LW) & (Z >= BUTTON_Z)
+    lapel_l &= ~((Z >= 51) & (Z < 53) & (AX >= vw + 2.5))                       # вырез на лацкане
     layer2 = lapel_l.copy()
     if double:
         flap = o1 & (X >= -5) & ~((Z >= BUTTON_Z) & (X < vw))                    # правая пола запаха
@@ -447,17 +448,22 @@ def make_jacket(G, P, shirt_torso, double=True, striped=False):
     # --- 3-й слой: поверх запаха.
     solid = j.mat > 0
     o2 = dil(solid) & ~solid & ~dil(shirt_torso) & (Y <= -8) & chest
-    lapel_r = o2 & (X >= 0) & (AX >= vw) & (AX < vw + 4) & (Z >= BUTTON_Z)
-    lapel_r &= ~((Z >= 51) & (Z < 53) & (AX >= vw + 2))
+    # Нагрудный карман и платок — под правым лацканом: платок выглядывает из-под его кромки.
+    edge = np.floor(vw + LW).astype(int)                                          # первый столбец за лацканом
+    welt = o2 & (X >= edge - 1) & (X < 12) & (Z == 47)
+    sq = o2 & (((Z == 48) & (X >= edge - 1) & (X < edge + 3)) | ((Z == 49) & (X >= edge - 1) & (X < edge + 2))
+               | ((Z == 50) & (X >= edge - 1) & (X < edge + 1))) & (X >= 0)
+    j.put(welt, 1, tint("jacket"))
+    j.put(sq, 4, SQUARE)
+    # Правый лацкан — поверх кармана и платка.
+    o3 = dil(j.mat > 0) & ~(j.mat > 0) & (Y <= -8) & chest
+    lapel_r = o3 & (X >= 0) & (AX >= vw) & (AX < vw + LW) & (Z >= BUTTON_Z)
+    lapel_r &= ~((Z >= 51) & (Z < 53) & (AX >= vw + 2.5))
     if not double:
         lapel_r = dil(body) & ~body & ~dil(shirt_torso) & (Y <= -7) & chest & (X >= 0) & (AX >= vw) \
-            & (AX < vw + 4) & (Z >= BUTTON_Z) & ~((Z >= 51) & (Z < 53) & (AX >= vw + 2))
+            & (AX < vw + LW) & (Z >= BUTTON_Z) & ~((Z >= 51) & (Z < 53) & (AX >= vw + 2.5))
     pocket_r = o2 & (X >= 6) & (X < 12) & (Z == 31)
-    welt = o2 & (X >= 5) & (X < 10) & (Z == 49)
-    j.put(lapel_r | pocket_r | welt, 1, tint("jacket"))
-    o3 = dil(j.mat > 0) & ~(j.mat > 0) & (Y <= -8) & chest
-    sq = o3 & (((X >= 6) & (X < 10) & (Z == 50)) | ((X >= 7) & (X < 10) & (Z == 51)) | ((X == 8) & (Z == 52)))
-    j.put(sq, 4, SQUARE)
+    j.put(lapel_r | pocket_r, 1, tint("jacket"))
     if double:
         for x, z in ((6, 43), (-3, 38), (2, 38), (-3, 32), (2, 32)):
             j.put(o2 & (X == x) & (Z == z), 3, BUTTON)
@@ -469,7 +475,7 @@ def make_jacket(G, P, shirt_torso, double=True, striped=False):
     m = j.mat == 1
     j.tint(m & (lapel_l | lapel_r), +1)
     j.tint(m & (lapel_l | lapel_r) & (AX < vw + 1), +1)                         # край у выреза светлее
-    j.tint(m & (lapel_l | lapel_r) & (AX >= vw + 3), -2)                        # наружная кромка
+    j.tint(m & (lapel_l | lapel_r) & (AX >= vw + LW - 1), -2)                   # наружная кромка
     if double:
         j.tint(m & flap & (X == -5), -2)                                        # край запаха
     j.tint(m & (pocket_l | pocket_r), -1)
