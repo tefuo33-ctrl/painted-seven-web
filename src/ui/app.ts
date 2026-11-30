@@ -32,17 +32,18 @@ import type { ServerMessage } from '../net/protocol';
 import { DEAL_TIMING, dealSpread } from '../shared/dealTiming';
 import { pickBotNames } from '../shared/names';
 import { repaintCardAtlas } from '../three/cardAtlas';
-import { type Skin, DEFAULT_SKIN, randomGender, randomSkin, sanitizeSkin } from '../three/character';
+import { type Skin, DEFAULT_SKIN, randomGender, randomSkin, sanitizeSkin, skinKey } from '../three/character';
 import type { ShotName } from '../three/cameraDirector';
 import { gfx, saveGfx } from '../three/gfx';
 import { Players } from '../three/players';
 import { Card3D } from '../three/card3d';
 import type { Stage } from '../three/stage';
-import { SEATS } from '../three/table';
-import { occupiedSeats, roomSeatOf, seatOfPlayer, tableStateFromGame } from '../three/tableState';
+import { FELT_RADIUS, SEATS } from '../three/table';
+import { roomSeatOf, seatOfPlayer, tableStateFromGame } from '../three/tableState';
 import { TableView } from '../three/tableView';
 import { TurnMarker } from '../three/turnMarker';
 import { displayName, loadProfile, saveProfile } from './profile';
+import { WardrobePreview } from '../three/wardrobePreview';
 import { createReactions } from './reactions';
 import {
   applySoundSettings,
@@ -168,10 +169,17 @@ export function startApp(root: HTMLElement, stage: Stage): void {
    * Зовётся при старте и когда приходит состояние партии (в сетевой игре — первое).
    */
   function seatPlayers(game: GameState): void {
-    const key = `${game.playerNames.length}:${(game.layout ?? []).join(',')}`;
+    // Внешность каждого игрока: в сети — из комнаты (места там по порядку от меня, как игроки
+    // в партии), с ботами — сохранённая при начале партии.
+    const bySeat: (Skin | null)[] = [null, null, null, null];
+    for (let player = 0; player < game.playerNames.length; player++) {
+      const skin = ui.online ? ui.online.seats[player]?.skin : skins[player];
+      bySeat[seatOfPlayer(game, player)] = sanitizeSkin(skin ?? DEFAULT_SKIN);
+    }
+    const key = `${game.playerNames.length}:${(game.layout ?? []).join(',')}:${bySeat.map((skin) => (skin ? skinKey(skin) : '-')).join(',')}`;
     if (key === seatedKey) return;
     seatedKey = key;
-    players.seat(occupiedSeats(game).map((taken) => (taken ? DEFAULT_SKIN : null)));
+    players.seat(bySeat);
     stage.setRoomSeat(roomSeatOf(game));
   }
 
@@ -200,8 +208,18 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       if (field && caret !== null) field.setSelectionRange(caret, caret);
     }
     positionPlates();
+    // Персонаж гардероба: окошко с ним живёт отдельно, после перерисовки ставим его на место.
+    if (ui.screen === 'wardrobe') {
+      if (!wardrobe) wardrobe = new WardrobePreview(ui.profile.skin);
+      root.querySelector('[data-wardrobe-preview]')?.appendChild(wardrobe.canvas);
+    } else if (wardrobe) {
+      wardrobe.dispose();
+      wardrobe = null;
+    }
     setSoundScene(ui.screen === 'game' ? 'game' : 'menu');
   }
+
+  let wardrobe: WardrobePreview | null = null;
 
   let lastTrickLength = 0;
 
@@ -357,19 +375,29 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       .filter((r) => r.height > 0 && r.top - origin.top < origin.height / 3)
       .sort((a, b) => a.bottom - b.bottom)
       .map((r) => ({ left: r.left - origin.left, right: r.right - origin.left, bottom: r.bottom - origin.top }));
+    const topView = mode === 'top';
     root.querySelectorAll<HTMLElement>('.plate[data-seat]').forEach((plate) => {
       const seat = Number(plate.dataset.seat);
       if (seat === 0) return;
       const spot = SEATS[seat];
-      const point = stage.toScreen(anchor.set(spot.x, 5.0, spot.z));
-      plate.style.display = point.visible ? '' : 'none';
+      // Вид сверху: таблички соседей слева и справа — по бокам стола, у края сукна (их головы
+      // на вертикальном экране уходят за край). Напротив — как обычно, над головой.
+      const side = topView && seat !== 2;
+      if (side) {
+        const k = (FELT_RADIUS * 0.84) / Math.hypot(spot.x, spot.z);
+        anchor.set(spot.x * k, 0, spot.z * k);
+      } else {
+        anchor.set(spot.x, 5.0, spot.z);
+      }
+      const point = stage.toScreen(anchor);
+      plate.style.display = point.visible || side ? '' : 'none';
       // Не даём табличке уйти за край экрана.
       const width = plate.offsetWidth;
       const height = plate.offsetHeight;
       const half = width / 2 + 6;
       const x = Math.min(Math.max(point.x, half), root.clientWidth - half);
       // Табличка висит над точкой: её низ — в point.y, верх — на высоту таблички выше.
-      let y = Math.max(point.y, height + 8);
+      let y = Math.max(side ? point.y + height / 2 : point.y, height + 8);
       for (const block of blocks) {
         const overlapsX = x + width / 2 > block.left - 4 && x - width / 2 < block.right + 4;
         if (overlapsX && y - height < block.bottom + 6) y = block.bottom + 6 + height;
@@ -977,6 +1005,24 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         if (ui.screen !== 'game') break;
         void switchView(ui.topView ? 'bottom' : 'top');
         break;
+      case 'open-wardrobe':
+        ui.screen = 'wardrobe';
+        render();
+        break;
+      case 'close-wardrobe':
+        ui.screen = 'menu';
+        render();
+        break;
+      case 'skin': {
+        // value вида «suit:2», «tone:0» или «glasses:1».
+        const [key, raw] = value.split(':');
+        const skin = sanitizeSkin({ ...ui.profile.skin, [key]: key === 'glasses' ? raw === '1' : Number(raw) });
+        ui.profile = { ...ui.profile, skin };
+        saveProfile(ui.profile);
+        wardrobe?.setSkin(skin);
+        render();
+        break;
+      }
       case 'open-lobby':
         ui.screen = 'lobby';
         ui.online = null;

@@ -1,4 +1,4 @@
-// Персонаж за столом: один и тот же для всех игроков и ботов — кубическая модель
+// Персонаж за столом: кубическая модель
 // public/models/characters/male_base.glb (метры, рост ≈ 1.75 м, смотрит на +Z; описание частей и вещей —
 // male_base.json рядом). Части тела — «пустышки»-шарниры M_pelvis, M_torso, M_head, M_thigh_R … :
 // чтобы посадить персонажа, бёдра поворачиваются вперёд, голени — вниз. Лицо — один из наборов
@@ -10,7 +10,7 @@ import { createLoader } from './loader';
 import { METRE } from './table';
 
 export * from '../shared/skin';
-import type { Skin } from '../shared/skin';
+import { type Skin, DEFAULT_SKIN, OUTFITS_MALE, SKIN_TONES, skinKey } from '../shared/skin';
 
 const BASE = `${import.meta.env.BASE_URL}models/characters/male_base`;
 
@@ -22,8 +22,17 @@ const STANDING_HIP = 0.56;
 const SCALE = 0.85;
 
 interface Template {
+  /** Модель как есть (детали не склеены): из неё собирается персонаж в нужном костюме. */
   scene: THREE.Object3D;
+  /** Средний цвет кожи в самой модели (линейный): от него пересчитывается выбранный цвет кожи. */
+  skinBase: THREE.Color;
 }
+
+/** Перекраска материала модели: `tint` заменяет его цвет, `scale` умножает цвета вершин. */
+type Paint = Map<string, { tint?: THREE.Color; scale?: THREE.Color }>;
+
+/** Материалы кожи: само тело, веки и ямочки на лице. */
+const SKIN_MATERIALS = ['Vox_BlockSkin', 'Vox_BlockLid', 'Vox_BlockDimple'];
 
 /**
  * Слои одежды: чем больше число, тем «снаружи» вещь. Внутренние слои чуть утапливаются внутрь,
@@ -52,12 +61,15 @@ const BODY_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, rough
 BODY_MATERIAL.shadowSide = THREE.BackSide;
 
 /** Геометрия детали в координатах её шарнира, с цветом в вершинах (цвет вершин × цвет материала). */
-function bakePart(mesh: THREE.Mesh, inset: number): THREE.BufferGeometry {
+function bakePart(mesh: THREE.Mesh, inset: number, paint: Paint): THREE.BufferGeometry {
   const source = mesh.geometry;
   const position = source.getAttribute('position');
   const normal = source.getAttribute('normal');
   const color = source.getAttribute('color');
-  const tint = (mesh.material as THREE.MeshStandardMaterial).color ?? new THREE.Color(1, 1, 1);
+  const material = mesh.material as THREE.MeshStandardMaterial;
+  const recolor = paint.get(material.name);
+  const tint = (recolor?.tint ?? material.color ?? new THREE.Color(1, 1, 1)).clone();
+  if (recolor?.scale) tint.multiply(recolor.scale);
   const count = position.count;
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
@@ -115,7 +127,7 @@ function mergeParts(parts: THREE.BufferGeometry[], name: string): THREE.Mesh | n
  * (каждая пуговица, палец, кусок пиджака), с тремя персонажами игра заметно тормозила. Ненадетые вещи
  * удаляются; каждое лицо (эмоция) склеивается в свой меш — их переключаем.
  */
-function mergeJoints(scene: THREE.Object3D): void {
+function mergeJoints(scene: THREE.Object3D, paint: Paint): void {
   // Шарниры — «пустышки» M_<часть>; вещи на них называются M_<вещь>__<часть>.
   const joints: THREE.Object3D[] = [];
   scene.traverse((object) => {
@@ -128,7 +140,7 @@ function mergeJoints(scene: THREE.Object3D): void {
       if (node.name.startsWith('M_face_')) {
         // Лицо: свои детали — в один меш внутри группы лица (её видимость переключает эмоции).
         // Черты лица — чуть под очками и волосами (иначе они просвечивали сквозь них).
-        const faceParts = itemMeshes(node).map(({ mesh, matrix }) => bakePart(mesh, LAYER_GAP).applyMatrix4(matrix));
+        const faceParts = itemMeshes(node).map(({ mesh, matrix }) => bakePart(mesh, LAYER_GAP, paint).applyMatrix4(matrix));
         const face = mergeParts(faceParts, `${node.name}__merged`);
         if (!face) continue;
         if ((node as THREE.Mesh).isMesh) {
@@ -150,7 +162,7 @@ function mergeJoints(scene: THREE.Object3D): void {
       const item = node.name.slice(2, node.name.indexOf('__'));
       const layer = item.startsWith('jacket') ? OUTER_LAYER : LAYERS[item] ?? 1;
       for (const { mesh, matrix } of itemMeshes(node)) {
-        parts.push(bakePart(mesh, (OUTER_LAYER - layer) * LAYER_GAP).applyMatrix4(matrix));
+        parts.push(bakePart(mesh, (OUTER_LAYER - layer) * LAYER_GAP, paint).applyMatrix4(matrix));
       }
     }
     const merged = mergeParts(parts, `${joint.name}__merged`);
@@ -183,8 +195,23 @@ function loadTemplate(): Promise<Template | null> {
             material.metalness = 0;
           }
         });
-        mergeJoints(gltf.scene);
-        return { scene: gltf.scene };
+        // Средний цвет кожи модели — чтобы перекрашивать её в выбранный оттенок.
+        const sum = new THREE.Color(0, 0, 0);
+        let count = 0;
+        gltf.scene.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (!mesh.isMesh || (mesh.material as THREE.Material).name !== 'Vox_BlockSkin') return;
+          const color = mesh.geometry.getAttribute('color');
+          if (!color) return;
+          for (let i = 0; i < color.count; i++) {
+            sum.r += color.getX(i);
+            sum.g += color.getY(i);
+            sum.b += color.getZ(i);
+            count++;
+          }
+        });
+        const skinBase = count > 0 ? sum.multiplyScalar(1 / count) : new THREE.Color(0.7, 0.45, 0.3);
+        return { scene: gltf.scene, skinBase };
       })
       .catch((error) => {
         console.warn('Персонаж не загрузился — за столом никого не будет', error);
@@ -192,6 +219,42 @@ function loadTemplate(): Promise<Template | null> {
       });
   }
   return template;
+}
+
+/** Собранные модели по внешности (ключ — skinKey): одинаково одетые персонажи делят геометрию. */
+const outfits = new Map<string, THREE.Object3D>();
+
+/** Модель в нужном костюме, с нужным цветом кожи и с очками или без: детали склеены по шарнирам. */
+function outfitModel(loaded: Template, skin: Skin): THREE.Object3D {
+  const key = skinKey(skin);
+  const ready = outfits.get(key);
+  if (ready) return ready;
+  const outfit = OUTFITS_MALE[skin.suit] ?? OUTFITS_MALE[0];
+  const wear = new Set(['body', 'shirt_body', 'collar', outfit.jacket, 'trousers_plain', 'shoes_oxford', 'hair_curly']);
+  if (outfit.tie !== null) wear.add('tie');
+  if (skin.glasses) wear.add('glasses_sunglasses');
+  const scene = loaded.scene.clone(true);
+  scene.traverse((object) => {
+    // Вещи называются M_<вещь>__<часть>; лица (эмоции) переключаются отдельно.
+    if (!object.name.startsWith('M_') || !object.name.includes('__') || object.name.startsWith('M_face_')) return;
+    object.visible = wear.has(object.name.slice(2, object.name.indexOf('__')));
+  });
+  const paint: Paint = new Map();
+  const suit = new THREE.Color(outfit.color);
+  paint.set('Vox_Tint_jacket', { tint: suit });
+  paint.set('Vox_Tint_trousers', { tint: suit });
+  paint.set('Vox_Tint_shirt', { tint: new THREE.Color(outfit.shirt) });
+  paint.set('Vox_Tint_shoes', { tint: new THREE.Color(outfit.shoes) });
+  if (outfit.tie !== null) paint.set('Vox_Tint_tie', { tint: new THREE.Color(outfit.tie) });
+  const tone = SKIN_TONES[skin.tone]?.color;
+  if (tone !== undefined) {
+    const target = new THREE.Color(tone);
+    const scale = new THREE.Color(target.r / loaded.skinBase.r, target.g / loaded.skinBase.g, target.b / loaded.skinBase.b);
+    for (const name of SKIN_MATERIALS) paint.set(name, { scale });
+  }
+  mergeJoints(scene, paint);
+  outfits.set(key, scene);
+  return scene;
 }
 
 /** Выражения лица: у модели для каждого есть набор деталей лица (M_face_<имя>__head). */
@@ -288,8 +351,14 @@ export class Character {
   private microLeft = 3 + Math.random() * 6;
   private anchorTemp = new THREE.Vector3();
 
-  /** `skin` больше не влияет на внешность: персонаж один на всех (параметр оставлен для совместимости). */
-  constructor(_skin?: Skin, seated = true) {
+  private seated: boolean;
+  private skin: Skin;
+  private model: THREE.Object3D | null = null;
+
+  /** `skin` — костюм, цвет кожи и очки; `seated` — сидит за столом (иначе стоит, как в гардеробе). */
+  constructor(skin: Skin = DEFAULT_SKIN, seated = true) {
+    this.seated = seated;
+    this.skin = skin;
     this.root.scale.setScalar(METRE * SCALE);
     // Модель смотрит на +Z, а за столом «вперёд» — это -Z.
     this.root.rotation.y = Math.PI;
@@ -298,15 +367,26 @@ export class Character {
     // Веер — перед грудью, у кистей (в метрах модели).
     this.handAnchor.position.set(-0.12, 0.8, 0.34);
     this.root.add(this.handAnchor);
+    this.mount();
+  }
+
+  /** Поставить модель с текущей внешностью (после загрузки или смены костюма). */
+  private mount(): void {
+    const skin = this.skin;
     void loadTemplate().then((loaded) => {
-      if (!loaded) return;
-      const model = loaded.scene.clone(true);
+      if (!loaded || skin !== this.skin) return; // пока грузилось, внешность уже сменили
+      if (this.model) this.root.remove(this.model);
+      const model = outfitModel(loaded, skin).clone(true);
+      this.model = model;
+      this.joints.clear();
+      this.faces.clear();
+      this.rest.clear();
       this.root.add(model);
       model.traverse((object) => {
         if (object.name.startsWith('M_') && !object.name.includes('__') && !(object as THREE.Mesh).isMesh) this.joints.set(object.name, object);
         for (const emotion of EMOTIONS) if (object.name === `M_face_${emotion}__head`) this.faces.set(emotion, object);
       });
-      if (seated) {
+      if (this.seated) {
         this.joint('M_thigh_L').rotation.x = -1.3;
         this.joint('M_thigh_R').rotation.x = -1.3;
         this.joint('M_shin_L').rotation.x = 1.22;
@@ -315,12 +395,17 @@ export class Character {
       // Исходная поза каждого шарнира: от неё отсчитываются все движения.
       for (const [name, joint] of this.joints) this.rest.set(name, joint.rotation.clone());
       this.torsoY = this.joint('M_torso').position.y;
-      this.applyFace('neutral');
+      this.shown = 'neutral';
+      this.applyFace(this.emotion);
     });
   }
 
-  /** Внешность больше не меняется (гардероба нет): метод оставлен, чтобы не ломать вызовы. */
-  setSkin(_skin: Skin): void {}
+  /** Сменить костюм, цвет кожи или очки (гардероб). */
+  setSkin(skin: Skin): void {
+    if (skinKey(skin) === skinKey(this.skin)) return;
+    this.skin = skin;
+    this.mount();
+  }
 
   /** Запасной «шарнир», пока модель грузится: с ним можно работать, он ни на что не влияет. */
   private dummy = new THREE.Object3D();

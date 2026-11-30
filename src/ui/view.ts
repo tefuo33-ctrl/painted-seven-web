@@ -25,7 +25,8 @@ import { type Language, type TextKey, LANGUAGES, cardsCount, getLanguage, localN
 import type { SeatInfo } from '../net/protocol';
 import { cardImage } from '../three/cardAtlas';
 import { seatOfPlayer } from '../three/tableState';
-import { DEAL_SPEEDS, gfx } from '../three/gfx';
+import { DEAL_SPEEDS, gfx, hex } from '../three/gfx';
+import { OUTFITS_MALE, SKIN_TONES } from '../shared/skin';
 import type { Profile } from './profile';
 
 export const HUMAN = 0;
@@ -56,7 +57,7 @@ export interface OnlineState {
 
 
 export interface UiState {
-  screen: 'menu' | 'game' | 'lobby';
+  screen: 'menu' | 'game' | 'lobby' | 'wardrobe';
   /** Игра с друзьями: состояние комнаты (null — играем одни против ботов). */
   online: OnlineState | null;
   /** Код комнаты, который человек вводит сам. */
@@ -170,6 +171,7 @@ function menuHtml(ui: UiState): string {
       <button class="btn primary" data-action="start">${t('menu.playBots')}</button>
       ${ui.hasSave ? `<button class="btn" data-action="continue">${t('menu.continue')}</button>` : ''}
       <button class="btn" data-action="open-lobby">${t('menu.friends')}</button>
+      <button class="btn" data-action="open-wardrobe">${t('menu.wardrobe')}</button>
       <label class="name-field">${t('wardrobe.name')}
         <input type="text" data-profile="name" maxlength="14" value="${escapeHtml(ui.profile.name)}" placeholder="${t('common.you')}" autocomplete="off">
       </label>
@@ -218,6 +220,35 @@ function menuHtml(ui: UiState): string {
         <p class="hint">${t('menu.settingsNote')}</p>
       </details>
     </div>
+  </div>`;
+}
+
+// ---------- Гардероб ----------
+
+/** Гардероб: слева (на телефоне — сверху) персонаж, справа (снизу) — костюм, цвет кожи, очки. */
+function wardrobeHtml(ui: UiState): string {
+  const { skin } = ui.profile;
+  const option = (value: string, active: boolean, color: number, label: string) =>
+    `<button class="btn option ${active ? 'active' : ''}" data-action="skin" data-value="${value}">
+      <span class="swatch" style="background:${hex(color)}"></span><span>${label}</span></button>`;
+  const suits = OUTFITS_MALE.map((outfit, index) => option(`suit:${index}`, skin.suit === index, outfit.color, tKey(outfit.key))).join('');
+  const tones = SKIN_TONES.map((tone, index) => option(`tone:${index}`, skin.tone === index, tone.swatch, tKey(tone.key))).join('');
+  return `<div class="wardrobe-preview" data-wardrobe-preview></div>
+  <div class="wardrobe">
+    <div class="wardrobe-head">
+      <h2>${t('wardrobe.title')}</h2>
+      <button class="btn primary" data-action="close-wardrobe">${t('common.done')}</button>
+    </div>
+    <h3>${t('tab.suit')}</h3>
+    <div class="options">${suits}</div>
+    <h3>${t('tab.tone')}</h3>
+    <div class="options">${tones}</div>
+    <h3>${t('tab.glasses')}</h3>
+    <div class="row">
+      <button class="btn seg ${skin.glasses ? 'active' : ''}" data-action="skin" data-value="glasses:1">${t('glasses.on')}</button>
+      <button class="btn seg ${skin.glasses ? '' : 'active'}" data-action="skin" data-value="glasses:0">${t('glasses.off')}</button>
+    </div>
+    <p class="hint">${t('wardrobe.hint')}</p>
   </div>`;
 }
 
@@ -335,12 +366,12 @@ function topbarHtml(ui: UiState, game: GameState): string {
   </header>`;
 }
 
-/** «Заказал / взял», например «2 / 1». В режимах без заказа — только взятки. */
+/** «Взял / заказал», например «1 / 2». В режимах без заказа — только взятки. */
 function bidLine(game: GameState, player: number): string {
   const taken = game.taken[player];
   if (!hasBidding(currentRound(game).mode)) return t('hud.taken', { n: `<b>${taken}</b>` });
   const bid = game.bids[player];
-  return `<b>${bid === null ? '—' : bid}</b> / <b>${taken}</b>`;
+  return `<b>${taken}</b> / <b>${bid === null ? '—' : bid}</b>`;
 }
 
 /** Карта, которую игрок уже кинул в текущую взятку (пока не кинул — пусто). */
@@ -348,25 +379,23 @@ function playedHtml(game: GameState, player: number): string {
   if (game.phase !== 'playing' && game.phase !== 'trickEnd') return '';
   const play = game.trick.find((item) => item.player === player);
   if (!play) return '';
-  const label = isJoker(play.card)
-    ? `<span class="joker-mark">★ ${t('hud.joker')}</span>`
-    : `${rankLetter(play.card.rank)}${suitHtml(play.card.suit)}`;
+  const label = `${rankLetter(play.card.rank)}${suitHtml(play.card.suit)}`;
   return `<span class="plate-played"><img src="${cardImage(play.card)}" alt="">${label}</span>`;
 }
 
 /** Табличка игрока. Для соперников её положение задаёт 3D-сцена (см. app.ts). */
 function plateHtml(game: GameState, player: number): string {
   const active = (game.phase === 'bidding' || game.phase === 'playing') && game.turn === player;
-  const dealer = game.dealer === player ? `<span class="badge" title="${t('hud.dealer')}">${t('hud.dealerShort')}</span>` : '';
+  // Раздающий: его ник подсвечен жёлтым (вместо значка «Р»).
+  const dealer = game.dealer === player;
   const auto = game.autoPlay[player] ? `<span class="badge dim">${t('hud.auto')}</span>` : '';
   // Таймер хода: время подставляет app.ts каждый кадр.
   const timer = active && game.settings.turnSeconds > 0 && !game.autoPlay[player] ? '<span class="timer" data-timer></span>' : '';
   const penalty = game.penalties[player] < 0 ? `<span class="plate-penalty">⏱ ${plain(game.penalties[player])}</span>` : '';
   const seat = seatOfPlayer(game, player);
   return `<div class="plate ${active ? 'active' : ''} ${player === HUMAN ? 'mine' : ''}" data-seat="${seat}">
-    <span class="plate-name">${playerName(game, player)}${dealer}${auto}</span>
+    <span class="plate-head"><span class="plate-name${dealer ? ' dealer' : ''}"${dealer ? ` title="${t('hud.dealer')}"` : ''}>${playerName(game, player)}</span>${auto}<span class="plate-score">${plain(totals(game)[player])}</span></span>
     <span class="plate-bid" title="${t('hud.bidTaken')}">${bidLine(game, player)}</span>
-    <span class="plate-score">${plain(totals(game)[player])}</span>
     ${playedHtml(game, player)}${penalty}${timer}
   </div>`;
 }
@@ -674,6 +703,7 @@ function overlayHtml(ui: UiState): string {
 
 export function appHtml(ui: UiState): string {
   if (ui.screen === 'lobby') return lobbyHtml(ui) + overlayHtml(ui);
+  if (ui.screen === 'wardrobe') return wardrobeHtml(ui) + overlayHtml(ui);
   if (ui.screen === 'menu' || !ui.game) return menuHtml(ui) + overlayHtml(ui);
   return hudHtml(ui, ui.game) + overlayHtml(ui);
 }

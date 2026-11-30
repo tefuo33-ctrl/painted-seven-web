@@ -33,6 +33,9 @@ type Look = 'normal' | 'dim' | 'lit' | 'chosen';
 
 let materials: Record<Look, THREE.MeshLambertMaterial> | null = null;
 
+/** Сдвиг уровня детализации текстуры карт: отрицательный — чётче (−1 = вдвое подробнее). */
+const LOD_BIAS = -0.9;
+
 /** Самая большая яркость лица карты (0…1): ниже порога свечения bloom, карта никогда не «горит». */
 const CARD_MAX_LIGHT = 0.84;
 
@@ -48,6 +51,16 @@ function getMaterials(): Record<Look, THREE.MeshLambertMaterial> {
       const previous = material.onBeforeCompile;
       material.onBeforeCompile = (shader, renderer) => {
         previous.call(material, shader, renderer);
+        // Чёткость: картинку карты берём из более подробного уровня текстуры (сдвиг LOD_BIAS).
+        // Без него карта, чуть меньшая своей картинки на экране, уже смешивалась с вдвое
+        // уменьшенной копией и выглядела мыльной — и сверху, и из-за стола.
+        const bias = LOD_BIAS.toFixed(2);
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', `texture2D( map, vMapUv, ${bias} )`))
+          .replace(
+            '#include <emissivemap_fragment>',
+            THREE.ShaderChunk.emissivemap_fragment.replace('texture2D( emissiveMap, vEmissiveMapUv )', `texture2D( emissiveMap, vEmissiveMapUv, ${bias} )`),
+          );
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <opaque_fragment>',
           `outgoingLight = min(outgoingLight, vec3(${cap.toFixed(3)}));\n#include <opaque_fragment>`,
