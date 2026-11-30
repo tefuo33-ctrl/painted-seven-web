@@ -209,7 +209,47 @@ export function createStage(container: HTMLElement): Stage {
   director.onModeChange = (mode) => {
     orbit.locked = mode !== 'gameplay';
     if (mode === 'toTop') orbit.reset();
+    if (mode === 'gameplay') director.settings.zoom = 1; // вернувшись за стол, забываем приближение сверху
   };
+
+  // Вид сверху: колесо мыши или два пальца приближают и отдаляют стол.
+  const TOP_ZOOM_MAX = 2;
+  const zoomTop = (factor: number) => {
+    director.settings.zoom = THREE.MathUtils.clamp(director.settings.zoom * factor, 1, TOP_ZOOM_MAX);
+  };
+  renderer.domElement.addEventListener(
+    'wheel',
+    (event) => {
+      if (director.mode !== 'top') return;
+      event.preventDefault();
+      zoomTop(Math.exp(-event.deltaY * 0.0015));
+    },
+    { passive: false },
+  );
+  const touches = new Map<number, { x: number; y: number }>();
+  let spread = 0;
+  const touchSpread = () => {
+    const [a, b] = [...touches.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y) || 1;
+  };
+  renderer.domElement.addEventListener('pointerdown', (event) => {
+    touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (touches.size === 2) spread = touchSpread();
+  });
+  renderer.domElement.addEventListener('pointermove', (event) => {
+    if (!touches.has(event.pointerId)) return;
+    touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (touches.size !== 2 || director.mode !== 'top') return;
+    const now = touchSpread();
+    if (spread > 0) zoomTop(now / spread);
+    spread = now;
+  });
+  const lift = (event: PointerEvent) => {
+    touches.delete(event.pointerId);
+    spread = 0;
+  };
+  renderer.domElement.addEventListener('pointerup', lift);
+  renderer.domElement.addEventListener('pointercancel', lift);
 
   /** Препятствия для камеры за столом: кресла соперников с сидящими в них игроками. */
   const tableObstacles: Obstacle[] = SEATS.slice(1).map((seat) => ({ x: seat.x, z: seat.z, radius: 3.3, top: 7.4 }));

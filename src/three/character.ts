@@ -56,12 +56,13 @@ const LAYER_GAP = 0.0015;
 const COVERED_BODY = /^M_body__(torso|pelvis|upperarm_[LR]|forearm_[LR]|thigh_[LR]|shin_[LR]|foot_[LR])$/;
 
 /** Один материал на всё тело: цвет каждой детали записан в её вершины. */
-const BODY_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
+// Совсем матовый: с бликами (roughness < 1) под лампой персонажи блестели, будто стеклянные.
+const BODY_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
 // Тень от персонажа считаем по задним граням: иначе на его же лице и волосах появлялись полосы («тень на себе»).
 BODY_MATERIAL.shadowSide = THREE.BackSide;
 
 /** Геометрия детали в координатах её шарнира, с цветом в вершинах (цвет вершин × цвет материала). */
-function bakePart(mesh: THREE.Mesh, inset: number, paint: Paint): THREE.BufferGeometry {
+export function bakePart(mesh: THREE.Mesh, inset: number, paint: Paint = new Map()): THREE.BufferGeometry {
   const source = mesh.geometry;
   const position = source.getAttribute('position');
   const normal = source.getAttribute('normal');
@@ -74,14 +75,47 @@ function bakePart(mesh: THREE.Mesh, inset: number, paint: Paint): THREE.BufferGe
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
+  // Утапливаем вершины не вдоль нормали своей грани, а вдоль средней нормали всех граней в этой
+  // точке: иначе на каждом ребре кубика соседние грани расходились и в щель было видно насквозь.
+  const shift = new Map<string, THREE.Vector3>();
+  const keyOf = (i: number) => `${Math.round(position.getX(i) * 2000)},${Math.round(position.getY(i) * 2000)},${Math.round(position.getZ(i) * 2000)}`;
+  if (inset > 0 && normal) {
+    for (let i = 0; i < count; i++) {
+      const key = keyOf(i);
+      const sum = shift.get(key) ?? new THREE.Vector3();
+      sum.x += normal.getX(i);
+      sum.y += normal.getY(i);
+      sum.z += normal.getZ(i);
+      shift.set(key, sum);
+    }
+    for (const sum of shift.values()) {
+      const length = sum.length();
+      if (length < 1e-6) sum.set(0, 0, 0);
+      else sum.divideScalar(length);
+    }
+    // Длина сдвига в точке — одна для всех её граней (иначе снова щель): такая, чтобы грань,
+    // повёрнутая к средней нормали сильнее всех вбок, ушла внутрь на inset (у угла кубика — ×√3).
+    const facing = new Map<string, number>();
+    for (let i = 0; i < count; i++) {
+      const key = keyOf(i);
+      const along = shift.get(key)!;
+      const dot = along.x * normal.getX(i) + along.y * normal.getY(i) + along.z * normal.getZ(i);
+      facing.set(key, Math.min(facing.get(key) ?? 1, dot));
+    }
+    for (const [key, along] of shift) along.divideScalar(Math.max(0.5, facing.get(key) ?? 1));
+  }
   for (let i = 0; i < count; i++) {
     // Значения читаем через getX…: в сжатых моделях они хранятся целыми числами.
     const nx = normal ? normal.getX(i) : 0;
     const ny = normal ? normal.getY(i) : 1;
     const nz = normal ? normal.getZ(i) : 0;
-    positions[i * 3] = position.getX(i) - nx * inset;
-    positions[i * 3 + 1] = position.getY(i) - ny * inset;
-    positions[i * 3 + 2] = position.getZ(i) - nz * inset;
+    const along = shift.get(keyOf(i));
+    const dx = along ? along.x : nx;
+    const dy = along ? along.y : ny;
+    const dz = along ? along.z : nz;
+    positions[i * 3] = position.getX(i) - dx * inset;
+    positions[i * 3 + 1] = position.getY(i) - dy * inset;
+    positions[i * 3 + 2] = position.getZ(i) - dz * inset;
     normals[i * 3] = nx;
     normals[i * 3 + 1] = ny;
     normals[i * 3 + 2] = nz;

@@ -596,10 +596,12 @@ export class TableView {
       // Веер уезжает и возвращается плавно, карты чуть друг за другом.
       else if (handMoved && want.key.startsWith('c:') && state.hands[0].some((c) => c && `c:${cardLabel(c)}` === want.key)) {
         // Рука ложится на стол / поднимается в веер: небольшая дуга, карты чуть друг за другом.
+        // На стол (перед подъёмом камеры наверх) — втрое быстрее, чем обратно в веер.
+        const quick = handModeChanged && this.handOnTable ? 3 : 1;
         void card.moveTo(want.pose, {
-          duration: handModeChanged ? 0.5 : 0.45,
+          duration: (handModeChanged ? 0.5 : 0.45) / quick,
           arc: handModeChanged ? 0.35 : 0,
-          delay: (want.key.length % 4) * 0.03,
+          delay: ((want.key.length % 4) * 0.03) / quick,
         });
       } else void card.moveTo(want.pose, { duration: 0.18 });
     }

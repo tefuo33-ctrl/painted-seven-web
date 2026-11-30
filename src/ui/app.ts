@@ -103,6 +103,8 @@ const VIEW_TRANSITION = 0.8;
 const FIRST_SIT_TRANSITION = 1.6;
 /** Сколько мс рука ложится на стол (или поднимается с него), прежде чем камера поедет. */
 const HAND_LAY_MS = 520;
+/** Подъём наверх (рука на стол, камера вверх) — во столько раз быстрее, чем спуск обратно. */
+const RISE_SPEEDUP = 3;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -297,9 +299,9 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       table.handOnTable = true;
       syncTable(); // рука ложится на стол
       render();
-      await sleep(HAND_LAY_MS);
+      await sleep(HAND_LAY_MS / RISE_SPEEDUP);
       if (token !== viewToken) return;
-      await applyCameraPref();
+      await applyCameraPref(VIEW_TRANSITION / RISE_SPEEDUP);
     } else {
       render();
       await applyCameraPref(); // камера опускается к глазам

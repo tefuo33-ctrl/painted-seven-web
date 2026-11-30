@@ -67,7 +67,9 @@ export class TurnMarker {
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      // Только дальняя стенка луча — она позади персонажа, и он её закрывает собой. Ближняя
+      // стенка ложилась светом прямо поверх персонажа, и он выглядел пересвеченным, «стеклянным».
+      side: THREE.BackSide,
       fog: false,
     });
     const height = BEAM_TOP - 0.05;
@@ -97,7 +99,7 @@ export class TurnMarker {
       const pulse = 0.85 + Math.sin(time * 2.4) * 0.15; // еле заметное «дыхание»
       const mine = this.seat === 0 ? 0 : 1; // над моим местом луча нет: камера сидит прямо под ним
       this.spotMaterial.opacity = 0.65 * this.level * pulse;
-      this.beamMaterial.opacity = 0.55 * this.level * pulse * mine;
+      this.beamMaterial.opacity = 0.4 * this.level * pulse * mine;
       const visible = this.level > 0.01;
       this.spot.visible = visible;
       this.beam.visible = visible;
