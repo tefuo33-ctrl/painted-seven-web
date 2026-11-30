@@ -1,17 +1,17 @@
-// Подсветка «чей ход»: мягкий луч света, падающий строго сверху (от потолка) на зону игрока,
-// и светящееся пятно на сукне под ним. Без резких углов: и луч, и пятно плавно растворяются по краям.
+// Подсветка «чей ход»: мягкий луч света, падающий строго сверху (от потолка) на самого игрока,
+// и светящееся пятно на сукне перед ним. Без резких углов: и луч, и пятно плавно растворяются по краям.
 
 import * as THREE from 'three';
 import { PALETTE } from './gfx';
 import type { Stage } from './stage';
-import { seatPoint } from './table';
+import { SEAT_DISTANCE, seatPoint } from './table';
 
 /** Откуда светит луч (у потолка) и радиусы: узко вверху, шире над сукном. */
 const BEAM_TOP = 19;
 const BEAM_TOP_RADIUS = 0.9;
 const BEAM_BOTTOM_RADIUS = 3.1;
-/** Где на сукне пятно: над зоной игрока (столько единиц от центра стола к нему). */
-const SPOT_FROM_CENTER = 3.6;
+/** Где на сукне пятно: у края стола перед игроком (столько единиц от центра стола к нему). */
+const SPOT_FROM_CENTER = 5.2;
 
 /** Мягкий радиальный градиент для пятна: яркий центр, плавный спад к краю. */
 function spotTexture(): THREE.CanvasTexture {
@@ -95,9 +95,9 @@ export class TurnMarker {
     stage.onFrame((time, delta) => {
       this.level += (this.goal - this.level) * Math.min(1, delta * 6);
       const pulse = 0.85 + Math.sin(time * 2.4) * 0.15; // еле заметное «дыхание»
-      const mine = this.seat === 0 ? 0.55 : 1; // над моим местом — слабее: камера сидит прямо под ним
+      const mine = this.seat === 0 ? 0 : 1; // над моим местом луча нет: камера сидит прямо под ним
       this.spotMaterial.opacity = 0.65 * this.level * pulse;
-      this.beamMaterial.opacity = 0.42 * this.level * pulse * mine;
+      this.beamMaterial.opacity = 0.55 * this.level * pulse * mine;
       const visible = this.level > 0.01;
       this.spot.visible = visible;
       this.beam.visible = visible;
@@ -112,7 +112,8 @@ export class TurnMarker {
     if (seat === null) return;
     const point = seatPoint(seat, 0, 0.03, SPOT_FROM_CENTER);
     this.spot.position.copy(point);
-    // Луч стоит прямо над пятном: от потолка до сукна.
-    this.beam.position.set(point.x, BEAM_TOP / 2, point.z);
+    // Луч — прямо над персонажем, от потолка до пола под ним.
+    const above = seatPoint(seat, 0, 0, SEAT_DISTANCE);
+    this.beam.position.set(above.x, BEAM_TOP / 2, above.z);
   }
 }

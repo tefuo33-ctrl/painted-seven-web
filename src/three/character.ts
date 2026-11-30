@@ -5,6 +5,7 @@
 // деталей M_face_<эмоция>__head: переключаем их, и персонаж улыбается, хмурится, удивляется.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createLoader } from './loader';
 import { METRE } from './table';
 
@@ -22,6 +23,132 @@ const SCALE = 0.85;
 
 interface Template {
   scene: THREE.Object3D;
+}
+
+/**
+ * Слои одежды: чем больше число, тем «снаружи» вещь. Внутренние слои чуть утапливаются внутрь,
+ * иначе совпадающие грани тела, рубашки и пиджака мерцали, просвечивая друг через друга.
+ */
+const LAYERS: Record<string, number> = {
+  body: 0,
+  shirt_body: 1,
+  shirt_sleeves: 1,
+  trousers_plain: 1,
+  shoes_oxford: 1,
+  hair_curly: 1,
+  collar: 2,
+  tie: 2,
+  glasses_sunglasses: 3,
+};
+const OUTER_LAYER = 3;
+/** На сколько метров утапливается каждый слой под следующим. */
+const LAYER_GAP = 0.0015;
+/** Части тела, целиком закрытые одеждой: их не рисуем (меньше работы и нет мерцания). */
+const COVERED_BODY = /^M_body__(torso|pelvis|upperarm_[LR]|forearm_[LR]|thigh_[LR]|shin_[LR]|foot_[LR])$/;
+
+/** Один материал на всё тело: цвет каждой детали записан в её вершины. */
+const BODY_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
+
+/** Геометрия детали в координатах её шарнира, с цветом в вершинах (цвет вершин × цвет материала). */
+function bakePart(mesh: THREE.Mesh, inset: number): THREE.BufferGeometry {
+  const source = mesh.geometry;
+  const position = source.getAttribute('position');
+  const normal = source.getAttribute('normal');
+  const color = source.getAttribute('color');
+  const tint = (mesh.material as THREE.MeshStandardMaterial).color ?? new THREE.Color(1, 1, 1);
+  const count = position.count;
+  const positions = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    // Значения читаем через getX…: в сжатых моделях они хранятся целыми числами.
+    const nx = normal ? normal.getX(i) : 0;
+    const ny = normal ? normal.getY(i) : 1;
+    const nz = normal ? normal.getZ(i) : 0;
+    positions[i * 3] = position.getX(i) - nx * inset;
+    positions[i * 3 + 1] = position.getY(i) - ny * inset;
+    positions[i * 3 + 2] = position.getZ(i) - nz * inset;
+    normals[i * 3] = nx;
+    normals[i * 3 + 1] = ny;
+    normals[i * 3 + 2] = nz;
+    colors[i * 3] = (color ? color.getX(i) : 1) * tint.r;
+    colors[i * 3 + 1] = (color ? color.getY(i) : 1) * tint.g;
+    colors[i * 3 + 2] = (color ? color.getZ(i) : 1) * tint.b;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  if (source.index) geometry.setIndex(Array.from(source.index.array as ArrayLike<number>));
+  return geometry;
+}
+
+/** Меши вещи (деталь бывает одним мешем или группой из нескольких — по материалу на каждый). */
+function itemMeshes(node: THREE.Object3D): { mesh: THREE.Mesh; matrix: THREE.Matrix4 }[] {
+  node.updateMatrix();
+  if ((node as THREE.Mesh).isMesh) return [{ mesh: node as THREE.Mesh, matrix: node.matrix.clone() }];
+  return node.children.flatMap((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return [];
+    mesh.updateMatrix();
+    return [{ mesh, matrix: node.matrix.clone().multiply(mesh.matrix) }];
+  });
+}
+
+/** Склеить детали в один меш с общим материалом. */
+function mergeParts(parts: THREE.BufferGeometry[], name: string): THREE.Mesh | null {
+  if (parts.length === 0) return null;
+  const geometry = parts.length === 1 ? parts[0] : mergeGeometries(parts, false);
+  if (!geometry) return null;
+  const merged = new THREE.Mesh(geometry, BODY_MATERIAL);
+  merged.name = name;
+  merged.castShadow = true;
+  merged.receiveShadow = true;
+  return merged;
+}
+
+/**
+ * Все надетые детали у каждого шарнира — в один меш: было ~120 отдельных отрисовок на персонажа
+ * (каждая пуговица, палец, кусок пиджака), с тремя персонажами игра заметно тормозила. Ненадетые вещи
+ * удаляются; каждое лицо (эмоция) склеивается в свой меш — их переключаем.
+ */
+function mergeJoints(scene: THREE.Object3D): void {
+  // Шарниры — «пустышки» M_<часть>; вещи на них называются M_<вещь>__<часть>.
+  const joints: THREE.Object3D[] = [];
+  scene.traverse((object) => {
+    if (object.name.startsWith('M_') && !object.name.includes('__') && !(object as THREE.Mesh).isMesh) joints.push(object);
+  });
+  for (const joint of joints) {
+    const parts: THREE.BufferGeometry[] = [];
+    for (const node of [...joint.children]) {
+      if (!node.name.includes('__')) continue; // вложенный шарнир
+      if (node.name.startsWith('M_face_')) {
+        // Лицо: свои детали — в один меш внутри группы лица (её видимость переключает эмоции).
+        const faceParts = itemMeshes(node).map(({ mesh, matrix }) => bakePart(mesh, 0).applyMatrix4(matrix));
+        const face = mergeParts(faceParts, `${node.name}__merged`);
+        if (!face) continue;
+        if ((node as THREE.Mesh).isMesh) {
+          joint.remove(node);
+          face.visible = node.visible;
+          face.name = node.name;
+          joint.add(face);
+        } else {
+          node.clear();
+          node.add(face);
+        }
+        continue;
+      }
+      joint.remove(node);
+      if (!node.visible || COVERED_BODY.test(node.name)) continue;
+      const item = node.name.slice(2, node.name.indexOf('__'));
+      const layer = item.startsWith('jacket') ? OUTER_LAYER : LAYERS[item] ?? 1;
+      for (const { mesh, matrix } of itemMeshes(node)) {
+        parts.push(bakePart(mesh, (OUTER_LAYER - layer) * LAYER_GAP).applyMatrix4(matrix));
+      }
+    }
+    const merged = mergeParts(parts, `${joint.name}__merged`);
+    if (merged) joint.add(merged);
+  }
 }
 
 let template: Promise<Template | null> | null = null;
@@ -49,6 +176,7 @@ function loadTemplate(): Promise<Template | null> {
             material.metalness = 0;
           }
         });
+        mergeJoints(gltf.scene);
         return { scene: gltf.scene };
       })
       .catch((error) => {
@@ -113,15 +241,14 @@ const POSES: Record<Mood, Pose> = {
 };
 
 /**
- * Основная поза: обе кисти сведены перед грудью по центру и держат веер карт (подобрано так, чтобы кисти
- * оказались в точках x = ±0.08, y = 0.92, z = 0.30 м от центра тела). Позы, где руки заняты чем-то другим,
- * переопределяют нужные суставы.
+ * Основная поза, как держат карты: локти по бокам, предплечья вперёд, кисти перед собой на уровне груди
+ * (≈ 0.35 м друг от друга), веер — между ними. Позы, где руки заняты другим, переопределяют нужные суставы.
  */
 const HOLD: Pose = {
-  M_upperarm_L: [-0.65, 0.1, -0.7],
-  M_forearm_L: [-0.7, 0, 0],
-  M_upperarm_R: [-0.5, -0.3, 0.8],
-  M_forearm_R: [0.6, 0, 0],
+  M_upperarm_L: [-0.6, -0.4, -0.15],
+  M_forearm_L: [-0.95, 0.3, 0],
+  M_upperarm_R: [-0.45, -0.1, 0.15],
+  M_forearm_R: [0.3, 0.6, 0],
 };
 
 const EMOTIONS: Emotion[] = ['neutral', 'smile', 'laugh', 'angry', 'sad', 'surprised', 'smirk', 'unimpressed'];
@@ -171,7 +298,7 @@ export class Character {
       const model = loaded.scene.clone(true);
       this.root.add(model);
       model.traverse((object) => {
-        if (object.name.startsWith('M_') && !(object as THREE.Mesh).isMesh) this.joints.set(object.name, object);
+        if (object.name.startsWith('M_') && !object.name.includes('__') && !(object as THREE.Mesh).isMesh) this.joints.set(object.name, object);
         for (const emotion of EMOTIONS) if (object.name === `M_face_${emotion}__head`) this.faces.set(emotion, object);
       });
       if (seated) {
