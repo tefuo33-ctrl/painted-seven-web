@@ -13,6 +13,7 @@ interface Snapshot {
   roundIndex: number;
   phase: GameState['phase'];
   trickLength: number;
+  bids: (number | null)[];
   trickWinner: number | null;
   penalties: number[];
   autoPlay: boolean[];
@@ -24,6 +25,7 @@ function snapshot(game: GameState): Snapshot {
     roundIndex: game.roundIndex,
     phase: game.phase,
     trickLength: game.trick.length,
+    bids: game.bids.slice(),
     trickWinner: game.trickWinner,
     penalties: game.penalties.slice(),
     autoPlay: game.autoPlay.slice(),
@@ -56,6 +58,18 @@ export function createReactions(reactor: Reactor, seatOf: (game: GameState, play
       previous = snapshot(game);
       if (!before || before.roundIndex !== game.roundIndex && game.phase !== 'roundEnd') return;
       const all = game.playerNames.map((_, player) => player);
+
+      // Кто-то заказал: много взяток — уверенная ухмылка, пас — недовольство, середина — спокойно.
+      if (game.phase === 'bidding' || game.phase === 'playing') {
+        const cards = game.rounds[game.roundIndex]?.cards ?? 0;
+        game.bids.forEach((bid, player) => {
+          if (bid === null || bid === undefined || before.bids[player] === bid || before.roundIndex !== game.roundIndex) return;
+          const seat = seatOf(game, player);
+          if (bid === 0) reactor.emote(seat, 'unimpressed', 1.4);
+          else if (bid * 2 > cards) reactor.emote(seat, pick<Emotion>(['smirk', 'smile']), 1.6, 'proud');
+          else reactor.emote(seat, 'smile', 1.0);
+        });
+      }
 
       // Сыграна карта: джокер всех удивляет, сильная карта — самодовольство того, кто сыграл.
       if (game.trick.length > before.trickLength && game.phase !== 'deal') {

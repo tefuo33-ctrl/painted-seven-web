@@ -75,8 +75,8 @@ const POSES: Record<Mood, Pose> = {
   think: {
     M_upperarm_L: [-0.75, 0, 0.1],
     M_forearm_L: [-1.85, 0, 0],
-    M_head: [0.12, 0, 0.12],
-    M_torso: [0.06, 0, 0],
+    M_head: [0.34, 0, 0.1],
+    M_torso: [0.08, 0, 0],
   },
   // Руки вверх и в стороны — радость.
   cheer: {
@@ -93,6 +93,8 @@ const POSES: Record<Mood, Pose> = {
     M_torso: [0.12, 0, 0],
     M_upperarm_L: [0.12, 0, 0.1],
     M_upperarm_R: [0.12, 0, -0.1],
+    M_forearm_L: [0, 0, 0],
+    M_forearm_R: [0, 0, 0],
   },
   // Откинулся назад, руки чуть разошлись.
   shock: {
@@ -100,12 +102,26 @@ const POSES: Record<Mood, Pose> = {
     M_head: [-0.22, 0, 0],
     M_upperarm_L: [-0.3, 0, 0.7],
     M_upperarm_R: [-0.2, 0, -0.5],
+    M_forearm_L: [-0.5, 0, 0],
+    M_forearm_R: [0, 0, 0],
   },
   // Довольный: грудь вперёд, голова чуть набок.
   proud: {
     M_torso: [-0.07, 0, 0],
     M_head: [-0.08, 0, -0.1],
   },
+};
+
+/**
+ * Основная поза: обе кисти сведены перед грудью по центру и держат веер карт (подобрано так, чтобы кисти
+ * оказались в точках x = ±0.08, y = 0.92, z = 0.30 м от центра тела). Позы, где руки заняты чем-то другим,
+ * переопределяют нужные суставы.
+ */
+const HOLD: Pose = {
+  M_upperarm_L: [-0.65, 0.1, -0.7],
+  M_forearm_L: [-0.7, 0, 0],
+  M_upperarm_R: [-0.5, -0.3, 0.8],
+  M_forearm_R: [0.6, 0, 0],
 };
 
 const EMOTIONS: Emotion[] = ['neutral', 'smile', 'laugh', 'angry', 'sad', 'surprised', 'smirk', 'unimpressed'];
@@ -134,6 +150,11 @@ export class Character {
   private glanceLeft = 2 + Math.random() * 4;
   private glanceYaw = 0;
   private lipTime = 0;
+  /** Через сколько секунд в покое мелькнёт небольшая эмоция (улыбка, ухмылка, недовольство). */
+  private microLeft = 3 + Math.random() * 6;
+  /** 1 — обе руки держат карты по центру, 0 — левая занята (подбородок, радость…): веер идёт за правой. */
+  private holdWeight = 1;
+  private anchorTemp = new THREE.Vector3();
 
   /** `skin` больше не влияет на внешность: персонаж один на всех (параметр оставлен для совместимости). */
   constructor(_skin?: Skin, seated = true) {
@@ -230,6 +251,15 @@ export class Character {
     this.lipTime += delta;
     if (face === 'laugh') face = Math.floor(this.lipTime * 6) % 2 === 0 ? 'laugh' : 'smile';
     else if (face === 'neutral' && Math.sin(t * 0.37) > 0.985) face = 'smirk';
+    // В покое, пока никто не ждёт, время от времени мелькает небольшая эмоция.
+    if (this.emoteLeft <= 0 && this.waiting === null) {
+      this.microLeft -= delta;
+      if (this.microLeft <= 0) {
+        this.microLeft = 6 + Math.random() * 10;
+        const pool: Emotion[] = ['smile', 'smirk', 'unimpressed', 'surprised', 'smile'];
+        this.emote(pool[Math.floor(Math.random() * pool.length)], 1.1 + Math.random() * 0.9, 'idle');
+      }
+    }
     if (face !== this.shown) this.applyFace(face);
 
     // Суставы плавно приходят к позе (бёдра, голени и таз — «как сидит»).
@@ -238,7 +268,7 @@ export class Character {
       const rest = this.rest.get(name);
       if (!rest) continue;
       if (name.startsWith('M_thigh') || name.startsWith('M_shin') || name === 'M_pelvis' || name.startsWith('M_finger') || name === 'M_head') continue;
-      const target = pose[name] ?? [0, 0, 0];
+      const target = pose[name] ?? HOLD[name] ?? [0, 0, 0];
       joint.rotation.x += (rest.x + target[0] - joint.rotation.x) * k;
       joint.rotation.y += (rest.y + target[1] - joint.rotation.y) * k;
       joint.rotation.z += (rest.z + target[2] - joint.rotation.z) * k;
@@ -258,7 +288,8 @@ export class Character {
     const head = this.joint('M_head');
     const headRest = this.rest.get('M_head') ?? new THREE.Euler();
     const headPose = pose.M_head ?? [0, 0, 0];
-    const yaw = this.targetYaw + this.glanceYaw * (this.waiting === null ? 1 : 0.3);
+    // Задумался — смотрит в свои карты (прямо перед собой и вниз), иначе — на ходящего и по сторонам.
+    const yaw = thinking ? 0 : this.targetYaw + this.glanceYaw * (this.waiting === null ? 1 : 0.3);
     this.nodTime = Math.min(1, this.nodTime + delta / 0.6);
     const nod = Math.sin(this.nodTime * Math.PI) * 0.35 + Math.sin(t * 0.7) * 0.02;
     head.rotation.y += (headRest.y + yaw - head.rotation.y) * Math.min(1, delta * 4);
@@ -274,6 +305,13 @@ export class Character {
       const base = this.rest.get(`M_${name}_L`)?.x ?? 0;
       finger.rotation.x = base + Math.max(0, Math.sin(t * 7 + i * 1.3)) * 0.35 * tap;
     });
+    // Веер карт — там, где кисти: по центру между ними, пока обе руки держат карты, иначе — у правой.
+    this.holdWeight += ((mood === 'idle' || mood === 'proud' ? 1 : 0.15) - this.holdWeight) * k;
+    this.root.updateMatrixWorld(true);
+    const right = this.root.worldToLocal(this.joint('M_hand_R').getWorldPosition(this.anchorTemp)).clone();
+    const left = this.root.worldToLocal(this.joint('M_hand_L').getWorldPosition(this.anchorTemp)).clone();
+    const centre = right.clone().lerp(left, 0.5 * this.holdWeight);
+    this.handAnchor.position.set(centre.x, centre.y + 0.01, centre.z + 0.02);
     // Правая кисть с картами слегка «играет» веером.
     this.joint('M_hand_R').rotation.z = (this.rest.get('M_hand_R')?.z ?? 0) + Math.sin(t * 0.9) * 0.05;
   }

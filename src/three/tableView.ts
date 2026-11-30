@@ -228,7 +228,7 @@ export class TableView {
         TRICK_CENTER_Z + Math.sign(spot.z) * TRICK_RADIUS,
       ),
       quaternion: lying(spot.angle + jitter(cardLabel(card)), true),
-      scale: 1.7, // карты взятки крупнее: их должны прочитать все (за столом они видны под острым углом)
+      scale: 1.15, // тот же размер, что у открытого козыря рядом с колодой
     };
   }
 

@@ -12,6 +12,11 @@ export class Players {
   private stage: Stage;
   private characters = new Map<number, Character>();
   private anchor = new THREE.Vector3();
+  /** Чей сейчас ход (место) — на него смотрят остальные. */
+  private active: number | null = null;
+  /** Кто на кого сейчас косится: место → (на кого смотрит, до какого момента). */
+  private glances = new Map<number, { at: number; until: number }>();
+  private look = new THREE.Vector3();
 
   constructor(stage: Stage) {
     this.stage = stage;
@@ -19,9 +24,38 @@ export class Players {
       for (const [seat, character] of this.characters) {
         // Своего персонажа видно, только когда камера смотрит со стороны.
         if (seat === 0) character.group.visible = this.stage.awayFromSeat();
+        this.updateLook(seat, character, time, delta);
         character.update(time, delta);
       }
     });
+  }
+
+  /**
+   * Куда смотрит персонаж: ходящий — на стол (а если задумался, то в свои карты — это решает он сам),
+   * остальные — на ходящего, но время от времени поглядывают друг на друга.
+   */
+  private updateLook(seat: number, character: Character, time: number, delta: number): void {
+    const active = this.active;
+    if (active === null || active === seat) {
+      character.lookAt(this.look.set(0, 1, 0));
+      this.glances.delete(seat);
+      return;
+    }
+    let glance = this.glances.get(seat);
+    if (glance && time > glance.until) {
+      this.glances.delete(seat);
+      glance = undefined;
+    }
+    // Примерно раз в 5 секунд кто-нибудь переводит взгляд на другого игрока.
+    if (!glance && Math.random() < delta * 0.2) {
+      const others = [...this.characters.keys()].filter((other) => other !== seat);
+      if (others.length > 0) {
+        glance = { at: others[Math.floor(Math.random() * others.length)], until: time + 1.2 + Math.random() * 1.8 };
+        this.glances.set(seat, glance);
+      }
+    }
+    const target = SEATS[glance ? glance.at : active];
+    character.lookAt(this.look.set(target.x, 2.5, target.z));
   }
 
   /** Рассадить игроков. `skins[seat]` — внешний вид; место 0 — я сам. */
@@ -69,16 +103,10 @@ export class Players {
 
   /** Все поворачивают голову к тому, кто ходит (сам ходящий смотрит на стол). */
   lookAtSeat(active: number | null): void {
-    const center = new THREE.Vector3(0, 1, 0);
+    this.active = active;
     for (const [seat, character] of this.characters) {
       // Ждёт своего хода — чтобы задуматься, если решает долго.
       character.setWaiting(active === seat);
-      if (active === null || active === seat) {
-        character.lookAt(center);
-      } else {
-        const spot = SEATS[active];
-        character.lookAt(new THREE.Vector3(spot.x, 2.5, spot.z));
-      }
     }
   }
 
