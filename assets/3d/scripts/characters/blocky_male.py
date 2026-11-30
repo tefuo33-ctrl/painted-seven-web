@@ -440,12 +440,14 @@ def make_jacket(G, P, shirt_torso, double=True, striped=False):
     layer2 = lapel_l.copy()
     if double:
         # Верхняя пола: её край — продолжение внутреннего края правого лацкана, вертикально до низа.
-        flap = o1 & (X >= 1) & ~((Z >= BUTTON_Z) & (X < vw))
+        # От точки выреза край идёт ступеньками вниз-влево (по кубику на ряд) до x = -5, дальше — вертикально.
+        flap_edge = np.maximum(-5, -1 - (BUTTON_Z - Z))
+        flap = o1 & (X >= flap_edge) & ~((Z >= BUTTON_Z) & (X < vw))
         layer2 |= flap
     pocket_l = o1 & (X >= -12) & (X < -6) & (Z == 31)
     layer2 |= pocket_l
     j.put(layer2, 1, tint("jacket"))
-    btn_l = o1 & (X == -8) & (Z == 42) if double else G.empty()
+    btn_l = o1 & (X == -8) & (Z == 43) if double else G.empty()
     # --- 3-й слой: поверх запаха.
     solid = j.mat > 0
     o2 = dil(solid) & ~solid & ~dil(shirt_torso) & (Y <= -8) & chest
@@ -465,7 +467,7 @@ def make_jacket(G, P, shirt_torso, double=True, striped=False):
     pocket_r = o2 & (X >= 6) & (X < 12) & (Z == 31)
     j.put(lapel_r | pocket_r, 1, tint("jacket"))
     if double:
-        for x, z in ((9, 42), (3, 37), (7, 37), (3, 32), (7, 32)):
+        for x, z in ((6, 43), (-3, 38), (2, 38), (-3, 32), (2, 32)):
             j.put(o2 & (X == x) & (Z == z), 3, BUTTON)
         j.put(btn_l, 3, BUTTON)
     else:
@@ -477,7 +479,7 @@ def make_jacket(G, P, shirt_torso, double=True, striped=False):
     j.tint(m & (lapel_l | lapel_r) & (AX < vw + 1), +1)                         # край у выреза светлее
     j.tint(m & (lapel_l | lapel_r) & (AX >= vw + lw - 1), -2)                   # наружная кромка
     if double:
-        j.tint(m & flap & (X == 1), -2)                                         # край запаха
+        j.tint(m & flap & (X == flap_edge), -2)                                 # край запаха
     j.tint(m & (pocket_l | pocket_r), -1)
     j.tint(m & (Z <= 26), -1)
     if striped:
