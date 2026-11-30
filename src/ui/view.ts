@@ -322,8 +322,8 @@ function topbarHtml(ui: UiState, game: GameState): string {
         <b>${t('round.label', { n: game.roundIndex + 1, total: game.rounds.length })}</b>
         <span class="mode">«${roundTitle(round)}»</span>
       </div>
-      ${ui.dealing ? '' : trumpHtml(game) /* козырь открывается в конце раздачи */}
     </div>
+    ${ui.dealing ? '' : trumpHtml(game) /* козырь — сверху по центру, открывается в конце раздачи */}
     <div class="top-buttons">
       ${ui.viewChanged ? `<button class="btn small" data-action="reset-view" title="${t('hud.resetView')}">⟲</button>` : ''}
       <button class="btn small lamp-btn${gfx.lamp ? ' lamp-on' : ''}" data-action="toggle-lamp" title="${t(

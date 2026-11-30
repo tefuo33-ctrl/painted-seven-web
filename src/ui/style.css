@@ -426,7 +426,12 @@ body.scene-only #app {
   align-items: flex-start;
 }
 
+/* Козырь — сверху по центру экрана. Таблички игроков его обходят (см. positionPlates в app.ts). */
 .trump-box {
+  position: absolute;
+  left: 50%;
+  top: max(8px, env(safe-area-inset-top));
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -995,7 +1000,8 @@ body.scene-only #app {
   /* Подсказка — тонкой строкой под верхней панелью, а не посреди стола. */
   .bottom .status-text {
     position: fixed;
-    top: calc(env(safe-area-inset-top, 0px) + 46px);
+    /* Под козырем, который стоит сверху по центру. */
+    top: calc(env(safe-area-inset-top, 0px) + 56px);
     left: 50%;
     transform: translateX(-50%);
     width: max-content;
@@ -1104,8 +1110,13 @@ body.scene-only #app {
 
 /* Вертикальный телефон: верхняя панель в две строки — подсказка под ней. */
 @media (max-width: 719px) and (orientation: portrait) {
+  /* Слева раунд, справа кнопки — козырь по центру строкой ниже, чтобы не наезжать на них. */
+  .trump-box {
+    top: calc(max(8px, env(safe-area-inset-top)) + 40px);
+  }
+
   .bottom .status-text {
-    top: calc(env(safe-area-inset-top, 0px) + 78px);
+    top: calc(env(safe-area-inset-top, 0px) + 96px);
   }
 }
 

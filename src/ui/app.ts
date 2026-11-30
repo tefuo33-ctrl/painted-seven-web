@@ -349,6 +349,14 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       const lift = top === null ? '' : `${Math.round(root.clientHeight - top + 6)}px`;
       if (bottom.style.bottom !== lift) bottom.style.bottom = lift;
     }
+    // Верхняя панель (раунд, козырь, кнопки, а на телефоне и подсказка под козырем): таблички
+    // под неё не заходят, а сдвигаются ниже. Подсказка внизу экрана (на компьютере) не считается.
+    const origin = root.getBoundingClientRect();
+    const blocks = [...root.querySelectorAll<HTMLElement>('.topbar .round-info, .topbar .trump-box, .topbar .top-buttons, .bottom .status-text')]
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.height > 0 && r.top - origin.top < origin.height / 3)
+      .sort((a, b) => a.bottom - b.bottom)
+      .map((r) => ({ left: r.left - origin.left, right: r.right - origin.left, bottom: r.bottom - origin.top }));
     root.querySelectorAll<HTMLElement>('.plate[data-seat]').forEach((plate) => {
       const seat = Number(plate.dataset.seat);
       if (seat === 0) return;
@@ -356,10 +364,18 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       const point = stage.toScreen(anchor.set(spot.x, 5.0, spot.z));
       plate.style.display = point.visible ? '' : 'none';
       // Не даём табличке уйти за край экрана.
-      const half = plate.offsetWidth / 2 + 6;
+      const width = plate.offsetWidth;
+      const height = plate.offsetHeight;
+      const half = width / 2 + 6;
       const x = Math.min(Math.max(point.x, half), root.clientWidth - half);
+      // Табличка висит над точкой: её низ — в point.y, верх — на высоту таблички выше.
+      let y = Math.max(point.y, height + 8);
+      for (const block of blocks) {
+        const overlapsX = x + width / 2 > block.left - 4 && x - width / 2 < block.right + 4;
+        if (overlapsX && y - height < block.bottom + 6) y = block.bottom + 6 + height;
+      }
       plate.style.left = `${x}px`;
-      plate.style.top = `${Math.max(point.y, plate.offsetHeight + 56)}px`;
+      plate.style.top = `${y}px`;
     });
   }
 
