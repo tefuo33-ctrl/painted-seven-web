@@ -43,6 +43,7 @@ import { occupiedSeats, roomSeatOf, seatOfPlayer, tableStateFromGame } from '../
 import { TableView } from '../three/tableView';
 import { TurnMarker } from '../three/turnMarker';
 import { displayName, loadProfile, saveProfile } from './profile';
+import { createReactions } from './reactions';
 import {
   applySoundSettings,
   playCardSound,
@@ -151,6 +152,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     return position ? { position } : null;
   };
   let skins: (Skin | null)[] = [];
+  /** Реакции персонажей на события партии (удивление, радость, досада). */
+  const reactions = createReactions(players, seatOfPlayer);
 
   /** Кресло, в котором сидит игрок (вдвоём и втроём кресла заняты не все). */
   function seatOf(game: GameState, player: number): number {
@@ -317,6 +320,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     }
     lastTrickLength = game.trick.length;
     seatPlayers(game);
+    reactions.observe(game);
     table.selected = ui.selected;
     const state = tableState(game);
     followTrickCamera();
@@ -872,6 +876,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   function startGame(game: GameState, tableSkins: (Skin | null)[]): void {
     skins = tableSkins.map((skin) => (skin ? sanitizeSkin(skin) : null));
     seatedKey = '';
+    reactions.reset();
     seatPlayers(game);
     session++;
     abortDeal();

@@ -1,7 +1,8 @@
 // Персонаж за столом: один и тот же для всех игроков и ботов — кубическая модель
 // public/models/characters/male_base.glb (метры, рост ≈ 1.75 м, смотрит на +Z; описание частей и вещей —
 // male_base.json рядом). Части тела — «пустышки»-шарниры M_pelvis, M_torso, M_head, M_thigh_R … :
-// чтобы посадить персонажа, бёдра поворачиваются вперёд, голени — вниз.
+// чтобы посадить персонажа, бёдра поворачиваются вперёд, голени — вниз. Лицо — один из наборов
+// деталей M_face_<эмоция>__head: переключаем их, и персонаж улыбается, хмурится, удивляется.
 
 import * as THREE from 'three';
 import { createLoader } from './loader';
@@ -58,6 +59,58 @@ function loadTemplate(): Promise<Template | null> {
   return template;
 }
 
+/** Выражения лица: у модели для каждого есть набор деталей лица (M_face_<имя>__head). */
+export type Emotion = 'neutral' | 'smile' | 'laugh' | 'angry' | 'sad' | 'surprised' | 'smirk' | 'unimpressed';
+
+/** Поза тела: куда повёрнуты суставы. */
+export type Mood = 'idle' | 'think' | 'cheer' | 'sulk' | 'shock' | 'proud';
+
+type Pose = Record<string, [number, number, number]>;
+
+// Повороты в радианах [по x, по y, по z] от исходной позы. Поворот по x с минусом поднимает опущенную
+// конечность вперёд (так же сажают бёдра); по z левая рука (x > 0) уходит в сторону плюсом, правая — минусом.
+const POSES: Record<Mood, Pose> = {
+  idle: {},
+  // Левая рука поднята к подбородку, голова чуть наклонена.
+  think: {
+    M_upperarm_L: [-0.75, 0, 0.1],
+    M_forearm_L: [-1.85, 0, 0],
+    M_head: [0.12, 0, 0.12],
+    M_torso: [0.06, 0, 0],
+  },
+  // Руки вверх и в стороны — радость.
+  cheer: {
+    M_upperarm_L: [-0.5, 0, 2.2],
+    M_upperarm_R: [-0.5, 0, -2.2],
+    M_forearm_L: [-0.4, 0, 0],
+    M_forearm_R: [-0.4, 0, 0],
+    M_head: [-0.18, 0, 0],
+    M_torso: [-0.08, 0, 0],
+  },
+  // Плечи опущены, взгляд вниз.
+  sulk: {
+    M_head: [0.38, 0, 0],
+    M_torso: [0.12, 0, 0],
+    M_upperarm_L: [0.12, 0, 0.1],
+    M_upperarm_R: [0.12, 0, -0.1],
+  },
+  // Откинулся назад, руки чуть разошлись.
+  shock: {
+    M_torso: [-0.16, 0, 0],
+    M_head: [-0.22, 0, 0],
+    M_upperarm_L: [-0.3, 0, 0.7],
+    M_upperarm_R: [-0.2, 0, -0.5],
+  },
+  // Довольный: грудь вперёд, голова чуть набок.
+  proud: {
+    M_torso: [-0.07, 0, 0],
+    M_head: [-0.08, 0, -0.1],
+  },
+};
+
+const EMOTIONS: Emotion[] = ['neutral', 'smile', 'laugh', 'angry', 'sad', 'surprised', 'smirk', 'unimpressed'];
+const FINGERS = ['finger1', 'finger2', 'finger3', 'finger4'];
+
 export class Character {
   readonly group = new THREE.Group();
   /** Точка у кистей: отсюда расходится веер карт. */
@@ -65,11 +118,22 @@ export class Character {
   /** Модель в метрах → в единицах игры; развёрнута лицом к столу. */
   private root = new THREE.Group();
   private joints = new Map<string, THREE.Object3D>();
+  private faces = new Map<Emotion, THREE.Object3D>();
+  private rest = new Map<string, THREE.Euler>();
   private torsoY = 0;
   private targetYaw = 0;
   private throwTime = 1;
   private nodTime = 1;
   private phase = Math.random() * 10;
+  private emotion: Emotion = 'neutral';
+  private shown: Emotion = 'neutral';
+  private emoteLeft = 0;
+  private mood: Mood = 'idle';
+  /** Сколько секунд он уже ждёт своего хода (null — сейчас не его очередь). */
+  private waiting: number | null = null;
+  private glanceLeft = 2 + Math.random() * 4;
+  private glanceYaw = 0;
+  private lipTime = 0;
 
   /** `skin` больше не влияет на внешность: персонаж один на всех (параметр оставлен для совместимости). */
   constructor(_skin?: Skin, seated = true) {
@@ -87,14 +151,18 @@ export class Character {
       this.root.add(model);
       model.traverse((object) => {
         if (object.name.startsWith('M_') && !(object as THREE.Mesh).isMesh) this.joints.set(object.name, object);
+        for (const emotion of EMOTIONS) if (object.name === `M_face_${emotion}__head`) this.faces.set(emotion, object);
       });
-      this.torsoY = this.joint('M_torso').position.y;
       if (seated) {
         this.joint('M_thigh_L').rotation.x = -1.3;
         this.joint('M_thigh_R').rotation.x = -1.3;
         this.joint('M_shin_L').rotation.x = 1.22;
         this.joint('M_shin_R').rotation.x = 1.22;
       }
+      // Исходная поза каждого шарнира: от неё отсчитываются все движения.
+      for (const [name, joint] of this.joints) this.rest.set(name, joint.rotation.clone());
+      this.torsoY = this.joint('M_torso').position.y;
+      this.applyFace('neutral');
     });
   }
 
@@ -106,6 +174,12 @@ export class Character {
 
   private joint(name: string): THREE.Object3D {
     return this.joints.get(name) ?? this.dummy;
+  }
+
+  private applyFace(emotion: Emotion): void {
+    if (this.faces.size === 0) return;
+    this.shown = emotion;
+    for (const [name, face] of this.faces) face.visible = name === emotion;
   }
 
   /** Повернуть голову к точке (в координатах сцены). */
@@ -124,20 +198,83 @@ export class Character {
     this.nodTime = 0;
   }
 
+  /** Показать эмоцию на `seconds` секунд (и позу тела, если она указана); потом лицо снова спокойное. */
+  emote(emotion: Emotion, seconds: number, mood: Mood = 'idle'): void {
+    this.emotion = emotion;
+    this.emoteLeft = seconds;
+    this.mood = mood;
+    this.lipTime = 0;
+  }
+
+  /** Ждём его хода: через пару секунд он задумывается (рука у подбородка). Выключить — когда ход сделан. */
+  setWaiting(on: boolean): void {
+    if (on) this.waiting = this.waiting ?? 0;
+    else this.waiting = null;
+  }
+
   update(time: number, delta: number): void {
     if (this.joints.size === 0) return;
     const t = time + this.phase;
-    // Лёгкое дыхание и покачивание.
+    const k = Math.min(1, delta * 6);
+
+    // Эмоция заканчивается; задумавшийся продолжает думать, пока не его ход.
+    if (this.emoteLeft > 0) {
+      this.emoteLeft -= delta;
+      if (this.emoteLeft <= 0) this.mood = 'idle';
+    }
+    if (this.waiting !== null) this.waiting += delta;
+    const thinking = this.emoteLeft <= 0 && this.waiting !== null && this.waiting > 2.2;
+    const mood: Mood = this.emoteLeft > 0 ? this.mood : thinking ? 'think' : 'idle';
+    let face: Emotion = this.emoteLeft > 0 ? this.emotion : thinking ? 'unimpressed' : 'neutral';
+    // Губы: смех — улыбка и смех быстро сменяют друг друга; в покое иногда мелькает ухмылка.
+    this.lipTime += delta;
+    if (face === 'laugh') face = Math.floor(this.lipTime * 6) % 2 === 0 ? 'laugh' : 'smile';
+    else if (face === 'neutral' && Math.sin(t * 0.37) > 0.985) face = 'smirk';
+    if (face !== this.shown) this.applyFace(face);
+
+    // Суставы плавно приходят к позе (бёдра, голени и таз — «как сидит»).
+    const pose = POSES[mood];
+    for (const [name, joint] of this.joints) {
+      const rest = this.rest.get(name);
+      if (!rest) continue;
+      if (name.startsWith('M_thigh') || name.startsWith('M_shin') || name === 'M_pelvis' || name.startsWith('M_finger') || name === 'M_head') continue;
+      const target = pose[name] ?? [0, 0, 0];
+      joint.rotation.x += (rest.x + target[0] - joint.rotation.x) * k;
+      joint.rotation.y += (rest.y + target[1] - joint.rotation.y) * k;
+      joint.rotation.z += (rest.z + target[2] - joint.rotation.z) * k;
+    }
+
+    // Дыхание и лёгкое покачивание корпуса.
     const torso = this.joint('M_torso');
-    torso.rotation.z = Math.sin(t * 0.5) * 0.012;
     torso.position.y = this.torsoY + Math.sin(t * 1.3) * 0.004;
+    torso.rotation.y = (this.rest.get('M_torso')?.y ?? 0) + Math.sin(t * 0.31) * 0.03;
 
+    // Голова: смотрит на ходящего, иногда оглядывается, кивает; поза задаёт наклон.
+    this.glanceLeft -= delta;
+    if (this.glanceLeft <= 0) {
+      this.glanceLeft = 2.5 + Math.random() * 5;
+      this.glanceYaw = (Math.random() - 0.5) * 0.7;
+    }
     const head = this.joint('M_head');
-    head.rotation.y += (this.targetYaw - head.rotation.y) * Math.min(1, delta * 5);
+    const headRest = this.rest.get('M_head') ?? new THREE.Euler();
+    const headPose = pose.M_head ?? [0, 0, 0];
+    const yaw = this.targetYaw + this.glanceYaw * (this.waiting === null ? 1 : 0.3);
     this.nodTime = Math.min(1, this.nodTime + delta / 0.6);
-    head.rotation.x = Math.sin(this.nodTime * Math.PI) * 0.35 + Math.sin(t * 0.7) * 0.02;
+    const nod = Math.sin(this.nodTime * Math.PI) * 0.35 + Math.sin(t * 0.7) * 0.02;
+    head.rotation.y += (headRest.y + yaw - head.rotation.y) * Math.min(1, delta * 4);
+    head.rotation.x += (headRest.x + headPose[0] + nod - head.rotation.x) * k;
+    head.rotation.z += (headRest.z + headPose[2] + Math.sin(t * 0.43) * 0.02 - head.rotation.z) * k;
 
+    // Рука с картами: бросок. Пальцы левой руки постукивают, когда он думает.
     this.throwTime = Math.min(1, this.throwTime + delta / 0.45);
-    this.joint('M_upperarm_R').rotation.x = -Math.sin(this.throwTime * Math.PI) * 0.55;
+    this.joint('M_upperarm_R').rotation.x -= Math.sin(this.throwTime * Math.PI) * 0.55 * k;
+    const tap = mood === 'think' ? 1 : 0.15;
+    FINGERS.forEach((name, i) => {
+      const finger = this.joint(`M_${name}_L`);
+      const base = this.rest.get(`M_${name}_L`)?.x ?? 0;
+      finger.rotation.x = base + Math.max(0, Math.sin(t * 7 + i * 1.3)) * 0.35 * tap;
+    });
+    // Правая кисть с картами слегка «играет» веером.
+    this.joint('M_hand_R').rotation.z = (this.rest.get('M_hand_R')?.z ?? 0) + Math.sin(t * 0.9) * 0.05;
   }
 }

@@ -1,7 +1,7 @@
 // Персонажи за столом и персонаж в «Гардеробе».
 
 import * as THREE from 'three';
-import { Character, type Skin } from './character';
+import { Character, type Emotion, type Mood, type Skin } from './character';
 import { type Stage } from './stage';
 import { FLOOR_Y, SEATS } from './table';
 
@@ -71,6 +71,8 @@ export class Players {
   lookAtSeat(active: number | null): void {
     const center = new THREE.Vector3(0, 1, 0);
     for (const [seat, character] of this.characters) {
+      // Ждёт своего хода — чтобы задуматься, если решает долго.
+      character.setWaiting(active === seat);
       if (active === null || active === seat) {
         character.lookAt(center);
       } else {
@@ -78,6 +80,11 @@ export class Players {
         character.lookAt(new THREE.Vector3(spot.x, 2.5, spot.z));
       }
     }
+  }
+
+  /** Показать эмоцию (и позу тела) персонажу на месте `seat` на `seconds` секунд. */
+  emote(seat: number, emotion: Emotion, seconds: number, mood?: Mood): void {
+    this.characters.get(seat)?.emote(emotion, seconds, mood);
   }
 
   throwCard(seat: number): void {
