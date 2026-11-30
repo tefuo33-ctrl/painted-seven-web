@@ -35,7 +35,7 @@ const LAYERS: Record<string, number> = {
   shirt_sleeves: 1,
   trousers_plain: 1,
   shoes_oxford: 1,
-  hair_curly: 1,
+  hair_curly: 3,
   collar: 2,
   tie: 2,
   glasses_sunglasses: 3,
@@ -48,6 +48,8 @@ const COVERED_BODY = /^M_body__(torso|pelvis|upperarm_[LR]|forearm_[LR]|thigh_[L
 
 /** Один материал на всё тело: цвет каждой детали записан в её вершины. */
 const BODY_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
+// Тень от персонажа считаем по задним граням: иначе на его же лице и волосах появлялись полосы («тень на себе»).
+BODY_MATERIAL.shadowSide = THREE.BackSide;
 
 /** Геометрия детали в координатах её шарнира, с цветом в вершинах (цвет вершин × цвет материала). */
 function bakePart(mesh: THREE.Mesh, inset: number): THREE.BufferGeometry {
@@ -103,7 +105,8 @@ function mergeParts(parts: THREE.BufferGeometry[], name: string): THREE.Mesh | n
   const merged = new THREE.Mesh(geometry, BODY_MATERIAL);
   merged.name = name;
   merged.castShadow = true;
-  merged.receiveShadow = true;
+  // Свои тени на персонаже не нужны: на мелких кубиках лица они давали полосы.
+  merged.receiveShadow = false;
   return merged;
 }
 
@@ -124,7 +127,8 @@ function mergeJoints(scene: THREE.Object3D): void {
       if (!node.name.includes('__')) continue; // вложенный шарнир
       if (node.name.startsWith('M_face_')) {
         // Лицо: свои детали — в один меш внутри группы лица (её видимость переключает эмоции).
-        const faceParts = itemMeshes(node).map(({ mesh, matrix }) => bakePart(mesh, 0).applyMatrix4(matrix));
+        // Черты лица — чуть под очками и волосами (иначе они просвечивали сквозь них).
+        const faceParts = itemMeshes(node).map(({ mesh, matrix }) => bakePart(mesh, LAYER_GAP).applyMatrix4(matrix));
         const face = mergeParts(faceParts, `${node.name}__merged`);
         if (!face) continue;
         if ((node as THREE.Mesh).isMesh) {
