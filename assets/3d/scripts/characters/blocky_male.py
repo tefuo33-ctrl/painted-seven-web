@@ -58,15 +58,19 @@ FRAME = Palette("BlockFrame", ["#020203", "#08080a", "#121216"], base=1, roughne
 SQUARE = Palette("BlockSquare", ["#c8c4bc", "#e4e0d8", "#f6f4ee", "#ffffff"], base=2, roughness=0.6)
 
 # Цвета по умолчанию (как на референсе: кремовый двубортный костюм, белая рубашка, чёрный галстук).
-COLORS = {"jacket": "#e4d6b8", "trousers": "#e4d6b8", "shirt": "#f4f1ea", "tie": "#141418",
+COLORS = {"jacket": "#f2e4c4", "trousers": "#f2e4c4", "shirt": "#f4f1ea", "tie": "#141418",
           "hair": "#3a2618", "shoes": "#141416"}
 
+# Ткань: шаги светотени маленькие — цвет вещи ровный, как на референсе (объём даёт свет сцены).
+CLOTH = ["#8c8c8c", "#a2a2a2", "#b4b4b4", "#c4c4c4", "#d2d2d2", "#dedede", "#e8e8e8", "#f1f1f1", "#f8f8f8",
+         "#ffffff"]
 _TINTS = {}
 
 
 def tint(key):
     if key not in _TINTS:
-        _TINTS[key] = Palette("Tint_" + key, GRAYS, base=6, roughness=0.75)
+        pal = GRAYS if key == "hair" else CLOTH
+        _TINTS[key] = Palette("Tint_" + key, pal, base=7 if pal is CLOTH else 6, roughness=0.75)
     return _TINTS[key]
 
 
@@ -115,65 +119,148 @@ def front(m):
 # ---------------------------------------------------------------------------
 # ТЕЛО (в кубиках)
 # ---------------------------------------------------------------------------
-BUTTON_Z = 42                 # верхняя пуговица пиджака: отсюда вырез идёт вверх к воротнику
+BUTTON_Z = 45                 # верхняя пуговица пиджака: отсюда вырез идёт вверх к воротнику
 WAIST_Z = 36                  # линия пояса: выше — рубашка, ниже — брюки
 WRIST_Z = 30                  # запястье
-HEM_Z = 6                     # низ брюк (ниже — туфли)
+HEM_Z = 5                     # низ брюк (ниже — туфли)
 FACE_Y = -9                   # передний слой лица
+
+
+# Голова по рядам (как на референсе): (z, полуширина, перед y, зад y). Скулы шире всего, челюсть
+# сужается ступеньками к круглому подбородку, макушка скруглена.
+HEAD_ROWS = [
+    (57, 5, -8, 3), (58, 7, -9, 4), (59, 8, -9, 5), (60, 8, -9, 6), (61, 9, -9, 7), (62, 9, -9, 8), (63, 9, -9, 8),
+] + [(z, 9, -9, 9) for z in range(64, 77)] + [(77, 9, -8, 9), (78, 8, -8, 8), (79, 7, -7, 7)]
+
+# Поза рук (в кубиках): плечо S, локоть E, запястье W. Правая (x < 0) держит карты у груди,
+# левая опущена, кулак у бедра — как на референсе. Рука — «трубка» со скруглённым локтем.
+ARMS = {
+    "R": dict(S=(-15.0, 0.0, 53.0), E=(-15.0, 0.0, 38.5), W=(-15.0, -9.0, 38.5), hand_dir=(0.0, -0.25, 1.0)),
+    "L": dict(S=(14.5, 0.0, 53.0), E=(15.0, -0.5, 41.5), W=(15.5, -1.5, 30.5)),
+}
+ARM_R = (2.7, 2.5)              # толщина (радиус) плеча и предплечья, кубики
+HAND = (7.0, 5.0, 4.0)          # кисть: длина, ширина, толщина
+
+
+def _cells(G):
+    return G.X + 0.5, G.Y + 0.5, G.Z + 0.5
+
+
+def seg_dist(G, a, b):
+    """Расстояние от центров кубиков до отрезка a-b и параметр t (0 у a, 1 у b)."""
+    X, Y, Z = _cells(G)
+    a, b = np.array(a, float), np.array(b, float)
+    d = b - a
+    t = ((X - a[0]) * d[0] + (Y - a[1]) * d[1] + (Z - a[2]) * d[2]) / float(d @ d)
+    tc = np.clip(t, 0, 1)
+    dx, dy, dz = X - (a[0] + tc * d[0]), Y - (a[1] + tc * d[1]), Z - (a[2] + tc * d[2])
+    return np.sqrt(dx * dx + dy * dy + dz * dz), t
+
+
+def hand_frame(arm):
+    E, W = np.array(arm["E"]), np.array(arm["W"])
+    d = np.array(arm.get("hand_dir", W - E), float)
+    d = d / np.linalg.norm(d)
+    s = np.cross(d, [0, 0, 1.0])
+    s = s / np.linalg.norm(s) if np.linalg.norm(s) > 1e-6 else np.array([1.0, 0, 0])
+    n = np.cross(s, d)
+    return W, d, s, n
+
+
+def hand_mask(G, arm):
+    X, Y, Z = _cells(G)
+    W, d, s, n = hand_frame(arm)
+    px, py, pz = X - W[0], Y - W[1], Z - W[2]
+    a = px * d[0] + py * d[1] + pz * d[2]
+    b = px * s[0] + py * s[1] + pz * s[2]
+    c = px * n[0] + py * n[1] + pz * n[2]
+    L, w, t = HAND
+    fist = (a >= -0.5) & (a < L) & (np.abs(b) < w / 2) & (np.abs(c) < t / 2)
+    fist &= ~((a >= L - 1.2) & (np.abs(b) >= w / 2 - 1) & (np.abs(c) >= t / 2 - 1))       # скруглённые костяшки
+    thumb = (a >= 1) & (a < 5) & (np.abs(b) < 1.2) & (c >= t / 2 - 0.5) & (c < t / 2 + 1.2)
+    return fist | thumb, a, c
+
+
+def shoulder_cut(G, lift):
+    """Скат плеча ступеньками: от шеи (|x| = 6) вниз к руке. lift — на сколько кубиков выше (слой одежды)."""
+    return (G.AX >= 6) & (G.Z >= 54 + lift - np.floor(np.maximum(0, G.AX - 6) * 0.55)) & (G.Z < 60)
+
+
+def hand_b(G, arm):
+    """Координата поперёк кисти (b) — по ней рисуются пальцы."""
+    X, Y, Z = _cells(G)
+    W, d, s, n = hand_frame(arm)
+    return None, (X - W[0]) * s[0] + (Y - W[1]) * s[1] + (Z - W[2]) * s[2]
 
 
 def body_parts(G):
     p = {}
-    head = G.box(-10, 10, -9, 9, 61, 80)
-    head &= ~((np.isin(G.AX, [9])) & np.isin(G.Y, [-9, 8]))                       # скруглённые рёбра
-    head &= ~((G.Z == 79) & ((G.AX == 9) | np.isin(G.Y, [-9, 8])))
-    head |= G.box(-9, 9, -9, 8, 59, 61)                                            # челюсть
-    head |= G.box(-7, 7, -8, 6, 58, 59)                                            # подбородок
-    head |= G.mbox(10, 11, -1, 2, 66, 72)                                          # уши
-    head |= G.box(-1, 1, -11, -9, 64, 69) & ~((G.Y == -11) & (G.Z >= 67))          # нос
+    head = G.empty()
+    for z, hw, y0, y1 in HEAD_ROWS:
+        row = (G.Z == z) & (G.AX < hw) & (G.Y >= y0) & (G.Y < y1)
+        row &= ~((G.AX == hw - 1) & ((G.Y == y0) | (G.Y == y1 - 1)))                       # скруглённые рёбра
+        head |= row
+    head |= G.mbox(9, 10, -1, 2, 63, 70)                                                    # уши
+    head |= G.mbox(10, 11, 0, 2, 64, 69)
+    head |= G.box(-1, 1, -11, -9, 63, 68) & ~((G.Y == -11) & (G.Z >= 66))                  # нос
     p["head"] = head
-    p["neck"] = G.box(-4, 4, -4, 4, 54, 60)
-    torso = G.box(-9, 9, -5, 5, WAIST_Z, 55) | G.box(-9, 9, -6, 5, 44, 54)          # грудь чуть вперёд
-    torso |= G.box(-11, 11, -5, 5, 50, 55)                                         # плечи
-    p["torso"] = torso
+    p["neck"] = G.box(-4, 4, -4, 3, 54, 60)
+    torso = G.box(-10, 10, -5, 5, WAIST_Z, 55) | G.box(-10, 10, -6, 5, 44, 54)              # грудь чуть вперёд
+    torso |= G.box(-11, 11, -5, 5, 50, 55)                                                 # плечи
+    p["torso"] = torso & ~shoulder_cut(G, 0)
     p["pelvis"] = G.box(-9, 9, -5, 5, 28, WAIST_Z)
-    p["upper"] = G.mbox(12, 17, -3, 2, 42, 55) | G.mbox(9, 14, -3, 3, 49, 55)
-    p["fore"] = G.mbox(12, 17, -4, 1, WRIST_Z, 43)
-    hand = G.mbox(12, 17, -4, 2, 21, WRIST_Z) | G.mbox(11, 12, -4, -1, 24, 29)     # кулак и большой палец
-    p["hand"] = hand
+    p["upper"], p["fore"], p["hand"] = G.empty(), G.empty(), G.empty()
+    p["fore_t"] = np.full(G.X.shape, 9.0)
+    for side, arm in ARMS.items():
+        sidem = (G.X < 0) if side == "R" else (G.X >= 0)
+        du, _ = seg_dist(G, arm["S"], arm["E"])
+        df, tf = seg_dist(G, arm["E"], arm["W"])
+        hm, _, _ = hand_mask(G, arm)
+        up = (du < ARM_R[0]) & sidem
+        fo = (df < ARM_R[1]) & (tf <= 1.0) & ~up & sidem
+        p["upper"] |= (up | (G.mbox(9, 14, -3, 3, 49, 55) & sidem)) & ~shoulder_cut(G, 0)
+        p["fore"] |= fo
+        p["hand"] |= hm & ~up & ~fo & sidem
+        p["fore_t"] = np.where(sidem & (df < ARM_R[1] + 2.5), tf, p["fore_t"])
     p["thigh"] = G.mbox(2, 8, -3, 3, 16, 30)
     p["shin"] = G.mbox(2, 8, -3, 3, 5, 16)
     p["foot"] = G.mbox(2, 8, -8, 3, 0, 5)
     return p
 
 
-# Части для анимации: (имя, родитель, шарнир в кубиках).
+# Части для анимации: (имя, родитель, шарнир в кубиках) — шарниры рук берутся из позы.
 SEGMENTS = [
     ("pelvis", None, (0, 0, 32)),
     ("torso", "pelvis", (0, 0, WAIST_Z)),
-    ("head", "torso", (0, 0, 58)),
-    ("upperarm_R", "torso", (-14.5, 0, 53)), ("forearm_R", "upperarm_R", (-14.5, -1, 42)), ("hand_R", "forearm_R", (-14.5, -1, WRIST_Z)),
-    ("upperarm_L", "torso", (14.5, 0, 53)), ("forearm_L", "upperarm_L", (14.5, -1, 42)), ("hand_L", "forearm_L", (14.5, -1, WRIST_Z)),
+    ("head", "torso", (0, 0, 57)),
+    ("upperarm_R", "torso", ARMS["R"]["S"]), ("forearm_R", "upperarm_R", ARMS["R"]["E"]), ("hand_R", "forearm_R", ARMS["R"]["W"]),
+    ("upperarm_L", "torso", ARMS["L"]["S"]), ("forearm_L", "upperarm_L", ARMS["L"]["E"]), ("hand_L", "forearm_L", ARMS["L"]["W"]),
     ("thigh_R", "pelvis", (-5, 0, 28)), ("shin_R", "thigh_R", (-5, 0, 16)), ("foot_R", "shin_R", (-5, 0, HEM_Z)),
     ("thigh_L", "pelvis", (5, 0, 28)), ("shin_L", "thigh_L", (5, 0, 16)), ("foot_L", "shin_L", (5, 0, HEM_Z)),
 ]
 
 
-def segment_of(G):
-    """Номер части для каждого кубика (по положению)."""
+def segment_of(G, P=None):
+    """Номер части для каждого кубика: руки — по близости к своим отрезкам, остальное — по высоте."""
     names = [s[0] for s in SEGMENTS]
     seg = np.full(G.X.shape, -1, dtype=int)
     left = G.X >= 0
-    arm = (G.AX >= 11) & (G.Z >= 20) & (G.Z < 58)
+
     def put(mask, name):
         seg[mask & (seg < 0)] = names.index(name)
-    put(G.Z >= 58, "head")
-    for side, sm in (("L", left), ("R", ~left)):
-        put(arm & sm & (G.Z >= 42), "upperarm_" + side)
-        put(arm & sm & (G.Z >= WRIST_Z), "forearm_" + side)
-        put(arm & sm, "hand_" + side)
+    core = dil(G.box(-11, 11, -6, 5, 24, 56), 2)                       # туловище с пиджаком
+    put(G.Z >= 57, "head")
+    for side, arm in ARMS.items():
+        sm = (~left) if side == "R" else left
+        du, _ = seg_dist(G, arm["S"], arm["E"])
+        df, tf = seg_dist(G, arm["E"], arm["W"])
+        hm, a, _ = hand_mask(G, arm)
+        zone = sm & ~core & ((du < ARM_R[0] + 2.5) | (df < ARM_R[1] + 2.5) | dil(hm, 2))
+        put(zone & dil(hm, 1) & ~((df < ARM_R[1] + 1.6) & (tf <= 0.98)), "hand_" + side)
+        put(zone & (df <= du), "forearm_" + side)
+        put(zone, "upperarm_" + side)
     put(G.Z >= WAIST_Z, "torso")
-    put(G.Z >= 28, "pelvis")
+    put(G.Z >= 24, "pelvis")                                            # полы пиджака висят на тазе
     for side, sm in (("L", left), ("R", ~left)):
         put(sm & (G.Z >= 16), "thigh_" + side)
         put(sm & (G.Z >= HEM_Z), "shin_" + side)
@@ -223,61 +310,78 @@ def make_body(G, P):
         | P["shin"] | P["foot"]
     it.put(skin, 1, SKIN)
     Z, AX, Y = G.Z, G.AX, G.Y
-    it.tint(P["head"] & (AX >= 8) & (Y > -6), -1)                       # бока головы в тени
-    it.tint(P["head"] & (Z <= 60), -1)                                  # челюсть
-    it.tint(P["head"] & (Z == 63) & (AX <= 1) & (Y <= -8), -1)          # тень под носом
+    it.tint(P["head"] & (AX >= 7) & (Y > -6), -1)                       # бока головы в тени
+    it.tint(P["head"] & (Z <= 58), -1)                                  # челюсть
+    it.tint(P["head"] & (Z == 62) & (AX <= 1) & (Y <= -8), -1)          # тень под носом
     it.tint(P["head"] & (Y == -11), +1)                                 # кончик носа
-    it.tint(P["head"] & (AX >= 10), -1)                                 # уши
+    it.tint(P["head"] & (AX >= 9), -1)                                  # уши
     it.tint(P["neck"], -2)
-    it.tint(P["hand"] & np.isin(Z, [23, 25, 27]) & (Y <= -2), -1)       # пальцы
-    it.tint(P["hand"] & (AX == 11), +1)                                 # большой палец
+    for side, arm in ARMS.items():                                      # пальцы: полоски поперёк кулака
+        hm, a, c = hand_mask(G, arm)
+        _, b = hand_b(G, arm)
+        frontc = c <= -HAND[2] / 2 + 1.0                                # сторона пальцев
+        it.tint(P["hand"] & hm & frontc & (a >= 2.5) & np.isin(np.floor(b + HAND[1] / 2), [1, 3]), -2)   # бороздки
+        it.tint(P["hand"] & hm & (a >= HAND[0] - 1.5), -1)              # костяшки
+        it.tint(P["hand"] & hm & (c >= HAND[2] / 2 - 0.5), +1)          # большой палец светлее
     return it
 
 
 def make_shirt(G, P):
     torso_core = P["torso"] | (P["neck"] & (G.Z < 58)) | P["pelvis"]
     t = Item("shirt", "body", G)
-    s = dil(torso_core) & (G.Z >= WAIST_Z) & (G.Z < 58)
+    s = dil(torso_core) & (G.Z >= WAIST_Z) & (G.Z < 58) & ~(shoulder_cut(G, 1) & (G.AX >= 6))
     s &= ~(G.box(-1, 1, -12, -3, 55, 58))                               # ворот чуть расстёгнут под узлом
+    vw = v_width(G.Z)
+    panel = dil(s) & ~s & (G.Y <= -6) & (G.AX < vw) & (G.Z >= BUTTON_Z) & (G.Z < 56)   # в вырезе пиджака
+    s = s | panel
     t.put(s, 1, tint("shirt"))
     t.tint(s & (G.Z >= 55), +1)                                         # воротник
+    # Уголки воротника — поверх рубашки, по бокам от узла галстука (видны в вырезе пиджака).
+    collar = dil(s) & ~s & (G.Y <= -6) & (((G.AX >= 2) & (G.AX < 4) & (G.Z >= 53) & (G.Z < 57))
+                                        | ((G.AX == 2) & (G.Z == 52)))
+    t.put(collar, 1, tint("shirt"))
+    t.tint(collar & (G.Z >= 55), +1)
     t.tint(s & (G.AX == 0) & (G.Y <= -6) & (G.Z < 55), -1)              # планка
     sl = Item("shirt", "sleeves", G)
-    sleeve = dil(P["upper"] | P["fore"]) & (G.Z >= WRIST_Z) & ~s
+    sleeve = dil(P["upper"] | P["fore"]) & ~s & ~P["hand"] & ((P["fore_t"] < 1.0) | (P["fore_t"] > 8)) & ~shoulder_cut(G, 1)
     sl.put(sleeve, 1, tint("shirt"))
-    sl.tint(sleeve & (G.Z <= WRIST_Z + 1), -1)                          # манжета
+    sl.tint(sleeve & (P["fore_t"] >= 0.88), -1)                          # манжета
     return t, sl, s
 
 
 def v_width(Z):
-    return 1 + np.clip(Z - BUTTON_Z, 0, None) * 0.36
+    return 1 + np.clip(Z - BUTTON_Z, 0, None) * 0.62
 
 
 def make_jacket(G, P, shirt_torso, double=True, striped=False):
     j = Item("jacket", ("double" if double else "single") + ("_stripe" if striped else ""), G)
     Z, AX, Y, X = G.Z, G.AX, G.Y, G.X
-    core = P["torso"] | P["pelvis"] | (P["neck"] & (Z < 56))
-    body = dil(core, 2) & (Z >= 28) & (Z < 56) & ~((AX >= 11) & (Z >= 22) & (Z < 58) & ~dil(core, 2))
+    core = P["torso"] | P["pelvis"] | G.box(-9, 9, -5, 5, 26, 28) | (P["neck"] & (Z < 56))   # полы до бёдер
+    body = dil(core, 2) & (Z >= 26) & (Z < 56) & ~shoulder_cut(G, 2)
     body |= dil(P["neck"], 2) & (Y >= 0) & (Z >= 54) & (Z < 58)                   # воротник сзади
     vw = v_width(Z)
     opening = (Y <= -6) & (AX < vw) & (Z >= BUTTON_Z)
     body &= ~opening
-    lapel = dil(body) & ~body & ~dil(shirt_torso, 0) & (Y <= -6) & (AX >= vw) & (AX < vw + 3) & (Z >= BUTTON_Z) & (Z < 56)
-    lapel &= ~((Z >= 51) & (Z < 53) & (AX >= vw + 1.5))                           # вырез на лацкане
+    lapel = dil(body) & ~body & ~dil(shirt_torso, 0) & (Y <= -6) & (AX >= vw) & (AX < vw + 4) & (Z >= BUTTON_Z) & (Z < 56)
+    lapel &= ~((Z >= 52) & (Z < 54) & (AX >= vw + 1.5))                           # вырез на лацкане
     body |= lapel
-    sleeve = dil(P["upper"] | P["fore"]) & (Z >= WRIST_Z + 1) & ~body
-    cuff = dil(P["fore"]) & (Z == WRIST_Z) & ~body                                # манжета рубашки из-под рукава
+    ft = P["fore_t"]
+    arm_d = dil(P["upper"] | P["fore"]) & ~body & ~P["hand"] & ~shoulder_cut(G, 2)
+    sleeve = arm_d & ((ft < 0.86) | (ft > 8))
+    cuff = arm_d & (ft >= 0.86) & (ft < 1.0)                                         # манжета рубашки из-под рукава
     j.put(body | sleeve, 1, tint("jacket"))
     j.put(cuff, 2, tint("shirt"))
     m = j.mat == 1
-    j.tint(m & lapel, +2)
-    j.tint(m & lapel & (AX >= vw + 2), -1)                                        # кромка лацкана
-    j.tint(m & ~lapel & (Y <= -6) & (AX >= vw + 3) & (AX < vw + 4) & (Z >= BUTTON_Z) & (Z < 55), -1)   # тень от лацкана
-    j.tint(m & (Z <= 29), -1)                                                     # низ полы
-    j.tint(m & sleeve & (Z <= WRIST_Z + 2), -1)
-    j.tint(m & (Z == 33) & (AX >= 4) & (AX < 9) & (Y <= -6), -2)                  # клапаны карманов
+    j.tint(m & lapel, +1)
+    j.tint(m & lapel & (AX < vw + 1), +1)                                         # край лацкана у выреза светлее
+    edge = m & ~lapel & dil(lapel) & ~dil(shirt_torso) & (Y <= -6)
+    j.tint(edge, -3)                                                              # тёмная кромка вокруг лацкана
+    j.tint(m & (Z <= 26), -1)                                                     # низ полы
+    j.tint(m & sleeve & (ft >= 0.76), -1)
+    j.tint(m & (Z == 34) & (AX >= 4) & (AX < 10) & (Y <= -6), -2)                 # клапаны карманов
+    j.tint(m & (Z == 33) & (AX >= 4) & (AX < 10) & (Y <= -6), -1)
     j.tint(m & (Z == 47) & (X >= 4) & (X < 9) & (Y <= -6), -1)                    # нагрудный карман
-    j.tint(m & sleeve & (Z >= 42) & (Z < 44), -1)                                 # складка на локте
+    j.tint(m & sleeve & (np.abs(ft) < 0.12), -1)                                  # складка на локте
     if striped:
         j.tint(m & (G.X % 3 == 0) & ~lapel, +2)
     j.tint(m & ~lapel & (G.Y <= -6) & np.isin(G.AX, [6]) & (Z < BUTTON_Z) & (Z >= 30), -1)   # складка от пуговиц
@@ -285,9 +389,9 @@ def make_jacket(G, P, shirt_torso, double=True, striped=False):
     f = front(j.mat > 0)
     if double:
         for x in (-4, 3):
-            for z in (34, 38, BUTTON_Z):
+            for z in (36, 41):
                 j.put(f & (X == x) & (Z == z), 3, BUTTON)
-        j.tint(m & f & (X == 1) & (Z < BUTTON_Z) & (Z >= 29), -2)                 # край запаха
+        j.tint(m & f & (X == 1) & (Z < BUTTON_Z) & (Z >= 26), -2)                 # край запаха
     else:
         j.put(f & (X == 0) & (Z == BUTTON_Z - 2), 3, BUTTON)
         j.tint(m & f & (AX == 0) & (Z < BUTTON_Z - 2), -2)
@@ -301,13 +405,14 @@ def make_jacket(G, P, shirt_torso, double=True, striped=False):
 def make_tie(G, P, shirt_torso):
     t = Item("tie", "", G)
     Z, AX, X = G.Z, G.AX, G.X
-    layer = dil(shirt_torso) & ~shirt_torso & (G.Y <= -6)
-    blade = layer & (AX < 1) & (Z >= BUTTON_Z - 1) & (Z < 54)
+    layer = dil(shirt_torso) & ~shirt_torso & (G.Y <= -7)
+    width = np.ones_like(Z)
+    blade = layer & (AX < width) & (Z >= BUTTON_Z - 1) & (Z < 54)
     knot = layer & (AX < 2) & (Z >= 54) & (Z < 57)
     t.put(blade | knot, 1, tint("tie"))
     t.tint(knot, +1)
     t.tint(blade & (Z == 53), -2)
-    t.tint(blade & (X == 0), -1)
+    t.tint(blade & (X == 0) & (Z < 51), -1)                                       # складка по середине
     return t
 
 
@@ -333,35 +438,34 @@ def make_shoes(G, P):
 
 
 def make_hair_curly(G, P):
-    """Кудри как на референсе: пышная шапка из «клубков» 2×2×2 — неровный край, тёмные ямки между завитками."""
+    """Кудри как на референсе: пышная шапка выше и шире головы, из «клубков» 2×2×2 — неровный край,
+    тёмные ямки между завитками; по бокам — до очков, надо лбом — неровная чёлка."""
     t = Item("hair", "curly", G)
     rng = np.random.default_rng(SEED + 5)
     H = P["head"]
     Z, Y, AX, X = G.Z, G.Y, G.AX, G.X
-    # Линия роста: надо лбом низко (лоб — 3 ряда над бровями), на висках и над ушами, сзади — до шеи.
-    line = np.where(Y <= -6, 75, np.where(Y >= 3, 61, np.where(Y >= -2, 72, 73)))
-    vol = (dil(H, 3) & (Z >= 76)) | (dil(H, 2) & (Z >= line) & (Y > -7)) | (dil(H, 2) & (Z >= 75))
+    # Линия роста: надо лбом (лоб — 4 ряда над бровями), на висках до очков, сзади — до шеи.
+    line = np.where(Y <= -7, 75, np.where(Y >= 3, 60, np.where(Y >= -2, 69, 71)))
+    vol = (dil(H, 3) & (Z >= 74)) | (dil(H, 3) & (Z >= line) & (Y > -8))
+    vol |= G.box(-12, 12, -9, 12, 77, 88) & (((X + 0.5) / 11.5) ** 2 + ((Y - 1.0) / 10.8) ** 2 + ((Z - 77) / 10.5) ** 2 < 1)
     vol &= ~H
-    # Клубки: у каждого блока 2×2×2 свой «вес» — часть крайних блоков выпадает, край получается кудрявым.
     blk = rng.random((NX // 2 + 2, NY // 2 + 2, NZ // 2 + 2))
     bi, bj, bk = (G.X + 30) // 2 % blk.shape[0], (G.Y + 20) // 2 % blk.shape[1], G.Z // 2 % blk.shape[2]
     w = blk[bi, bj, bk]
-    edge = vol & ~dil(H, 2)
-    hair = vol & ~(edge & (w < 0.45))
-    # Завитки поверх: отдельные клубки, торчащие на 1 кубик наружу.
-    bump = dil(hair) & ~hair & ~H & (Z >= 74) & (w > 0.72) & (Y > -12)
+    edge = vol & ~dil(H, 3)
+    hair = vol & ~(edge & (w < 0.42))
+    bump = dil(hair) & ~hair & ~H & (Z >= 72) & (w > 0.74) & (Y > -12)
     hair |= bump
-    # Чёлка — неровный край надо лбом, не ниже бровей.
-    fringe = dil(hair) & ~H & (Y <= -10) & (Z >= 74) & (Z < 77) & (w > 0.35) & (AX < 9)
+    fringe = dil(hair) & ~H & (Y <= -10) & (Z >= 74) & (Z < 76) & (w > 0.45) & (AX < 9)
     hair |= fringe
     hair &= ~((Y <= -10) & (Z < 74))
     t.put(hair, 1, tint("hair"))
     parity = ((G.X // 2 + G.Y // 2 + G.Z // 2) % 2 == 0)
-    t.tint(hair & parity, -1)                                                       # клубки через один темнее
+    t.tint(hair & parity & ~dil(H, 1), -1)                                          # ямки между клубками
     t.tint(hair & (w > 0.8), +1)
-    t.tint(hair & (Z >= 81), +1)
-    t.tint(hair & (Z < 72), -1)
-    t.tint(hair & ~dil(H, 2) & ~parity & (Z >= 76), +1)                             # верхушки завитков ловят свет
+    t.tint(hair & (Z >= 82), +1)
+    t.tint(hair & (Z < 70), -1)
+    t.tint(hair & ~parity & (Z >= 76) & ~dil(H, 2), +1)                             # верхушки завитков
     return t
 
 
@@ -369,14 +473,13 @@ def make_glasses(G, P):
     t = Item("glasses", "sunglasses", G)
     Z, X, Y, AX = G.Z, G.X, G.Y, G.AX
     ly = FACE_Y - 1
-    lens = (Y == ly) & (AX >= 1) & (AX < 9) & (Z >= 66) & (Z < 71) & ~((AX >= 7) & (Z == 66))
-    rim = lens & ((Z == 70) | (AX == 8) | (AX == 1))
-    bridge = (Y == ly) & (AX < 1) & (Z >= 69) & (Z < 71)
-    temple = (AX == 10) & (Z == 70) & (Y >= ly) & (Y < -1)
-    temple |= (Y == ly) & (AX == 9) & (Z == 70)
+    lens = (Y == ly) & (AX >= 1) & (AX < 9) & (Z >= 64) & (Z < 69) & ~((AX >= 7) & (Z == 64))
+    rim = lens & ((Z == 68) | (AX == 8) | (AX == 1))
+    bridge = (Y == ly) & (AX < 1) & (Z >= 67) & (Z < 69)
+    temple = (AX == 9) & (Z == 68) & (Y >= ly) & (Y < -1)
     t.put(lens, 1, LENS)
     t.put(rim | bridge | temple, 2, FRAME)
-    t.tint(lens & (((X + Z) % 5) == 0) & (Z >= 68), +3)                          # блик
+    t.tint(lens & (((X + Z) % 5) == 0) & (Z >= 66), +3)                          # блик
     return t
 
 
@@ -385,7 +488,7 @@ def make_glasses(G, P):
 #   B бровь, L веко/ресница, W белок, P зрачок, M губы, R рот внутри, T зубы.
 # Нос (x -1…0, z 64…68) — объёмный и в рисунок не входит.
 # ---------------------------------------------------------------------------
-FACE_TOP = 73
+FACE_TOP = 71
 EMOTIONS = {
     "neutral": [
         "................",
@@ -588,7 +691,7 @@ DEFAULT = {"body", "shirt_body", "jacket_double", "tie", "trousers_plain", "shoe
 def build(col, location=(0, 0, 0)):
     G = VoxGrid()
     P = body_parts(G)
-    seg = segment_of(G)
+    seg = segment_of(G, P)
     root = bpy.data.objects.new("MaleBase", None)
     col.objects.link(root)
     seg_objs = {}

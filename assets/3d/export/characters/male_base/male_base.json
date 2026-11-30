@@ -26,14 +26,14 @@
       "pivot_m": [
         0.0,
         0.0,
-        1.16
+        1.14
       ]
     },
     {
       "name": "upperarm_R",
       "parent": "torso",
       "pivot_m": [
-        -0.29,
+        -0.3,
         0.0,
         1.06
       ]
@@ -42,18 +42,18 @@
       "name": "forearm_R",
       "parent": "upperarm_R",
       "pivot_m": [
-        -0.29,
-        -0.02,
-        0.84
+        -0.3,
+        0.0,
+        0.77
       ]
     },
     {
       "name": "hand_R",
       "parent": "forearm_R",
       "pivot_m": [
-        -0.29,
-        -0.02,
-        0.6
+        -0.3,
+        -0.18,
+        0.77
       ]
     },
     {
@@ -69,18 +69,18 @@
       "name": "forearm_L",
       "parent": "upperarm_L",
       "pivot_m": [
-        0.29,
-        -0.02,
-        0.84
+        0.3,
+        -0.01,
+        0.83
       ]
     },
     {
       "name": "hand_L",
       "parent": "forearm_L",
       "pivot_m": [
-        0.29,
-        -0.02,
-        0.6
+        0.31,
+        -0.03,
+        0.61
       ]
     },
     {
@@ -107,7 +107,7 @@
       "pivot_m": [
         -0.1,
         0.0,
-        0.12
+        0.1
       ]
     },
     {
@@ -134,7 +134,7 @@
       "pivot_m": [
         0.1,
         0.0,
-        0.12
+        0.1
       ]
     }
   ],
@@ -165,8 +165,7 @@
       "item": "shirt_body",
       "objects": [
         "M_shirt_body__torso",
-        "M_shirt_body__upperarm_R",
-        "M_shirt_body__upperarm_L"
+        "M_shirt_body__head"
       ],
       "default": true,
       "tint": [
@@ -176,11 +175,13 @@
     {
       "item": "shirt_sleeves",
       "objects": [
+        "M_shirt_sleeves__pelvis",
         "M_shirt_sleeves__torso",
         "M_shirt_sleeves__upperarm_R",
         "M_shirt_sleeves__forearm_R",
         "M_shirt_sleeves__upperarm_L",
-        "M_shirt_sleeves__forearm_L"
+        "M_shirt_sleeves__forearm_L",
+        "M_shirt_sleeves__hand_L"
       ],
       "default": false,
       "tint": [
@@ -192,10 +193,12 @@
       "objects": [
         "M_jacket_double__pelvis",
         "M_jacket_double__torso",
+        "M_jacket_double__head",
         "M_jacket_double__upperarm_R",
         "M_jacket_double__forearm_R",
         "M_jacket_double__upperarm_L",
-        "M_jacket_double__forearm_L"
+        "M_jacket_double__forearm_L",
+        "M_jacket_double__hand_L"
       ],
       "default": true,
       "tint": [
@@ -208,10 +211,12 @@
       "objects": [
         "M_jacket_single__pelvis",
         "M_jacket_single__torso",
+        "M_jacket_single__head",
         "M_jacket_single__upperarm_R",
         "M_jacket_single__forearm_R",
         "M_jacket_single__upperarm_L",
-        "M_jacket_single__forearm_L"
+        "M_jacket_single__forearm_L",
+        "M_jacket_single__hand_L"
       ],
       "default": false,
       "tint": [
@@ -224,10 +229,12 @@
       "objects": [
         "M_jacket_single_stripe__pelvis",
         "M_jacket_single_stripe__torso",
+        "M_jacket_single_stripe__head",
         "M_jacket_single_stripe__upperarm_R",
         "M_jacket_single_stripe__forearm_R",
         "M_jacket_single_stripe__upperarm_L",
-        "M_jacket_single_stripe__forearm_L"
+        "M_jacket_single_stripe__forearm_L",
+        "M_jacket_single_stripe__hand_L"
       ],
       "default": false,
       "tint": [
@@ -364,8 +371,8 @@
     "unimpressed"
   ],
   "default_colors": {
-    "jacket": "#e4d6b8",
-    "trousers": "#e4d6b8",
+    "jacket": "#f2e4c4",
+    "trousers": "#f2e4c4",
     "shirt": "#f4f1ea",
     "tie": "#141418",
     "hair": "#3a2618",
