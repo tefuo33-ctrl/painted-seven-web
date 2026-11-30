@@ -401,6 +401,86 @@
       "tint": []
     },
     {
+      "item": "hair_crop",
+      "objects": [
+        "M_hair_crop__head"
+      ],
+      "default": false,
+      "tint": [
+        "hair"
+      ]
+    },
+    {
+      "item": "hair_side_part",
+      "objects": [
+        "M_hair_side_part__head"
+      ],
+      "default": false,
+      "tint": [
+        "hair"
+      ]
+    },
+    {
+      "item": "hair_slicked",
+      "objects": [
+        "M_hair_slicked__head"
+      ],
+      "default": false,
+      "tint": [
+        "hair"
+      ]
+    },
+    {
+      "item": "hair_pompadour",
+      "objects": [
+        "M_hair_pompadour__head"
+      ],
+      "default": false,
+      "tint": [
+        "hair"
+      ]
+    },
+    {
+      "item": "hair_swept",
+      "objects": [
+        "M_hair_swept__head"
+      ],
+      "default": false,
+      "tint": [
+        "hair"
+      ]
+    },
+    {
+      "item": "hair_ponytail",
+      "objects": [
+        "M_hair_ponytail__head"
+      ],
+      "default": false,
+      "tint": [
+        "hair"
+      ]
+    },
+    {
+      "item": "hair_spiky",
+      "objects": [
+        "M_hair_spiky__head"
+      ],
+      "default": false,
+      "tint": [
+        "hair"
+      ]
+    },
+    {
+      "item": "hair_long",
+      "objects": [
+        "M_hair_long__head"
+      ],
+      "default": false,
+      "tint": [
+        "hair"
+      ]
+    },
+    {
       "item": "face_neutral",
       "objects": [
         "M_face_neutral__head"
@@ -463,6 +543,38 @@
       ],
       "default": false,
       "tint": []
+    },
+    {
+      "item": "face_furious",
+      "objects": [
+        "M_face_furious__head"
+      ],
+      "default": false,
+      "tint": []
+    },
+    {
+      "item": "face_shocked",
+      "objects": [
+        "M_face_shocked__head"
+      ],
+      "default": false,
+      "tint": []
+    },
+    {
+      "item": "face_confident",
+      "objects": [
+        "M_face_confident__head"
+      ],
+      "default": false,
+      "tint": []
+    },
+    {
+      "item": "face_squint",
+      "objects": [
+        "M_face_squint__head"
+      ],
+      "default": false,
+      "tint": []
     }
   ],
   "emotions": [
@@ -473,7 +585,11 @@
     "sad",
     "surprised",
     "smirk",
-    "unimpressed"
+    "unimpressed",
+    "furious",
+    "shocked",
+    "confident",
+    "squint"
   ],
   "default_colors": {
     "jacket": "#ead2a6",

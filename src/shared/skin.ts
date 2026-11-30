@@ -13,6 +13,8 @@ export interface Skin {
   tone: number;
   /** Солнцезащитные очки надеты? */
   glasses: boolean;
+  /** Причёска (см. HAIRS). */
+  hair: number;
 }
 
 export interface Outfit {
@@ -43,11 +45,24 @@ export const SKIN_TONES: { key: string; color?: number; swatch: number }[] = [
   { key: 'tone.dark', color: 0x5a3a28, swatch: 0x5a3a28 },
 ];
 
-export const DEFAULT_SKIN: Skin = { gender: 'male', suit: 0, tone: 1, glasses: true };
+/** Причёски: `item` — деталь модели hair_<item>. */
+export const HAIRS: { key: string; item: string }[] = [
+  { key: 'hair.curly', item: 'curly' },
+  { key: 'hair.crop', item: 'crop' },
+  { key: 'hair.sidePart', item: 'side_part' },
+  { key: 'hair.slicked', item: 'slicked' },
+  { key: 'hair.pompadour', item: 'pompadour' },
+  { key: 'hair.swept', item: 'swept' },
+  { key: 'hair.ponytail', item: 'ponytail' },
+  { key: 'hair.spiky', item: 'spiky' },
+  { key: 'hair.long', item: 'long' },
+];
+
+export const DEFAULT_SKIN: Skin = { gender: 'male', suit: 0, tone: 1, glasses: true, hair: 0 };
 
 /** Ключ внешности: персонажи с одинаковым ключом выглядят одинаково (модель собирается один раз). */
 export function skinKey(skin: Skin): string {
-  return `${skin.suit}:${skin.tone}:${skin.glasses ? 1 : 0}`;
+  return `${skin.suit}:${skin.tone}:${skin.glasses ? 1 : 0}:${skin.hair}`;
 }
 
 export function randomGender(_random: () => number = Math.random): Gender {
@@ -56,7 +71,13 @@ export function randomGender(_random: () => number = Math.random): Gender {
 
 export function randomSkin(_gender: Gender = 'male', random: () => number = Math.random): Skin {
   const pick = (count: number) => Math.floor(random() * count);
-  return { gender: 'male', suit: pick(OUTFITS_MALE.length), tone: pick(SKIN_TONES.length), glasses: random() < 0.75 };
+  return {
+    gender: 'male',
+    suit: pick(OUTFITS_MALE.length),
+    tone: pick(SKIN_TONES.length),
+    glasses: random() < 0.75,
+    hair: pick(HAIRS.length),
+  };
 }
 
 /** Проверка данных, пришедших по сети или из сохранения: возвращает корректный скин. */
@@ -69,5 +90,6 @@ export function sanitizeSkin(value: unknown): Skin {
     suit: index(raw.suit, OUTFITS_MALE.length, DEFAULT_SKIN.suit),
     tone: index(raw.tone, SKIN_TONES.length, DEFAULT_SKIN.tone),
     glasses: typeof raw.glasses === 'boolean' ? raw.glasses : DEFAULT_SKIN.glasses,
+    hair: index(raw.hair, HAIRS.length, DEFAULT_SKIN.hair),
   };
 }

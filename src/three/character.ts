@@ -10,7 +10,7 @@ import { createLoader } from './loader';
 import { METRE } from './table';
 
 export * from '../shared/skin';
-import { type Skin, DEFAULT_SKIN, OUTFITS_MALE, SKIN_TONES, skinKey } from '../shared/skin';
+import { type Skin, DEFAULT_SKIN, HAIRS, OUTFITS_MALE, SKIN_TONES, skinKey } from '../shared/skin';
 
 const BASE = `${import.meta.env.BASE_URL}models/characters/male_base`;
 
@@ -194,7 +194,7 @@ function mergeJoints(scene: THREE.Object3D, paint: Paint): void {
       joint.remove(node);
       if (!node.visible || COVERED_BODY.test(node.name)) continue;
       const item = node.name.slice(2, node.name.indexOf('__'));
-      const layer = item.startsWith('jacket') ? OUTER_LAYER : LAYERS[item] ?? 1;
+      const layer = item.startsWith('jacket') || item.startsWith('hair') ? OUTER_LAYER : LAYERS[item] ?? 1;
       for (const { mesh, matrix } of itemMeshes(node)) {
         parts.push(bakePart(mesh, (OUTER_LAYER - layer) * LAYER_GAP, paint).applyMatrix4(matrix));
       }
@@ -264,7 +264,8 @@ function outfitModel(loaded: Template, skin: Skin): THREE.Object3D {
   const ready = outfits.get(key);
   if (ready) return ready;
   const outfit = OUTFITS_MALE[skin.suit] ?? OUTFITS_MALE[0];
-  const wear = new Set(['body', 'shirt_body', 'collar', outfit.jacket, 'trousers_plain', 'shoes_oxford', 'hair_curly']);
+  const hair = `hair_${(HAIRS[skin.hair] ?? HAIRS[0]).item}`;
+  const wear = new Set(['body', 'shirt_body', 'collar', outfit.jacket, 'trousers_plain', 'shoes_oxford', hair]);
   if (outfit.tie !== null) wear.add('tie');
   if (skin.glasses) wear.add('glasses_sunglasses');
   const scene = loaded.scene.clone(true);
@@ -292,7 +293,19 @@ function outfitModel(loaded: Template, skin: Skin): THREE.Object3D {
 }
 
 /** Выражения лица: у модели для каждого есть набор деталей лица (M_face_<имя>__head). */
-export type Emotion = 'neutral' | 'smile' | 'laugh' | 'angry' | 'sad' | 'surprised' | 'smirk' | 'unimpressed';
+export type Emotion =
+  | 'neutral'
+  | 'smile'
+  | 'laugh'
+  | 'angry'
+  | 'sad'
+  | 'surprised'
+  | 'smirk'
+  | 'unimpressed'
+  | 'furious'
+  | 'shocked'
+  | 'confident'
+  | 'squint';
 
 /** Поза тела: куда повёрнуты суставы. */
 export type Mood = 'idle' | 'think' | 'cheer' | 'sulk' | 'shock' | 'proud';
@@ -355,7 +368,20 @@ const HOLD: Pose = {
   M_forearm_R: [0.3, 0.6, 0],
 };
 
-const EMOTIONS: Emotion[] = ['neutral', 'smile', 'laugh', 'angry', 'sad', 'surprised', 'smirk', 'unimpressed'];
+const EMOTIONS: Emotion[] = [
+  'neutral',
+  'smile',
+  'laugh',
+  'angry',
+  'sad',
+  'surprised',
+  'smirk',
+  'unimpressed',
+  'furious',
+  'shocked',
+  'confident',
+  'squint',
+];
 const FINGERS = ['finger1', 'finger2', 'finger3', 'finger4'];
 
 export class Character {
@@ -497,7 +523,9 @@ export class Character {
     if (this.waiting !== null) this.waiting += delta;
     const thinking = this.emoteLeft <= 0 && this.waiting !== null && this.waiting > 2.2;
     const mood: Mood = this.emoteLeft > 0 ? this.mood : thinking ? 'think' : 'idle';
-    let face: Emotion = this.emoteLeft > 0 ? this.emotion : thinking ? 'unimpressed' : 'neutral';
+    // Долго думает — щурится в карты (то прищур, то недовольство).
+    const ponder: Emotion = Math.floor((this.waiting ?? 0) / 2.5) % 2 === 0 ? 'squint' : 'unimpressed';
+    let face: Emotion = this.emoteLeft > 0 ? this.emotion : thinking ? ponder : 'neutral';
     // Губы: смех — улыбка и смех быстро сменяют друг друга; в покое иногда мелькает ухмылка.
     this.lipTime += delta;
     if (face === 'laugh') face = Math.floor(this.lipTime * 6) % 2 === 0 ? 'laugh' : 'smile';
@@ -507,7 +535,7 @@ export class Character {
       this.microLeft -= delta;
       if (this.microLeft <= 0) {
         this.microLeft = 6 + Math.random() * 10;
-        const pool: Emotion[] = ['smile', 'smirk', 'unimpressed', 'surprised', 'smile'];
+        const pool: Emotion[] = ['smile', 'smirk', 'unimpressed', 'surprised', 'smile', 'confident', 'squint'];
         this.emote(pool[Math.floor(Math.random() * pool.length)], 1.1 + Math.random() * 0.9, 'idle');
       }
     }

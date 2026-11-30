@@ -26,7 +26,7 @@ import type { SeatInfo } from '../net/protocol';
 import { cardImage } from '../three/cardAtlas';
 import { seatOfPlayer } from '../three/tableState';
 import { DEAL_SPEEDS, gfx, hex } from '../three/gfx';
-import { OUTFITS_MALE, SKIN_TONES } from '../shared/skin';
+import { HAIRS, OUTFITS_MALE, SKIN_TONES } from '../shared/skin';
 import type { Profile } from './profile';
 
 export const HUMAN = 0;
@@ -232,6 +232,9 @@ function wardrobeHtml(ui: UiState): string {
     `<button class="btn option ${active ? 'active' : ''}" data-action="skin" data-value="${value}">
       <span class="swatch" style="background:${hex(color)}"></span><span>${label}</span></button>`;
   const suits = OUTFITS_MALE.map((outfit, index) => option(`suit:${index}`, skin.suit === index, outfit.color, tKey(outfit.key))).join('');
+  const hairs = HAIRS.map(
+    (hair, index) => `<button class="btn option ${skin.hair === index ? 'active' : ''}" data-action="skin" data-value="hair:${index}"><span>${tKey(hair.key)}</span></button>`,
+  ).join('');
   const tones = SKIN_TONES.map((tone, index) => option(`tone:${index}`, skin.tone === index, tone.swatch, tKey(tone.key))).join('');
   return `<div class="wardrobe-preview" data-wardrobe-preview></div>
   <div class="wardrobe">
@@ -241,6 +244,8 @@ function wardrobeHtml(ui: UiState): string {
     </div>
     <h3>${t('tab.suit')}</h3>
     <div class="options">${suits}</div>
+    <h3>${t('tab.hair')}</h3>
+    <div class="options">${hairs}</div>
     <h3>${t('tab.tone')}</h3>
     <div class="options">${tones}</div>
     <h3>${t('tab.glasses')}</h3>

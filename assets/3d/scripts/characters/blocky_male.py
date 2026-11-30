@@ -565,6 +565,161 @@ def make_hair_curly(G, P):
     return t
 
 
+# ---------------------------------------------------------------------------
+# Причёски по референсу Тима (кроме зачёркнутых): у всех — общий материал Tint_hair, цвет из игры.
+# ---------------------------------------------------------------------------
+def _hairline(G, front, temple, side, back):
+    """Нижний край волос: спереди (над лбом), у висков, сбоку, сзади."""
+    Y = G.Y
+    return np.where(Y <= -7, front, np.where(Y >= 3, back, np.where(Y >= -2, side, temple)))
+
+
+def _cell_rand(G, seed, sx=1, sy=1, sz=1):
+    """Случайное число 0…1 на каждую ячейку sx×sy×sz (одинаковое внутри ячейки)."""
+    rng = np.random.default_rng(SEED + seed)
+    key = ((G.X + 40) // sx) * 10007 + ((G.Y + 40) // sy) * 101 + (G.Z + 1) // sz
+    uniq, inv = np.unique(key, return_inverse=True)
+    return rng.random(len(uniq))[inv.reshape(key.shape)]
+
+
+def _open_face(G, hair, fringe_z, ears=True):
+    """Лицо открыто ниже линии чёлки; уши — открыты (если ears)."""
+    hair &= ~((G.Y <= -10) & (G.Z < fringe_z))
+    if ears:
+        hair &= ~(G.mbox(9, 12, -3, 3, 63, 69))
+    return hair
+
+
+def _hair(G, variant, hair, seed):
+    t = Item("hair", variant, G)
+    t.put(hair, 1, tint("hair"))
+    sel = _cell_rand(G, seed)
+    t.shade[hair] += (np.floor(sel * 3).astype(int) - 1)[hair].astype(np.int16)   # лёгкая пестрота
+    return t
+
+
+def make_hair_crop(G, P):
+    """Короткая стрижка: волосы плотно по голове, сверху — неровная щётка."""
+    H, Z, Y = P["head"], G.Z, G.Y
+    hair = dil(H, 1) & ~H & (Z >= _hairline(G, 77, 75, 71, 66))
+    top = dil(H, 2) & ~H & (Z >= 80) & (Y > -9)
+    hair |= top & (_cell_rand(G, 21) > 0.35)
+    hair = _open_face(G, hair, 77)
+    t = _hair(G, "crop", hair, 22)
+    t.tint(hair & (Z <= 72), -1)                 # виски темнее
+    return t
+
+
+def make_hair_side_part(G, P):
+    """Пробор слева, волосы зачёсаны направо, справа от пробора — объём."""
+    H, Z, Y, X = P["head"], G.Z, G.Y, G.X
+    hair = dil(H, 2) & ~H & (Z >= _hairline(G, 77, 75, 70, 65))
+    hair |= dilbox(H, 4) & ~H & (Z >= 79) & (X >= -3) & (Y > -11) & (Y < 6) & ~((G.AX >= 8) & (Z >= 83))
+    hair = _open_face(G, hair, 77)
+    t = _hair(G, "side_part", hair, 23)
+    t.tint(hair & (X == -4) & (Z >= 79), -3)    # линия пробора
+    t.tint(hair & (X > -4) & ((X + Z) % 3 == 0), -1)     # пряди вбок
+    t.tint(hair & (X < -4) & ((Y + Z) % 3 == 0), -1)
+    t.tint(hair & (Z >= 83), +1)
+    return t
+
+
+def make_hair_slicked(G, P):
+    """Гладко зачёсаны назад, надо лбом — небольшой подъём."""
+    H, Z, Y, X, AX = P["head"], G.Z, G.Y, G.X, G.AX
+    hair = dil(H, 2) & ~H & (Z >= _hairline(G, 77, 75, 70, 63))
+    hair |= dil(H, 3) & ~H & (Y <= -5) & (Z >= 79) & (AX < 8)
+    hair = _open_face(G, hair, 77)
+    t = _hair(G, "slicked", hair, 24)
+    t.tint(hair & (X % 2 == 0), -2)              # бороздки от расчёски — вдоль, назад
+    t.tint(hair & (AX <= 3) & (Z >= 81), +3)    # блеск сверху (волосы гладкие, с гелем)
+    return t
+
+
+def make_hair_pompadour(G, P):
+    """Помпадур: короткие бока, спереди высокий зачёс вверх и назад."""
+    H, Z, Y, X, AX = P["head"], G.Z, G.Y, G.X, G.AX
+    hair = dil(H, 1) & ~H & (Z >= _hairline(G, 77, 75, 71, 66))
+    quiff = dilbox(H, 4) & ~H & (Z >= 79) & (Y <= 1) & (Y >= -12) & (AX < 8)
+    quiff &= ~((AX >= 6) & (Z >= 83)) & ~((Y <= -12) & (Z < 81))
+    hair |= quiff
+    hair = _open_face(G, hair, 77)
+    t = _hair(G, "pompadour", hair, 25)
+    t.tint(hair & (Z >= 79) & (X % 2 == 0), -1)
+    t.tint(hair & (Z >= 83), +1)
+    t.tint(hair & (Z <= 74), -1)
+    return t
+
+
+def make_hair_swept(G, P):
+    """Средней длины, закрывают уши, чёлка наискось на лоб."""
+    H, Z, Y, X, AX = P["head"], G.Z, G.Y, G.X, G.AX
+    hair = dil(H, 3) & ~H & (Z >= _hairline(G, 76, 72, 63, 60))
+    sweep = (Y >= -11) & (Y <= -10) & (X >= -8) & (X <= 5) & (Z >= 74 + (X + 8) // 4) & (Z < 79)
+    hair |= sweep
+    hair &= ~((Y <= -10) & (Z < 74))
+    hair &= ~((AX >= 9) & (Y <= -6) & (Z < 73))  # скулы открыты
+    t = _hair(G, "swept", hair, 26)
+    t.tint(hair & ((Z + X // 2) % 4 == 0), -1)   # волны
+    t.tint(hair & (Z >= 83), +1)
+    return t
+
+
+def make_hair_ponytail(G, P):
+    """Зачёсаны назад и собраны в хвост на затылке."""
+    H, Z, Y, X, AX = P["head"], G.Z, G.Y, G.X, G.AX
+    hair = dil(H, 2) & ~H & (Z >= _hairline(G, 77, 75, 70, 64))
+    # Короткий толстый хвост у затылка: прилегает к волосам, книзу сужается.
+    tail = G.box(-3, 3, 8, 12, 58, 68) | G.box(-2, 2, 8, 11, 54, 58) | G.box(-1, 1, 8, 10, 51, 54)
+    tail &= ~H
+    hair |= tail
+    hair = _open_face(G, hair, 77)
+    t = _hair(G, "ponytail", hair, 27)
+    t.tint(hair & (X % 3 == 0) & (Z >= 67), -1)
+    t.tint(tail & (Z >= 65) & (Z < 67), -3)       # резинка
+    t.tint(tail & (Z < 65) & ((Z + X) % 3 == 0), -1)
+    return t
+
+
+def make_hair_spiky(G, P):
+    """Растрёпанные: торчащие пряди разной высоты, пара прядей падает на лоб."""
+    H, Z, Y, X = P["head"], G.Z, G.Y, G.X
+    hair = dil(H, 2) & ~H & (Z >= _hairline(G, 77, 75, 70, 65))
+    top_z = np.max(np.where(hair, Z, -1), axis=2, keepdims=True)
+    col = _cell_rand(G, 28, 2, 2, 200)
+    height = np.floor(col * 5).astype(int)              # 0…4 кубика вверх
+    spikes = (Z > top_z) & (Z <= top_z + height) & (top_z >= 77) & (Y > -11)
+    hair |= spikes
+    fringe = (Y >= -11) & (Y < -9) & (Z >= 75) & (Z < 78) & (G.AX < 7) & (_cell_rand(G, 29, 2, 1, 1) > 0.5)
+    hair |= fringe & dil(hair)
+    hair = _open_face(G, hair, 75)
+    t = _hair(G, "spiky", hair, 30)
+    t.tint(hair & ((X // 2 + Y // 2) % 2 == 0), -1)
+    t.tint(spikes, +1)
+    return t
+
+
+def make_hair_long(G, P):
+    """Длинные волнистые до плеч; лицо открыто."""
+    H, Z, Y, X, AX = P["head"], G.Z, G.Y, G.X, G.AX
+    hair = dil(H, 2) & ~H & (Z >= _hairline(G, 76, 73, 58, 56))
+    sides = G.mbox(8, 12, -5, 11, 56, 76) & ~H
+    back = G.box(-11, 11, 8, 12, 46, 70) & ~H
+    hair |= sides | back
+    hair &= ~((Y <= -10) & (Z < 76))
+    hair &= ~((AX >= 8) & (Y <= -6) & (Z < 74))   # щёки открыты
+    edge = _cell_rand(G, 31, 1, 1, 2)
+    hair &= ~((Z < 50) & (edge > 0.6))              # неровный низ
+    t = _hair(G, "long", hair, 32)
+    t.tint(hair & ((Z // 2 + X) % 3 == 0), -1)      # волны
+    t.tint(hair & (Z >= 83), +1)
+    return t
+
+
+HAIR_MAKERS = [make_hair_crop, make_hair_side_part, make_hair_slicked, make_hair_pompadour, make_hair_swept,
+               make_hair_ponytail, make_hair_spiky, make_hair_long]
+
+
 def make_glasses(G, P):
     """Очки как на референсе: планка во всю ширину (2 ряда), линзы по 4 ряда, между ними — нос; блик диагональю."""
     t = Item("glasses", "sunglasses", G)
@@ -616,6 +771,20 @@ EMOTIONS = {
     "smirk": _face({1: ".........BBBBBBB", 2: "BBBBBBB.........", 5: _LIDS, 6: _EYES,
                     11: "...........M....", 12: "....MMMMMMM.....", 15: _DIMPLE}),
     "unimpressed": _face({3: _BROWS, 5: _LIDS, 6: _LIDS, 7: _EYES, 12: ".....MMMMMMM....", 15: _DIMPLE}),
+    # Ярость: брови резко вниз к переносице, тяжёлые веки, стиснутые зубы.
+    "furious": _face({1: ".B............B.", 2: "..BBB......BBB..", 3: "....BB....BB....",
+                      5: "..LLLL....LLLL..", 6: _EYES,
+                      11: "...MMMMMMMMMM...", 12: "...MTTTTTTTTM...", 13: "...MMMMMMMMMM..."}),
+    # Шок: брови под самую чёлку, круглые глаза, рот буквой «О».
+    "shocked": _face({0: "..BBBBB..BBBBB..", 4: "..WWWW....WWWW..", 5: "..WWWW....WWWW..", 6: _EYES,
+                      7: "..WWWW....WWWW..", 11: "......MMMM......", 12: ".....MRRRRM.....",
+                      13: ".....MRRRRM.....", 14: ".....MRRRRM.....", 15: "......MMMM......"}),
+    # Уверенность: одна бровь приподнята, взгляд из-под век, улыбка уголком.
+    "confident": _face({1: ".........BBBBBB.", 2: ".BBBBBB.........", 5: _LIDS, 6: "..LLLL....LLLL..",
+                        7: _EYES, 11: "............M...", 12: "....MMMMMMMM....", 15: _DIMPLE}),
+    # Прищур: брови сведены и опущены, глаза — узкие щёлки, губы сжаты.
+    "squint": _face({3: "..BBBBB..BBBBB..", 5: "..LLLL....LLLL..", 6: "..LPPL....LPPL..",
+                     7: "..LLLL....LLLL..", 12: "......MMMM......"}),
 }
 FACE_PALS = {"B": (1, BROW), "L": (2, LID), "W": (3, EYE_W), "P": (4, PUPIL), "M": (5, MOUTH), "R": (6, MOUTH_IN),
              "T": (7, TEETH), "D": (8, DIMPLE)}
@@ -729,10 +898,14 @@ def build(col, location=(0, 0, 0)):
     items = [body, shirt, sleeves, make_collar(G, shirt_torso), jacket, jacket_s, jacket_p,
              make_tie(G, P, shirt_torso), make_trousers(G, P), make_shoes(G, P), make_hair_curly(G, P),
              make_glasses(G, P)]
+    items += [make(G, P) for make in HAIR_MAKERS]
     items += [make_face(G, n, rows) for n, rows in EMOTIONS.items()]
     objects = {}
+    # Причёски целиком на голове (длинные волосы и хвост ниже подбородка — тоже), иначе при повороте
+    # головы часть волос оставалась бы на туловище.
+    head = [s[0] for s in SEGMENTS].index("head")
     for it in items:
-        objs = build_item(it, seg, col, seg_objs)
+        objs = build_item(it, np.where(it.mat > 0, head, seg) if it.slot == "hair" else seg, col, seg_objs)
         key = it.slot + (f"_{it.variant}" if it.variant else "")
         for o in objs:
             o.hide_viewport = o.hide_render = key not in DEFAULT

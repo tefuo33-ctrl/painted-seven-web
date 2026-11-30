@@ -21,7 +21,8 @@ describe('Реакции персонажей', () => {
     game.trick.push({ player: 1, card: { suit: 'spades', rank: 7 } });
     reactions.observe(game);
     expect(events).toContain('1:laugh');
-    expect(events).toEqual(expect.arrayContaining(['0:surprised', '2:surprised', '3:surprised']));
+    // Остальные удивлены или в шоке.
+    for (const seat of [0, 2, 3]) expect(events.some((e) => e === `${seat}:surprised` || e === `${seat}:shocked`)).toBe(true);
     // Повторный вызов с тем же состоянием ничего не добавляет.
     const count = events.length;
     reactions.observe(game);

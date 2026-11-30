@@ -66,7 +66,7 @@ export function createReactions(reactor: Reactor, seatOf: (game: GameState, play
           if (bid === null || bid === undefined || before.bids[player] === bid || before.roundIndex !== game.roundIndex) return;
           const seat = seatOf(game, player);
           if (bid === 0) reactor.emote(seat, 'unimpressed', 1.4);
-          else if (bid * 2 > cards) reactor.emote(seat, pick<Emotion>(['smirk', 'smile']), 1.6, 'proud');
+          else if (bid * 2 > cards) reactor.emote(seat, pick<Emotion>(['smirk', 'smile', 'confident']), 1.6, 'proud');
           else reactor.emote(seat, 'smile', 1.0);
         });
       }
@@ -77,9 +77,11 @@ export function createReactions(reactor: Reactor, seatOf: (game: GameState, play
         const seat = seatOf(game, play.player);
         if (isJoker(play.card)) {
           reactor.emote(seat, 'laugh', 1.6, 'cheer');
-          for (const player of all) if (player !== play.player) reactor.emote(seatOf(game, player), 'surprised', 1.8, 'shock');
+          for (const player of all) {
+            if (player !== play.player) reactor.emote(seatOf(game, player), pick<Emotion>(['surprised', 'shocked']), 1.8, 'shock');
+          }
         } else if (isBig(game, play.card)) {
-          reactor.emote(seat, 'smirk', 1.6, 'proud');
+          reactor.emote(seat, pick<Emotion>(['smirk', 'confident']), 1.6, 'proud');
         }
       }
 
@@ -88,7 +90,7 @@ export function createReactions(reactor: Reactor, seatOf: (game: GameState, play
         const winner = game.trickWinner;
         reactor.emote(seatOf(game, winner), pick<Emotion>(['smile', 'smile', 'laugh']), 2, 'proud');
         const losers = all.filter((player) => player !== winner);
-        if (losers.length > 0) reactor.emote(seatOf(game, pick(losers)), pick<Emotion>(['sad', 'unimpressed', 'angry']), 1.8, 'sulk');
+        if (losers.length > 0) reactor.emote(seatOf(game, pick(losers)), pick<Emotion>(['sad', 'unimpressed', 'angry', 'squint']), 1.8, 'sulk');
       }
 
       // Раунд закончен: кто набрал очков — радуется, кто потерял — огорчён.
@@ -98,6 +100,7 @@ export function createReactions(reactor: Reactor, seatOf: (game: GameState, play
           const seat = seatOf(game, player);
           if (cell.star || cell.points >= 20) reactor.emote(seat, 'laugh', 3, 'cheer');
           else if (cell.points > 0) reactor.emote(seat, 'smile', 2.5, 'proud');
+          else if (cell.points <= -30) reactor.emote(seat, 'furious', 3, 'sulk');
           else if (cell.points < 0) reactor.emote(seat, pick<Emotion>(['sad', 'angry']), 3, 'sulk');
           else reactor.emote(seat, 'unimpressed', 2);
         });
@@ -106,7 +109,7 @@ export function createReactions(reactor: Reactor, seatOf: (game: GameState, play
       // Просрочил ход — штраф: сердится; выбыл из раунда — расстроен.
       game.penalties.forEach((penalty, player) => {
         if (penalty < (before.penalties[player] ?? 0) && game.roundIndex === before.roundIndex) {
-          reactor.emote(seatOf(game, player), 'angry', 2, 'sulk');
+          reactor.emote(seatOf(game, player), 'furious', 2, 'sulk');
         }
       });
       game.autoPlay.forEach((auto, player) => {
