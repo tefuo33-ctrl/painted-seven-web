@@ -301,7 +301,6 @@
       "objects": [
         "M_jacket_double__pelvis",
         "M_jacket_double__torso",
-        "M_jacket_double__head",
         "M_jacket_double__upperarm_R",
         "M_jacket_double__forearm_R",
         "M_jacket_double__upperarm_L",
@@ -318,7 +317,6 @@
       "objects": [
         "M_jacket_single__pelvis",
         "M_jacket_single__torso",
-        "M_jacket_single__head",
         "M_jacket_single__upperarm_R",
         "M_jacket_single__forearm_R",
         "M_jacket_single__upperarm_L",
@@ -335,7 +333,6 @@
       "objects": [
         "M_jacket_single_stripe__pelvis",
         "M_jacket_single_stripe__torso",
-        "M_jacket_single_stripe__head",
         "M_jacket_single_stripe__upperarm_R",
         "M_jacket_single_stripe__forearm_R",
         "M_jacket_single_stripe__upperarm_L",
