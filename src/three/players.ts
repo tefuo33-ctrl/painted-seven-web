@@ -1,7 +1,7 @@
 // Персонажи за столом и персонаж в «Гардеробе».
 
 import * as THREE from 'three';
-import { Character, type Emotion, type Mood, type Skin } from './character';
+import { type Activity, Character, type Emotion, type Mood, type Skin } from './character';
 import { type Stage } from './stage';
 import { FLOOR_Y, SEATS } from './table';
 
@@ -121,6 +121,16 @@ export class Players {
 
   nod(seat: number): void {
     this.characters.get(seat)?.nod();
+  }
+
+  /** Руки персонажа на месте `seat` берутся за дело (тасовка, раздача) или отпускают его (null). */
+  setActivity(seat: number, activity: Activity): void {
+    this.characters.get(seat)?.setActivity(activity);
+  }
+
+  /** Все персонажи бросают дела (раздачу прервали). */
+  clearActivity(): void {
+    for (const character of this.characters.values()) character.setActivity(null);
   }
 }
 

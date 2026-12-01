@@ -52,6 +52,8 @@ export interface HandAnchor {
  */
 const DECK_RIGHT = 3.6;
 const DECK_FROM_CENTER = 4.8;
+/** Где раздающий тасует: у края стола прямо перед ним (туда дотягиваются его руки). */
+const SHUFFLE_FROM_CENTER = 7.3;
 /** Насколько ближе к центру стола, чем колода, лежит открытый козырь (колода его не закрывает). */
 const TRUMP_INWARD = 1.75;
 /** Круг, по которому ложатся карты взятки: центр чуть дальше от меня, чем центр стола. */
@@ -685,21 +687,45 @@ export class TableView {
   }
 
   /** Короткое «тасование»: половинки колоды расходятся и сходятся. Дождись конца перед раздачей. */
-  async shuffle(): Promise<void> {
+  /**
+   * Тасовка руками раздающего (DEAL_TIMING.shuffle ≈ 2 с): колода едет к краю стола перед ним,
+   * два рифла — половины расходятся «домиком», карты попеременно ложатся в середину, стопка
+   * выравнивается, — и колода возвращается на своё место. `speed` — скорость раздачи.
+   */
+  async shuffle(speed = 1): Promise<void> {
     const deck = this.cards.filter((card) => card.key.startsWith('d:'));
+    const s = Math.max(0.1, speed);
+    const seat = this.deckSeat;
+    const yaw = SEATS[seat].angle;
+    // Раздаю я — моих рук не видно, а край стола у меня внизу кадра обрезан: тасую ближе к центру.
+    const from = seat === 0 ? 5.6 : SHUFFLE_FROM_CENTER;
+    const near = (i: number, side = 0, lift = 0, turn = 0): Pose => ({
+      position: seatPoint(seat, side, 0.06 + lift + i * 0.036, from),
+      quaternion: lying(yaw + turn, false),
+    });
+    // Подход: колода скользит к раздающему (0.3 с).
+    await Promise.all(deck.map((card, i) => card.moveTo(near(i), { duration: 0.28 / s, delay: (i % 4) * 0.005 / s })));
     for (let pass = 0; pass < 2; pass++) {
+      // Деление: верхняя половина — влево, нижняя — вправо, уголками друг к другу «домиком» (0.2 с).
       await Promise.all(
         deck.map((card, i) => {
-          const pose = this.deckPose(i);
-          const lifted: Pose = {
-            position: pose.position.clone().add(new THREE.Vector3((i + pass) % 2 === 0 ? 0.55 : -0.55, 0.25, 0)),
-            quaternion: pose.quaternion,
-          };
-          return card.moveTo(lifted, { duration: 0.16, delay: (i % 6) * 0.015 });
+          const left = i >= deck.length / 2;
+          const level = left ? i - deck.length / 2 : i;
+          return card.moveTo(near(level, left ? -0.75 : 0.75, 0.02, left ? 0.22 : -0.22), { duration: 0.2 / s });
         }),
       );
-      await Promise.all(deck.map((card, i) => card.moveTo(this.deckPose(i), { duration: 0.16 })));
+      // Рифл: карты попеременно слетают с больших пальцев в общую стопку (0.3 с) и выравниваются (0.15 с).
+      const order = deck.map((_, i) => i).sort((a, b) => (a % 2) - (b % 2) || a - b);
+      await Promise.all(
+        order.map((index, n) => {
+          const interleaved = (n % 2) * Math.ceil(deck.length / 2) + Math.floor(n / 2);
+          return deck[index].moveTo(near(interleaved, 0, 0.04), { duration: 0.12 / s, delay: (n / deck.length) * 0.3 / s });
+        }),
+      );
+      await Promise.all(deck.map((card, i) => card.moveTo(near(i), { duration: 0.1 / s })));
     }
+    // Отход: колода возвращается на своё место (0.3 с).
+    await Promise.all(deck.map((card, i) => card.moveTo(this.deckPose(i), { duration: 0.28 / s, delay: (i % 4) * 0.005 / s })));
   }
 
   /** Какая карта моей руки находится под точкой экрана (или null). */

@@ -62,6 +62,8 @@ export class WardrobePreview {
       this.draw();
     };
     this.frame = requestAnimationFrame(loop);
+    // Только при разработке: доступ к окошку из консоли (для проверки поз).
+    if (import.meta.env.DEV) (window as unknown as { __wardrobe?: WardrobePreview }).__wardrobe = this;
   }
 
   setSkin(skin: Skin): void {

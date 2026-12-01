@@ -1269,3 +1269,58 @@ body.scene-only #app {
     max-width: 260px;
   }
 }
+
+/* ---------- Надпись «Раунд N» на весь экран в начале раунда ---------- */
+.round-intro {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  animation: round-intro 2.2s ease both;
+}
+
+.round-intro-band {
+  width: 100%;
+  padding: 22px 16px 26px;
+  text-align: center;
+  background: linear-gradient(90deg, transparent, rgba(14, 10, 20, 0.78) 18%, rgba(14, 10, 20, 0.78) 82%, transparent);
+  border-top: 2px solid rgba(217, 180, 74, 0.55);
+  border-bottom: 2px solid rgba(217, 180, 74, 0.55);
+}
+
+.round-intro-game {
+  font-family: var(--font-pixel);
+  font-size: clamp(22px, 6vw, 46px);
+  line-height: 1.3;
+  color: var(--gold);
+  text-shadow: 3px 3px 0 #000;
+  margin-bottom: 10px;
+}
+
+.round-intro-round {
+  font-family: var(--font-pixel);
+  font-size: clamp(18px, 4.5vw, 34px);
+  line-height: 1.3;
+  color: var(--ink);
+  text-shadow: 2px 2px 0 #000;
+}
+
+.round-intro-mode {
+  margin-top: 6px;
+  font-size: clamp(14px, 3vw, 20px);
+  color: var(--gold);
+}
+
+@keyframes round-intro {
+  0% { opacity: 0; transform: scale(1.06); }
+  15% { opacity: 1; transform: scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .round-intro { animation-duration: 0.01s; animation-fill-mode: none; }
+}

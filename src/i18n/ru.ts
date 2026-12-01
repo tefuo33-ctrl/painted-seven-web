@@ -74,6 +74,7 @@ export const ru = {
   'settings.dealSpeed.veryFast': 'Очень быстро',
 
   // Раунды и режимы
+  'intro.round': 'Раунд {n}',
   'round.label': 'Раунд {n}/{total}',
   'round.cards.one': '{n} карта',
   'round.cards.few': '{n} карты',

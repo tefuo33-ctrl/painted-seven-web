@@ -58,7 +58,7 @@ import {
   setSoundScene,
   unlockSound,
 } from './sound';
-import { type UiState, HUMAN, appHtml, escapeHtml } from './view';
+import { type UiState, HUMAN, appHtml, escapeHtml, roundTitle } from './view';
 
 /** Сохранённая партия: состояние движка и внешний вид игроков за столом. */
 interface SavedTable {
@@ -103,6 +103,8 @@ const VIEW_TRANSITION = 0.8;
 const FIRST_SIT_TRANSITION = 1.6;
 /** Сколько мс рука ложится на стол (или поднимается с него), прежде чем камера поедет. */
 const HAND_LAY_MS = 520;
+/** Сколько мс висит надпись «Раунд N» в начале раунда (при скорости раздачи 1). */
+const ROUND_INTRO_MS = 2200;
 /** Подъём наверх (рука на стол, камера вверх) — во столько раз быстрее, чем спуск обратно. */
 const RISE_SPEEDUP = 3;
 
@@ -127,6 +129,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     cameraPref: 'bottom',
     viewChanged: false,
     notice: null,
+    intro: null,
   };
   const table = new TableView(stage);
   // Камера сменила режим (раздача, розыгрыш, кнопка) — обновить кнопку вида и веер.
@@ -527,8 +530,13 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     }
     if (!dealShuffled && !dealSkipped) {
       dealShuffled = true;
+      showRoundIntro();
       playDealSound(0);
-      await table.shuffle();
+      // Раздающий сам тасует колоду (если раздаю я — моих рук не видно).
+      const dealer = ui.game ? seatOf(ui.game, ui.game.dealer) : -1;
+      if (dealer > 0) players.setActivity(dealer, 'shuffle');
+      await table.shuffle(gfx.dealSpeed);
+      if (dealer > 0) players.setActivity(dealer, null);
     }
   }
 
@@ -538,6 +546,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     if (!game) return;
     const speed = gfx.dealSpeed;
     const state = tableState(game);
+    const dealer = seatOf(game, game.dealer);
+    if (dealer > 0 && !dealSkipped) players.setActivity(dealer, 'deal');
     await table.deal(state, {
       firstSeat: seatOf(game, firstPlayer(game)),
       speed,
@@ -546,6 +556,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     });
     // Камера не уходит, пока хоть одна карта в воздухе.
     await waitForCards();
+    players.clearActivity();
     if (!alive()) return;
     // Проверка: у каждого столько карт, сколько раздала логика.
     const cards = currentRound(game).cards;
@@ -574,7 +585,33 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   }
 
   /** Раздачу прервали (выход в меню, новая партия): камеру сразу к игроку. */
+  /** Надпись «Раунд N» на весь экран — пока раздающий тасует (в первом раунде — и название игры). */
+  let introTimer = 0;
+  function showRoundIntro(): void {
+    const game = ui.game;
+    if (!game) return;
+    const duration = ROUND_INTRO_MS / Math.max(0.5, gfx.dealSpeed);
+    ui.intro = {
+      game: game.roundIndex === 0,
+      round: game.roundIndex + 1,
+      title: roundTitle(currentRound(game)),
+      start: performance.now(),
+      duration,
+    };
+    render();
+    window.clearTimeout(introTimer);
+    introTimer = window.setTimeout(hideRoundIntro, duration);
+  }
+  function hideRoundIntro(): void {
+    window.clearTimeout(introTimer);
+    if (!ui.intro) return;
+    ui.intro = null;
+    render();
+  }
+
   function abortDeal(): void {
+    hideRoundIntro();
+    players.clearActivity();
     dealSkipped = true;
     ui.dealing = false;
     table.holdForDeal(false);
@@ -588,6 +625,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
 
   function skipDeal(): void {
     if (!ui.dealing) return;
+    hideRoundIntro();
+    players.clearActivity();
     dealSkipped = true;
     if (stage.director.mode === 'toTop') stage.director.snap('top');
     if (stage.director.mode === 'toGameplay') stage.director.snap('gameplay');

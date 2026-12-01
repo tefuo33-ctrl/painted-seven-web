@@ -85,6 +85,8 @@ export interface UiState {
   viewChanged: boolean;
   /** Короткое сообщение поверх стола (например, о штрафе за время). */
   notice: string | null;
+  /** Надпись на весь экран в начале раунда (в первом — с названием игры), пока раздающий тасует. */
+  intro: { game: boolean; round: number; title: string; start: number; duration: number } | null;
 }
 
 function signed(n: number): string {
@@ -482,12 +484,28 @@ function cornerButtonsHtml(ui: UiState): string {
   return `<div class="corner-stack">${view}${skip}</div>`;
 }
 
+/** Крупная надпись поверх стола в начале раунда; стол и тасовку за ней видно. */
+function introHtml(ui: UiState): string {
+  const intro = ui.intro;
+  if (!intro) return '';
+  // Перерисовка интерфейса не должна запускать появление заново: продолжаем с того же места.
+  const elapsed = Math.max(0, performance.now() - intro.start);
+  return `<div class="round-intro" aria-live="polite" style="animation-duration:${Math.round(intro.duration)}ms;animation-delay:-${Math.round(elapsed)}ms">
+    <div class="round-intro-band">
+      ${intro.game ? `<div class="round-intro-game">${t('app.title')}</div>` : ''}
+      <div class="round-intro-round">${t('intro.round', { n: intro.round })}</div>
+      <div class="round-intro-mode">«${escapeHtml(intro.title)}»</div>
+    </div>
+  </div>`;
+}
+
 function hudHtml(ui: UiState, game: GameState): string {
   let plates = '';
   for (let player = 1; player < game.playerNames.length; player++) plates += plateHtml(game, player);
   const hasJoker = game.hands[HUMAN]?.some(isJoker) ?? false;
   const kicked = game.autoPlay[HUMAN] ? `<p class="kicked">${t('hud.kicked')}</p>` : '';
   return `<div class="hud${ui.dealing ? ' dealing' : ''}${ui.topView ? ' top-view' : ''}">
+    ${introHtml(ui)}
     ${topbarHtml(ui, game)}
     ${cornerButtonsHtml(ui)}
     ${plates}
