@@ -26,7 +26,7 @@ import {
   playCard,
   timeoutStrike,
 } from '../engine';
-import { type Language, getLanguage, onLanguageChange, setLanguage, t } from '../i18n';
+import { type Language, getLanguage, localName, onLanguageChange, setLanguage, t } from '../i18n';
 import { type Net, clientId, connect, serverUrl } from '../net/client';
 import type { ServerMessage } from '../net/protocol';
 import { DEAL_TIMING, dealSpread } from '../shared/dealTiming';
@@ -58,7 +58,7 @@ import {
   setSoundScene,
   unlockSound,
 } from './sound';
-import { type UiState, HUMAN, appHtml } from './view';
+import { type UiState, HUMAN, appHtml, escapeHtml } from './view';
 
 /** Сохранённая партия: состояние движка и внешний вид игроков за столом. */
 interface SavedTable {
@@ -760,7 +760,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     if (message.t === 'dealSkipped') {
       // Кто-то за столом пропустил раздачу — у нас она тоже заканчивается сразу.
       skipDeal();
-      if (!message.self) showNotice(t('deal.skippedBy', { name: message.name }));
+      if (!message.self) showNotice(t('deal.skippedBy', { name: escapeHtml(localName(String(message.name ?? ''))) }));
       return;
     }
     if (message.t === 'room') {

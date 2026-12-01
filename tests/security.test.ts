@@ -336,6 +336,22 @@ describe('Сервер не падает', () => {
     });
     expect(result).toBe('rejected');
   });
+
+  it('с одного адреса — не больше 12 соединений: лишнее сразу закрывается', async () => {
+    const sockets = await Promise.all(Array.from({ length: 12 }, () => open()));
+    const extra = await open();
+    const code = await new Promise<number>((resolve) => extra.once('close', (c) => resolve(c)));
+    expect(code).toBe(1008);
+    // Закрыли одно — можно открыть новое.
+    sockets[0].close();
+    await closed(sockets[0]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const again = await open();
+    expect(again.readyState).toBe(WebSocket.OPEN);
+    for (const socket of [...sockets, again]) socket.close();
+    await Promise.all([...sockets, again].map(closed));
+    expect(await alive()).toBe(true);
+  });
 });
 
 describe('Пропуск раздачи в сетевой игре', () => {
@@ -421,5 +437,15 @@ describe('Места за столом', () => {
     // Для «a» он сам — игрок 0, а его место в комнате — 2.
     expect(state && state.t === 'state' && state.game.layout).toEqual([2, 0]);
     room.dispose();
+  });
+});
+
+describe('адрес игрока для ограничения соединений', () => {
+  it('берёт адрес, который дописал хостинг (последний), а не присланный браузером', async () => {
+    const { clientIp } = await import('../server/validate');
+    expect(clientIp('6.6.6.6, 1.2.3.4', '10.0.0.1')).toBe('1.2.3.4');
+    expect(clientIp(undefined, '10.0.0.1')).toBe('10.0.0.1');
+    expect(clientIp(['6.6.6.6', '1.2.3.4'], undefined)).toBe('1.2.3.4');
+    expect(clientIp('', undefined)).toBe('unknown');
   });
 });

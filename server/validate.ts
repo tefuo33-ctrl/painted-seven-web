@@ -103,4 +103,14 @@ export function cleanInt(raw: unknown, min: number, max: number): number | undef
   return intIn(raw, min, max);
 }
 
+/**
+ * Адрес игрока. Хостинг (Render) стоит перед сервером и дописывает настоящий адрес в конец
+ * X-Forwarded-For; то, что прислал сам браузер, стоит левее — ему не верим.
+ */
+export function clientIp(forwarded: string | string[] | undefined, remote: string | undefined): string {
+  const header = Array.isArray(forwarded) ? forwarded.join(',') : forwarded ?? '';
+  const last = header.split(',').map((part) => part.trim()).filter(Boolean).pop();
+  return last || remote || 'unknown';
+}
+
 export { isObject };

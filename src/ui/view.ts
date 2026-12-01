@@ -99,7 +99,7 @@ function plain(n: number): string {
   return n < 0 ? `−${Math.abs(n)}` : String(n);
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
 }
 
@@ -374,9 +374,10 @@ function topbarHtml(ui: UiState, game: GameState): string {
 /** «Взял / заказал», например «1 / 2». В режимах без заказа — только взятки. */
 function bidLine(game: GameState, player: number): string {
   const taken = game.taken[player];
-  if (!hasBidding(currentRound(game).mode)) return t('hud.taken', { n: `<b>${taken}</b>` });
+  // Числа — через plain(): в страницу попадают только цифры, что бы ни пришло с сервера.
+  if (!hasBidding(currentRound(game).mode)) return t('hud.taken', { n: `<b>${plain(taken)}</b>` });
   const bid = game.bids[player];
-  return `<b>${taken}</b> / <b>${bid === null ? '—' : bid}</b>`;
+  return `<b>${plain(taken)}</b> / <b>${bid === null || bid === undefined ? '—' : plain(bid)}</b>`;
 }
 
 /** Карта, которую игрок уже кинул в текущую взятку (пока не кинул — пусто). */

@@ -52,7 +52,10 @@ export function connect(url: string, handlers: NetHandlers): Promise<Net> {
     socket.addEventListener('open', () => {
       opened = true;
       resolve({
-        send: (message) => socket.send(JSON.stringify(message)),
+        // Связь уже оборвалась — сообщение просто не отправляем (иначе браузер выбросит ошибку).
+        send: (message) => {
+          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+        },
         close: () => {
           closedByUs = true;
           socket.close();

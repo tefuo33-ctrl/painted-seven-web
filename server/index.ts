@@ -21,6 +21,7 @@ import {
   cleanJoker,
   cleanRoomCode,
   cleanToken,
+  clientIp,
   isObject,
 } from './validate';
 
@@ -70,6 +71,14 @@ const KNOWN_ERRORS = new Set([
 
 const rooms = new Map<string, Room>();
 
+/**
+ * Не больше стольких соединений с одного адреса: иначе один человек мог бы открыть сотни
+ * соединений и занять все MAX_ROOMS комнат — и никто другой не смог бы создать игру.
+ */
+const MAX_CONNECTIONS_PER_IP = 12;
+const connectionsByIp = new Map<string, number>();
+
+
 function cleanName(value: unknown): string {
   const name = typeof value === 'string' ? value.replace(/[<>&"'`]/g, '').trim().slice(0, 14) : '';
   return name || 'Игрок';
@@ -91,7 +100,19 @@ interface LiveSocket extends WebSocket {
   alive?: boolean;
 }
 
-wss.on('connection', (socket: LiveSocket) => {
+wss.on('connection', (socket: LiveSocket, request) => {
+  const ip = clientIp(request.headers['x-forwarded-for'], request.socket.remoteAddress);
+  const open = (connectionsByIp.get(ip) ?? 0) + 1;
+  if (open > MAX_CONNECTIONS_PER_IP) {
+    socket.close(1008, 'too many connections');
+    return;
+  }
+  connectionsByIp.set(ip, open);
+  socket.once('close', () => {
+    const left = (connectionsByIp.get(ip) ?? 1) - 1;
+    if (left <= 0) connectionsByIp.delete(ip);
+    else connectionsByIp.set(ip, left);
+  });
   let room: Room | null = null;
   let clientId = '';
   socket.alive = true;
@@ -170,9 +191,9 @@ wss.on('connection', (socket: LiveSocket) => {
         const found = code ? rooms.get(code) : undefined;
         // Нет комнаты, игра идёт или мест нет — одна и та же ошибка: по ней не угадать, какие коды заняты.
         if (!found) throw new Error('err.cannotJoin');
-        if (found !== room) leaveRoom();
+        // Сначала входим в новую комнату: если войти нельзя (ошибка), соединение остаётся в прежней.
         found.join(id, cleanName(message.name), sanitizeSkin(message.skin), connection, cleanToken(message.token));
-        // Только после удачного входа: при ошибке соединение остаётся там, где было.
+        if (found !== room) leaveRoom();
         room = found;
         clientId = id;
         break;
