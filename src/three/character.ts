@@ -377,10 +377,10 @@ const SIT_POSES: Record<SitPose, 'both' | 'L' | 'R'> = {
 };
 /** Обычные позы (по очереди меняются); «проигрывает» — только у того, у кого меньше всех очков. */
 const POSE_NAMES = (Object.keys(SIT_POSES) as SitPose[]).filter((name) => name !== 'pose_loser');
-/** Жесты на пару секунд: почесать затылок, потереть шею (карты в правой). */
-type Gesture = 'gesture_scratch' | 'gesture_neck';
+/** Жест на пару секунд: почесать затылок левой рукой (карты в правой). */
+type Gesture = 'gesture_scratch';
 const GESTURE_SECONDS = 3.25;
-const CLIPS: Clip[] = [...POSE_NAMES, 'pose_loser', 'gesture_scratch', 'gesture_neck', 'shuffle_riffle', 'shuffle_overhand', 'shuffle_strip', 'deal'];
+const CLIPS: Clip[] = [...POSE_NAMES, 'pose_loser', 'gesture_scratch', 'shuffle_riffle', 'shuffle_overhand', 'shuffle_strip', 'deal'];
 /** Голова за делом опускается — смотрит на руки (рад). */
 /**
  * Середина ладони в координатах кисти (метры модели, ось y модели — вверх): чуть ниже запястья
@@ -455,7 +455,7 @@ export class Character {
   private sitPose: SitPose = POSE_NAMES[Math.floor(Math.random() * POSE_NAMES.length)];
   /** Проигрывает (меньше всех очков) — сидит, держа карты обеими руками перед собой. */
   private losing = false;
-  /** Идёт жест (почесать затылок, потереть шею) и сколько секунд ему осталось. */
+  /** Идёт жест (почесать затылок) и сколько секунд ему осталось. */
   private gestureClip: Gesture | null = null;
   private gestureLeft = 0;
   private poseLeft = 18 + Math.random() * 22;
@@ -532,10 +532,10 @@ export class Character {
     this.losing = losing;
   }
 
-  /** Короткий жест: почесать затылок или потереть шею (если руки не заняты делом). */
+  /** Короткий жест: почесать затылок (если руки не заняты делом). */
   gesture(): void {
     if (this.activity || this.gestureClip) return;
-    this.gestureClip = Math.random() < 0.5 ? 'gesture_scratch' : 'gesture_neck';
+    this.gestureClip = 'gesture_scratch';
     this.gestureLeft = GESTURE_SECONDS;
     this.actions.get(this.gestureClip)?.reset().play();
   }

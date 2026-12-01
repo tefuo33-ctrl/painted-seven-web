@@ -134,7 +134,7 @@ export class Players {
     for (const [s, character] of this.characters) character.setLosing(s === seat);
   }
 
-  /** Жест у персонажа (почесать затылок, потереть шею). */
+  /** Жест у персонажа (почесать затылок). */
   gesture(seat: number): void {
     this.characters.get(seat)?.gesture();
   }
