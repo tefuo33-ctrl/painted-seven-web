@@ -104,13 +104,19 @@ export function cleanInt(raw: unknown, min: number, max: number): number | undef
 }
 
 /**
- * Адрес игрока. Хостинг (Render) стоит перед сервером и дописывает настоящий адрес в конец
- * X-Forwarded-For; то, что прислал сам браузер, стоит левее — ему не верим.
+ * Адрес игрока для ограничения соединений (null — адрес неизвестен, не ограничиваем).
+ * На Render перед сервером стоит Cloudflare: он сам ставит True-Client-IP / CF-Connecting-IP
+ * (то, что прислал браузер, заменяется). X-Forwarded-For не годится: браузер может вписать
+ * в него что угодно, а последняя запись — адрес промежуточного узла, а не игрока.
+ * За прокси без этих заголовков все игроки выглядели бы одним адресом — тогда не ограничиваем,
+ * иначе лимит отрезал бы обычных игроков. Без прокси (на своём компьютере) — адрес соединения.
  */
-export function clientIp(forwarded: string | string[] | undefined, remote: string | undefined): string {
-  const header = Array.isArray(forwarded) ? forwarded.join(',') : forwarded ?? '';
-  const last = header.split(',').map((part) => part.trim()).filter(Boolean).pop();
-  return last || remote || 'unknown';
+export function clientIp(headers: Record<string, string | string[] | undefined>, remote: string | undefined): string | null {
+  const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)?.trim() || '';
+  const trusted = one(headers['true-client-ip']) || one(headers['cf-connecting-ip']);
+  if (trusted) return trusted;
+  if (headers['x-forwarded-for'] !== undefined) return null;
+  return remote || null;
 }
 
 export { isObject };

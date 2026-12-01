@@ -102,18 +102,20 @@ interface LiveSocket extends WebSocket {
 }
 
 wss.on('connection', (socket: LiveSocket, request) => {
-  const ip = clientIp(request.headers['x-forwarded-for'], request.socket.remoteAddress);
-  const open = (connectionsByIp.get(ip) ?? 0) + 1;
-  if (open > MAX_CONNECTIONS_PER_IP) {
-    socket.close(1008, 'too many connections');
-    return;
+  const ip = clientIp(request.headers, request.socket.remoteAddress);
+  if (ip !== null) {
+    const open = (connectionsByIp.get(ip) ?? 0) + 1;
+    if (open > MAX_CONNECTIONS_PER_IP) {
+      socket.close(1008, 'too many connections');
+      return;
+    }
+    connectionsByIp.set(ip, open);
+    socket.once('close', () => {
+      const left = (connectionsByIp.get(ip) ?? 1) - 1;
+      if (left <= 0) connectionsByIp.delete(ip);
+      else connectionsByIp.set(ip, left);
+    });
   }
-  connectionsByIp.set(ip, open);
-  socket.once('close', () => {
-    const left = (connectionsByIp.get(ip) ?? 1) - 1;
-    if (left <= 0) connectionsByIp.delete(ip);
-    else connectionsByIp.set(ip, left);
-  });
   let room: Room | null = null;
   let clientId = '';
   socket.alive = true;

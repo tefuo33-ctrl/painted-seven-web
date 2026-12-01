@@ -441,12 +441,14 @@ describe('Места за столом', () => {
 });
 
 describe('адрес игрока для ограничения соединений', () => {
-  it('берёт адрес, который дописал хостинг (последний), а не присланный браузером', async () => {
+  it('верит только заголовку Cloudflare; за прокси без него — не ограничивает', async () => {
     const { clientIp } = await import('../server/validate');
-    expect(clientIp('6.6.6.6, 1.2.3.4', '10.0.0.1')).toBe('1.2.3.4');
-    expect(clientIp(undefined, '10.0.0.1')).toBe('10.0.0.1');
-    expect(clientIp(['6.6.6.6', '1.2.3.4'], undefined)).toBe('1.2.3.4');
-    expect(clientIp('', undefined)).toBe('unknown');
+    expect(clientIp({ 'true-client-ip': '1.2.3.4', 'x-forwarded-for': '6.6.6.6' }, '10.0.0.1')).toBe('1.2.3.4');
+    expect(clientIp({ 'cf-connecting-ip': '5.6.7.8' }, '10.0.0.1')).toBe('5.6.7.8');
+    // Браузер вписал свой X-Forwarded-For, а доверенного заголовка нет — адрес неизвестен.
+    expect(clientIp({ 'x-forwarded-for': '6.6.6.6, 10.0.0.2' }, '10.0.0.1')).toBeNull();
+    // Без прокси (свой компьютер) — адрес соединения.
+    expect(clientIp({}, '127.0.0.1')).toBe('127.0.0.1');
   });
 });
 
