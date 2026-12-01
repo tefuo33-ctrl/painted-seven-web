@@ -29,6 +29,8 @@ export interface Shot {
   /** Какой радиус вокруг центра сукна должен поместиться в кадр. */
   frameRadius: number;
   fov: number;
+  /** На какую точку смотреть (по умолчанию — центр сукна). */
+  center?: THREE.Vector3;
 }
 
 const DEG = Math.PI / 180;
@@ -153,6 +155,17 @@ export class CameraDirector {
   }
 
   /**
+   * Склейка на особый ракурс (например, на руки раздающего во время тасовки). Очередь ракурсов
+   * останавливается; вернуть её — снова вызвать play().
+   */
+  cutToShot(shot: Shot): void {
+    this.playlist = [];
+    this.shot = shot;
+    this.shotTime = 0;
+    if (this.state !== 'top') this.snap('top');
+  }
+
+  /**
    * Очередь ракурсов: каждые `seconds` секунд — склейка на следующий (по кругу).
    * `total` — сколько ещё продлится сцена: склейка бывает, только если новый ракурс
    * успеет простоять полные `seconds` до конца. Первый ракурс включается сразу.
@@ -228,7 +241,8 @@ export class CameraDirector {
 
     // Путь — по дуге вокруг центра стола, а не по прямой: камера отъезжает назад и вверх,
     // проходит «изометрию» и выходит на ракурс.
-    const startOffset = this.offset.copy(this.gameplayPosition).sub(CENTER);
+    const center = shot.center ?? CENTER;
+    const startOffset = this.offset.copy(this.gameplayPosition).sub(center);
     const startDistance = startOffset.length();
     const startElevation = Math.asin(THREE.MathUtils.clamp(startOffset.y / startDistance, -1, 1));
     const startAzimuth = Math.atan2(startOffset.x, startOffset.z);
@@ -240,11 +254,11 @@ export class CameraDirector {
     // Дистанция растёт чуть быстрее подъёма — сначала «вдох» назад, потом вверх.
     const distance = THREE.MathUtils.lerp(startDistance, shotDistance, Math.sin((k * Math.PI) / 2));
     camera.position.set(
-      CENTER.x + Math.sin(azimuth) * Math.cos(elevation) * distance,
-      CENTER.y + Math.sin(elevation) * distance,
-      CENTER.z + Math.cos(azimuth) * Math.cos(elevation) * distance,
+      center.x + Math.sin(azimuth) * Math.cos(elevation) * distance,
+      center.y + Math.sin(elevation) * distance,
+      center.z + Math.cos(azimuth) * Math.cos(elevation) * distance,
     );
-    this.target.lerpVectors(this.gameplayTarget, CENTER, k);
+    this.target.lerpVectors(this.gameplayTarget, center, k);
     camera.up.set(0, 1, 0);
     camera.lookAt(this.target);
     camera.fov = THREE.MathUtils.lerp(fov, shot.fov, k);

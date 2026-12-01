@@ -342,13 +342,38 @@ const MOOD_LEAN: Record<Mood, { torso: number; head: number; tilt: number }> = {
 };
 
 /** Чем заняты руки: тасует колоду, раздаёт или ничего особенного. */
-export type Activity = 'shuffle' | 'deal' | null;
+export type Activity = 'shuffle' | 'deal' | 'cut' | null;
 
 /** Анимации рук из модели: держит карты, задумался (рука у подбородка), тасует, раздаёт. */
-type Clip = 'hold' | 'think' | 'shuffle' | 'deal';
-const CLIPS: Clip[] = ['hold', 'think', 'shuffle', 'deal'];
+type Clip = SitPose | 'shuffle' | 'deal' | 'cut';
+
+/**
+ * Как персонаж сидит (анимации pose_* из Blender) и в какой руке держит карты. Каждый сидит
+ * по-своему и время от времени меняет позу; задумавшись — подпирает подбородок кулаком.
+ */
+type SitPose =
+  | 'pose_hold2'
+  | 'pose_hold1'
+  | 'pose_low'
+  | 'pose_chin'
+  | 'pose_scratch'
+  | 'pose_lean'
+  | 'pose_drum'
+  | 'pose_neck';
+const SIT_POSES: Record<SitPose, 'both' | 'L' | 'R'> = {
+  pose_hold2: 'both', // обе кисти с картами перед грудью
+  pose_hold1: 'R', // карты в правой, левое предплечье на краю стола
+  pose_low: 'both', // предплечья на столе, карты низко
+  pose_chin: 'R', // подпирает подбородок левым кулаком
+  pose_scratch: 'R', // чешет затылок левой рукой
+  pose_lean: 'both', // откинулся назад, карты у живота
+  pose_drum: 'R', // барабанит пальцами левой руки по столу
+  pose_neck: 'L', // трёт шею правой рукой
+};
+const POSE_NAMES = Object.keys(SIT_POSES) as SitPose[];
+const CLIPS: Clip[] = [...POSE_NAMES, 'shuffle', 'deal', 'cut'];
 /** Голова за делом опускается — смотрит на руки (рад). */
-const WORK_HEAD: Record<Exclude<Activity, null>, number> = { shuffle: 0.3, deal: 0.15 };
+const WORK_HEAD: Record<Exclude<Activity, null>, number> = { shuffle: 0.3, deal: 0.15, cut: 0.25 };
 
 const EMOTIONS: Emotion[] = [
   'neutral',
@@ -405,6 +430,9 @@ export class Character {
    * добавки копились бы кадр за кадром (корпус уезжал вбок и назад, персонаж «сползал» под стол).
    */
   private animated = new Map<string, THREE.Quaternion>();
+  /** Как сидит сейчас и через сколько секунд сменит позу. */
+  private sitPose: SitPose = POSE_NAMES.filter((name) => name !== 'pose_chin')[Math.floor(Math.random() * 7)];
+  private poseLeft = 18 + Math.random() * 22;
 
   private seated: boolean;
   private skin: Skin;
@@ -460,11 +488,11 @@ export class Character {
         const action = this.mixer.clipAction(clip);
         action.setLoop(THREE.LoopRepeat, Infinity);
         action.play();
-        const weight = this.weights.get(name) ?? (name === 'hold' ? 1 : 0);
+        const weight = this.weights.get(name) ?? (name === this.sitPose ? 1 : 0);
         this.weights.set(name, weight);
         action.setEffectiveWeight(weight);
         // У разных персонажей «дыхание» рук не синхронно.
-        if (name === 'hold' || name === 'think') action.time = Math.random() * clip.duration;
+        if (name.startsWith('pose_')) action.time = Math.random() * clip.duration;
         this.actions.set(name, action);
       }
       this.torsoY = this.joint('M_torso').position.y;
@@ -561,7 +589,15 @@ export class Character {
     if (face !== this.shown) this.applyFace(face);
 
     // Руки и пальцы — анимации из Blender; какая из них сейчас нужна — плавно набирает вес.
-    const want: Clip = this.activity ?? (thinking ? 'think' : 'hold');
+    // Поза меняется сама время от времени (не во время дела и не когда думает).
+    this.poseLeft -= delta;
+    if (this.poseLeft <= 0 && !this.activity) {
+      this.poseLeft = 18 + Math.random() * 22;
+      const others = POSE_NAMES.filter((name) => name !== this.sitPose && name !== 'pose_chin');
+      this.sitPose = others[Math.floor(Math.random() * others.length)];
+    }
+    const sit: SitPose = thinking ? 'pose_chin' : this.sitPose;
+    const want: Clip = this.activity ?? sit;
     const fade = Math.min(1, delta * 8);
     for (const [name, action] of this.actions) {
       const weight = (this.weights.get(name) ?? 0) + ((name === want ? 1 : 0) - (this.weights.get(name) ?? 0)) * fade;
@@ -607,9 +643,11 @@ export class Character {
     this.throwTime = Math.min(1, this.throwTime + delta / 0.45);
     this.joint('M_upperarm_R').rotation.x -= Math.sin(this.throwTime * Math.PI) * 0.55;
 
-    // Веер карт — между кистями, чуть впереди и выше запястий.
+    // Веер карт — в руке, которая держит карты в этой позе (или между кистями), чуть ниже запястья.
+    const holds = SIT_POSES[sit];
     const left = this.root.worldToLocal(this.joint('M_hand_L').getWorldPosition(this.anchorTemp));
     const right = this.root.worldToLocal(this.joint('M_hand_R').getWorldPosition(this.anchorTemp2));
-    this.handAnchor.position.set((left.x + right.x) / 2, (left.y + right.y) / 2 + 0.04, (left.z + right.z) / 2 + 0.06);
+    const at = holds === 'L' ? left : holds === 'R' ? right : left.add(right).multiplyScalar(0.5);
+    this.handAnchor.position.set(at.x, at.y + 0.02, at.z + 0.06);
   }
 }

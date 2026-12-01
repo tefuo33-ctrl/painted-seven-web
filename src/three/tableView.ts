@@ -729,6 +729,37 @@ export class TableView {
     await Promise.all(deck.map((card, i) => card.moveTo(this.deckPose(i), { duration: 0.28 / s, delay: (i % 4) * 0.005 / s })));
   }
 
+  /**
+   * Срезание (DEAL_TIMING.cut ≈ 1.6 с): колода едет к краю стола перед срезающим (следующим за
+   * раздающим); он снимает верхнюю половину и кладёт её справа от себя, нижнюю половину кладёт
+   * сверху на неё; колода возвращается на место раздающего.
+   */
+  async cut(cutterSeat: number, speed = 1): Promise<void> {
+    const deck = this.cards.filter((card) => card.key.startsWith('d:'));
+    const s = Math.max(0.1, speed);
+    const yaw = SEATS[cutterSeat].angle;
+    const from = cutterSeat === 0 ? 5.6 : SHUFFLE_FROM_CENTER;
+    const at = (level: number, right = 0, lift = 0): Pose => ({
+      position: seatPoint(cutterSeat, right, 0.06 + lift + level * 0.036, from),
+      quaternion: lying(yaw, false),
+    });
+    const half = Math.floor(deck.length / 2);
+    // Подход: колода скользит к срезающему (0.3 с).
+    await Promise.all(deck.map((card, i) => card.moveTo(at(i), { duration: 0.3 / s, delay: (i % 4) * 0.005 / s })));
+    // Верхняя половина: приподнять (0.2 с) и положить справа (0.35 с).
+    const top = deck.slice(half);
+    const bottom = deck.slice(0, half);
+    await Promise.all(top.map((card, i) => card.moveTo(at(half + i, 0, 0.25), { duration: 0.2 / s })));
+    await Promise.all(top.map((card, i) => card.moveTo(at(i, 1.1, 0), { duration: 0.35 / s })));
+    // Нижняя половина — сверху на неё (0.35 с).
+    await Promise.all(bottom.map((card, i) => card.moveTo(at(top.length + i, 1.1, 0), { duration: 0.35 / s, delay: 0.05 / s })));
+    // Новый порядок колоды: бывший верх — снизу.
+    const order = [...top, ...bottom];
+    order.forEach((card, i) => (card.key = `d:${i}`));
+    // Отход: колода возвращается к раздающему (0.35 с).
+    await Promise.all(order.map((card, i) => card.moveTo(this.deckPose(i), { duration: 0.35 / s, delay: (i % 4) * 0.005 / s })));
+  }
+
   /** Какая карта моей руки находится под точкой экрана (или null). */
   pick(clientX: number, clientY: number): string | null {
     const rect = this.stage.canvas.getBoundingClientRect();

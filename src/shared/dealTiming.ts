@@ -6,6 +6,8 @@ export const DEAL_TIMING = {
   cameraUp: 0,
   /** Тасовка у раздающего: колода едет к нему, два рифла его руками, колода возвращается на место. */
   shuffle: 2.0,
+  /** Срезание: колода едет к следующему за раздающим, он снимает верх и кладёт низ сверху, колода возвращается. */
+  cut: 1.6,
   /** Одна карта: отделить от колоды и полёт. */
   lift: 0.06,
   flight: 0.24,
@@ -40,5 +42,5 @@ export function dealSpread(totalCards: number): number {
 /** Сколько длится вся раздача из `totalCards` карт (на всех игроков) при скорости `speed`. */
 export function dealSeconds(totalCards: number, speed = 1): number {
   const t = DEAL_TIMING;
-  return (t.cameraUp + t.shuffle + dealSpread(totalCards) + t.hold + t.cameraBack + t.pickup) / Math.max(0.1, speed);
+  return (t.cameraUp + t.shuffle + t.cut + dealSpread(totalCards) + t.hold + t.cameraBack + t.pickup) / Math.max(0.1, speed);
 }

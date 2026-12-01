@@ -33,7 +33,7 @@ import { DEAL_TIMING, dealSpread } from '../shared/dealTiming';
 import { pickBotNames } from '../shared/names';
 import { repaintCardAtlas } from '../three/cardAtlas';
 import { type Skin, DEFAULT_SKIN, randomGender, randomSkin, sanitizeSkin, skinKey } from '../three/character';
-import type { ShotName } from '../three/cameraDirector';
+import type { Shot, ShotName } from '../three/cameraDirector';
 import { gfx, saveGfx } from '../three/gfx';
 import { Players } from '../three/players';
 import { Card3D } from '../three/card3d';
@@ -527,7 +527,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       const game = ui.game;
       const total = game ? currentRound(game).cards * game.playerNames.length : 0;
       const t = DEAL_TIMING;
-      const left = (dealShuffled ? 0 : t.shuffle) + dealSpread(total) + t.hold;
+      const left = (dealShuffled ? 0 : t.shuffle + t.cut) + dealSpread(total) + t.hold;
       stage.director.play(DEAL_SHOTS, DEAL_SHOT_SECONDS, left);
     }
     if (!dealShuffled && !dealSkipped) {
@@ -536,10 +536,40 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       playDealSound(0);
       // Раздающий сам тасует колоду (если раздаю я — моих рук не видно).
       const dealer = ui.game ? seatOf(ui.game, ui.game.dealer) : -1;
-      if (dealer > 0) players.setActivity(dealer, 'shuffle');
+      if (dealer > 0) {
+        players.setActivity(dealer, 'shuffle');
+        stage.director.cutToShot(handsShot(dealer)); // камера — на руки раздающего
+      }
       await table.shuffle(gfx.dealSpeed);
       if (dealer > 0) players.setActivity(dealer, null);
+      // Срезает следующий за раздающим: колода едет к нему, он снимает и перекладывает.
+      const game = ui.game;
+      if (game && !dealSkipped) {
+        const cutter = seatOf(game, (game.dealer + 1) % game.playerNames.length);
+        if (cutter > 0) {
+          players.setActivity(cutter, 'cut');
+          stage.director.cutToShot(handsShot(cutter));
+        }
+        await table.cut(cutter, gfx.dealSpeed);
+        if (cutter > 0) players.setActivity(cutter, null);
+      }
+      // Дальше — раздача: снова ракурсы по кругу.
+      if (!dealSkipped && game) {
+        const total = currentRound(game).cards * game.playerNames.length;
+        stage.director.play(DEAL_SHOTS, DEAL_SHOT_SECONDS, dealSpread(total) + DEAL_TIMING.hold);
+      }
     }
+  }
+
+  /**
+   * Ракурс «руки игрока за столом»: камера с противоположной стороны стола, невысоко, смотрит
+   * на край стола перед местом `seat` — видно и колоду, и руки, и самого игрока.
+   */
+  function handsShot(seat: number): Shot {
+    const spot = SEATS[seat];
+    const length = Math.hypot(spot.x, spot.z);
+    const focus = new THREE.Vector3((spot.x / length) * 7.6, 1.6, (spot.z / length) * 7.6);
+    return { elevation: 36 * (Math.PI / 180), azimuth: Math.atan2(-spot.x, -spot.z), frameRadius: 4.8, fov: 38, center: focus };
   }
 
   /** CARD DISTRIBUTION → DISTRIBUTION COMPLETE → CAMERA RETURN. Логика уже раздала карты. */

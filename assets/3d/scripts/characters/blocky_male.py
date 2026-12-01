@@ -206,28 +206,48 @@ def hand_local(G, arm, side):
     return lx, ly, lz
 
 
+# ---------------------------------------------------------------------------
+# КИСТЬ (новая, в мировых кубиках левой руки; правая — зеркало). Рука висит вниз:
+#   ладонь смотрит ВНУТРЬ, к бедру (−x), тыльная сторона — наружу (+x); пальцы вниз.
+#   Ладонь: x 14…17 (4), y −5…2 (8), z 27…30 (4). Пальцы по 2 кубика в ширину (по y), спереди назад:
+#   указательный (finger4, y −5…−4), средний (finger3), безымянный (finger2), мизинец (finger1, y 1…2).
+#   Палец: x 15…16, z 23…26; верхний ряд z 26 — «сустав» внутри края ладони: палец вращается вокруг
+#   его середины, поэтому при сгибе не отрывается от ладони (как у лего). Кончик (z 23) чуть загнут к ладони.
+#   Большой палец — на ладонной стороне спереди: x 12…13, y −5…−4, z 26…29, вращается у основания.
+#   Бороздки между пальцами — на тыльной стороне (x 16) и на ладони (x 15) — тёмные полосы по краю пальца.
+# ---------------------------------------------------------------------------
+HAND_FINGERS = {"finger4": (-5, -3), "finger3": (-3, -1), "finger2": (-1, 1), "finger1": (1, 3)}
+
+
+def hand_parts_left(G):
+    X, Y, Z = G.X, G.Y, G.Z
+    box = lambda x0, x1, y0, y1, z0, z1: (X >= x0) & (X < x1) & (Y >= y0) & (Y < y1) & (Z >= z0) & (Z < z1)
+    parts = {"palm": box(14, 18, -5, 3, 27, 31)}
+    for name, (y0, y1) in HAND_FINGERS.items():
+        f = box(15, 17, y0, y1, 24, 27)          # сустав (z 26) и фаланга
+        f |= box(14, 16, y0, y1, 23, 24)         # кончик загнут к ладони
+        parts[name] = f
+    parts["thumb"] = box(12, 14, -5, -3, 26, 30)
+    return parts
+
+
 def hand_parts(G, arm, side):
     if side == "R":
-        # Правая кисть — зеркало левой: так у обеих одинаково стоят пальцы и большой палец.
-        parts, (lx, ly, lz) = hand_parts(G, ARMS["L"], "L")
-        return {k: mirror(m) for k, m in parts.items()}, (mirror(lx), mirror(ly), mirror(lz))
-    lx, ly, lz = hand_local(G, arm, side)
-    box = lambda x0, x1, y0, y1, z0, z1: (lx >= x0) & (lx < x1) & (ly >= y0) & (ly < y1) & (lz >= z0) & (lz < z1)
-    parts = {"palm": box(-4, 4, -2, 2, 0, KNUCKLE_Z) & ~(box(-4, -3, 1, 2, 0, KNUCKLE_Z) | box(3, 4, 1, 2, 0, KNUCKLE_Z))}
-    for i, (x0, x1) in enumerate(FINGERS):
-        f = box(x0, x1, -2, 0, KNUCKLE_Z, KNUCKLE_Z + 3)            # фаланги по тыльной стороне
-        f |= box(x0, x1, 0, 2, KNUCKLE_Z + 1, KNUCKLE_Z + 3)        # кончик загнут к ладони
-        parts[f"finger{i + 1}"] = f
-    thumb = box(4, 6, -2, 1, 1, 5)                                  # большой палец сбоку
-    parts["thumb"] = thumb
-    return parts, (lx, ly, lz)
+        parts = hand_parts_left(G)
+        return {k: mirror(m) for k, m in parts.items()}, None
+    return hand_parts_left(G), None
 
 
 def hand_pivot(arm, side, part):
-    """Шарнир части кисти в мировых кубиках."""
+    """Шарнир части кисти в мировых кубиках (середина сустава — палец вращается вокруг неё)."""
     if side == "R":
         x, y, z = hand_pivot(ARMS["L"], "L", part)
         return (-x, y, z)
+    if part in HAND_FINGERS:
+        y0, y1 = HAND_FINGERS[part]
+        return (16.0, (y0 + y1) / 2, 26.5)
+    if part == "thumb":
+        return (13.0, -4.0, 29.5)
     Wx, Wy, Wz = arm["W"]
     inner = 1 if side == "R" else -1
     sz = 1 if arm["up"] else -1
@@ -403,16 +423,17 @@ def make_body(G, P):
     it.tint(H & (AX >= 9) & (Y >= -2) & (Y < 2) & (Z >= 63) & (Z < 69), -1)   # уши
     it.tint(H & (AX == 10), -1)
     it.tint(P["neck"], -2)
+    # Кисти: бороздки между пальцами — по заднему краю каждого пальца (кроме мизинца), с тыльной
+    # стороны и с ладони; ряд костяшек на тыльной стороне чуть темнее; большой палец светлее.
     for side, hp in P["hands"].items():
-        _, (lx, ly, lz) = hand_parts(G, ARMS[side], side)
-        for i in range(1, 5):
-            f = hp[f"finger{i}"]
-            x0, x1 = FINGERS[i - 1]
-            it.tint(f & (lx == x1 - 1) & (ly < 0) & (x1 < 4), -2)      # бороздка между пальцами
-            it.tint(f & (lz >= KNUCKLE_Z + 2), -1)                     # согнутые кончики
-            # Сжатые пальцы видны по всей лицевой стороне кулака: бороздки идут на всю высоту.
-            it.tint(hp["palm"] & (ly == -2) & (lx == x1 - 1) & (x1 < 4) & (lz >= 1), -2)
-        it.tint(hp["palm"] & (ly == -2) & (lz == 0), -1)               # ряд костяшек
+        flip = (lambda m: mirror(m)) if side == "R" else (lambda m: m)
+        Yl = Y
+        for name, (y0, y1) in HAND_FINGERS.items():
+            f = hp[name]
+            if name != "finger1":
+                it.tint(f & flip((Yl == y1 - 1)), -2)                  # бороздка у соседнего пальца
+            it.tint(f & flip(Z == 23), -1)                             # загнутый кончик в тени
+        it.tint(hp["palm"] & flip((X == 17) & (Z == 27)), -1)          # костяшки
         it.tint(hp["thumb"], +1)
     return it
 

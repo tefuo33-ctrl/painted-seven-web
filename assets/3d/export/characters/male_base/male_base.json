@@ -60,45 +60,45 @@
       "name": "finger1_L",
       "parent": "hand_L",
       "pivot_m": [
-        0.31,
-        0.03,
-        0.52
+        0.32,
+        0.04,
+        0.53
       ]
     },
     {
       "name": "finger2_L",
       "parent": "hand_L",
       "pivot_m": [
-        0.31,
-        -0.01,
-        0.52
+        0.32,
+        0.0,
+        0.53
       ]
     },
     {
       "name": "finger3_L",
       "parent": "hand_L",
       "pivot_m": [
-        0.31,
-        -0.05,
-        0.52
+        0.32,
+        -0.04,
+        0.53
       ]
     },
     {
       "name": "finger4_L",
       "parent": "hand_L",
       "pivot_m": [
-        0.31,
-        -0.09,
-        0.52
+        0.32,
+        -0.08,
+        0.53
       ]
     },
     {
       "name": "thumb_L",
       "parent": "hand_L",
       "pivot_m": [
-        0.31,
-        -0.11,
-        0.6
+        0.26,
+        -0.08,
+        0.59
       ]
     },
     {
@@ -132,45 +132,45 @@
       "name": "finger1_R",
       "parent": "hand_R",
       "pivot_m": [
-        -0.31,
-        0.03,
-        0.52
+        -0.32,
+        0.04,
+        0.53
       ]
     },
     {
       "name": "finger2_R",
       "parent": "hand_R",
       "pivot_m": [
-        -0.31,
-        -0.01,
-        0.52
+        -0.32,
+        0.0,
+        0.53
       ]
     },
     {
       "name": "finger3_R",
       "parent": "hand_R",
       "pivot_m": [
-        -0.31,
-        -0.05,
-        0.52
+        -0.32,
+        -0.04,
+        0.53
       ]
     },
     {
       "name": "finger4_R",
       "parent": "hand_R",
       "pivot_m": [
-        -0.31,
-        -0.09,
-        0.52
+        -0.32,
+        -0.08,
+        0.53
       ]
     },
     {
       "name": "thumb_R",
       "parent": "hand_R",
       "pivot_m": [
-        -0.31,
-        -0.11,
-        0.6
+        -0.26,
+        -0.08,
+        0.59
       ]
     },
     {
