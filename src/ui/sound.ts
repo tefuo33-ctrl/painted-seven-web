@@ -205,6 +205,32 @@ export function playDealSound(cards: number): void {
 }
 
 /** Взятка уходит к игроку: шелест карт и мягкий звон. */
+/**
+ * Шелест тасовки (2 с при скорости 1): рифл — частая трель карт, слетающих с больших пальцев, дважды;
+ * «из руки в руку» — короткие шлепки пачек; пачками на стол (strip) — глухие удары стопок.
+ */
+export function playShuffleSound(style: 'riffle' | 'overhand' | 'strip', speed = 1): void {
+  const s = Math.max(0.1, speed);
+  if (style === 'riffle') {
+    for (const start of [0.5, 1.15]) {
+      for (let i = 0; i < 30; i++) noiseHit(2400 + Math.random() * 1400, 0.025, 0.06, (start + i * 0.01) / s, 'highpass');
+      noiseHit(600, 0.08, 0.14, (start + 0.38) / s, 'lowpass'); // половины сведены — «шлёп»
+    }
+    return;
+  }
+  if (style === 'overhand') {
+    for (let i = 0; i < 6; i++) {
+      noiseHit(1800 + Math.random() * 600, 0.06, 0.1, (0.35 + i * 0.233) / s);
+      noiseHit(400, 0.05, 0.06, (0.36 + i * 0.233) / s, 'lowpass');
+    }
+    return;
+  }
+  for (let i = 0; i < 6; i++) {
+    noiseHit(380, 0.08, 0.16, (0.5 + i * 0.19) / s, 'lowpass');
+    noiseHit(2200, 0.04, 0.05, (0.5 + i * 0.19) / s, 'highpass');
+  }
+}
+
 export function playTrickSound(): void {
   for (let i = 0; i < 4; i++) noiseHit(2800, 0.06, 0.07, i * 0.05, 'highpass');
   tone(880, 0.7, 0.05, 0.12);

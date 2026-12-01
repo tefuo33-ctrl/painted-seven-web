@@ -25,6 +25,7 @@ import {
   placeBid,
   playCard,
   timeoutStrike,
+  totals,
 } from '../engine';
 import { type Language, getLanguage, localName, onLanguageChange, setLanguage, t } from '../i18n';
 import { type Net, clientId, connect, serverUrl } from '../net/client';
@@ -49,9 +50,9 @@ import {
   applySoundSettings,
   playCardSound,
   playClickSound,
-  playDealSound,
   playJokerSound,
   playPenaltySound,
+  playShuffleSound,
   playSlideSound,
   playTickSound,
   playTrickSound,
@@ -335,6 +336,29 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   }
 
   /** `pickup` — раздача закончилась, игроки берут карты в руки (значение — скорость анимаций). */
+  /**
+   * Язык тела: у кого меньше всех очков — сидит, держа карты обеими руками перед собой;
+   * каждый примерно раз в 5 своих ходов чешет затылок или трёт шею.
+   */
+  let lastTurnKey = '';
+  const movesUntilGesture = new Map<number, number>();
+  function updateBodyLanguage(game: GameState): void {
+    const scores = totals(game);
+    const low = Math.min(...scores);
+    const lowest = scores.flatMap((score, player) => (score === low ? [player] : []));
+    // Проигрывающий — только если он один такой и уже есть счёт (в начале у всех 0).
+    players.setLosing(lowest.length === 1 && scores.some((score) => score !== low) ? seatOf(game, lowest[0]) : null);
+    const key = `${game.roundIndex}:${game.phase}:${game.turn}:${game.trick.length}`;
+    if (key === lastTurnKey || (game.phase !== 'bidding' && game.phase !== 'playing')) return;
+    lastTurnKey = key;
+    const seat = seatOf(game, game.turn);
+    const left = (movesUntilGesture.get(seat) ?? 3 + Math.floor(Math.random() * 4)) - 1;
+    if (left <= 0) {
+      players.gesture(seat);
+      movesUntilGesture.set(seat, 4 + Math.floor(Math.random() * 3)); // через 4–6 ходов снова
+    } else movesUntilGesture.set(seat, left);
+  }
+
   function syncTable(options: { pickup?: number } = {}): void {
     const game = ui.game;
     if (!game) return;
@@ -346,6 +370,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     lastTrickLength = game.trick.length;
     seatPlayers(game);
     reactions.observe(game);
+    updateBodyLanguage(game);
     table.selected = ui.selected;
     const state = tableState(game);
     followTrickCamera();
@@ -533,11 +558,11 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     if (!dealShuffled && !dealSkipped) {
       dealShuffled = true;
       showRoundIntro();
-      playDealSound(0);
       // Раздающий сам тасует колоду (если раздаю я — моих рук не видно).
       const dealer = ui.game ? seatOf(ui.game, ui.game.dealer) : -1;
       // У каждого своя манера тасовать: рифл на столе, «из руки в руку» или пачками.
       const style = ui.game ? shuffleStyleOf(ui.game.playerNames[ui.game.dealer] ?? '') : 'riffle';
+      playShuffleSound(style, gfx.dealSpeed);
       if (dealer > 0) {
         players.setActivity(dealer, `shuffle_${style}`);
         stage.director.cutToShot(handsShot(dealer)); // камера — на руки раздающего

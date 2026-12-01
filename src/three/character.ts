@@ -347,34 +347,48 @@ export type ShuffleStyle = 'riffle' | 'overhand' | 'strip';
 export type Activity = `shuffle_${ShuffleStyle}` | 'deal' | null;
 
 /** Анимации рук из модели: держит карты, задумался (рука у подбородка), тасует, раздаёт. */
-type Clip = SitPose | Exclude<Activity, null>;
+type Clip = SitPose | Gesture | Exclude<Activity, null>;
 
 /**
  * Как персонаж сидит (анимации pose_* из Blender) и в какой руке держит карты. Каждый сидит
  * по-своему и время от времени меняет позу; задумавшись — подпирает подбородок кулаком.
  */
 type SitPose =
-  | 'pose_hold2'
-  | 'pose_thigh'
-  | 'pose_lean'
-  | 'pose_chin'
-  | 'pose_scratch'
-  | 'pose_drum'
-  | 'pose_neck'
-  | 'pose_slouch';
+  | 'pose_r_thigh'
+  | 'pose_r_rail'
+  | 'pose_r_chin'
+  | 'pose_r_slouch'
+  | 'pose_r_drum'
+  | 'pose_l_thigh'
+  | 'pose_l_rail'
+  | 'pose_l_chin'
+  | 'pose_loser';
+/** В какой руке карты. Свободная рука — на бедре, на бортике стола, под подбородком или на колене. */
 const SIT_POSES: Record<SitPose, 'both' | 'L' | 'R'> = {
-  pose_hold2: 'both', // сидит прямо, карты обеими руками перед грудью
-  pose_thigh: 'R', // карты в правой, левая рука лежит на бедре
-  pose_lean: 'both', // откинулся на спинку, карты у живота
-  pose_chin: 'R', // подпирает подбородок левым кулаком
-  pose_scratch: 'R', // чешет затылок левой рукой
-  pose_drum: 'R', // барабанит пальцами левой руки по бортику стола
-  pose_neck: 'L', // трёт шею правой рукой
-  pose_slouch: 'R', // развалился: карты низко в правой, левая на колене
+  pose_r_thigh: 'R', // карты в правой, левая лежит на бедре
+  pose_r_rail: 'R', // карты в правой, левая на бортике стола
+  pose_r_chin: 'R', // карты в правой, левым кулаком подпирает подбородок
+  pose_r_slouch: 'R', // развалился: карты в правой, левая на колене
+  pose_r_drum: 'R', // карты в правой, пальцами левой стучит по бортику
+  pose_l_thigh: 'L',
+  pose_l_rail: 'L',
+  pose_l_chin: 'L',
+  pose_loser: 'both', // проигрывает: обеими руками держит карты перед собой, локти согнуты
 };
-const POSE_NAMES = Object.keys(SIT_POSES) as SitPose[];
-const CLIPS: Clip[] = [...POSE_NAMES, 'shuffle_riffle', 'shuffle_overhand', 'shuffle_strip', 'deal'];
+/** Обычные позы (по очереди меняются); «проигрывает» — только у того, у кого меньше всех очков. */
+const POSE_NAMES = (Object.keys(SIT_POSES) as SitPose[]).filter((name) => name !== 'pose_loser');
+/** Жесты на пару секунд: почесать затылок, потереть шею (карты в правой). */
+type Gesture = 'gesture_scratch' | 'gesture_neck';
+const GESTURE_SECONDS = 3.25;
+const CLIPS: Clip[] = [...POSE_NAMES, 'pose_loser', 'gesture_scratch', 'gesture_neck', 'shuffle_riffle', 'shuffle_overhand', 'shuffle_strip', 'deal'];
 /** Голова за делом опускается — смотрит на руки (рад). */
+/**
+ * Середина ладони в координатах кисти (метры модели, ось y модели — вверх): чуть ниже запястья
+ * и на 2 см перед ладонью — там лежат карты. Ладонь правой смотрит на +x, левой — на −x.
+ */
+const PALM_R = new THREE.Vector3(0.02, -0.045, 0.01);
+const PALM_L = new THREE.Vector3(-0.02, -0.045, 0.01);
+
 const WORK_HEAD: Record<Exclude<Activity, null>, number> = {
   shuffle_riffle: 0.3,
   shuffle_overhand: 0.2,
@@ -438,7 +452,12 @@ export class Character {
    */
   private animated = new Map<string, THREE.Quaternion>();
   /** Как сидит сейчас и через сколько секунд сменит позу. */
-  private sitPose: SitPose = POSE_NAMES.filter((name) => name !== 'pose_chin')[Math.floor(Math.random() * 7)];
+  private sitPose: SitPose = POSE_NAMES[Math.floor(Math.random() * POSE_NAMES.length)];
+  /** Проигрывает (меньше всех очков) — сидит, держа карты обеими руками перед собой. */
+  private losing = false;
+  /** Идёт жест (почесать затылок, потереть шею) и сколько секунд ему осталось. */
+  private gestureClip: Gesture | null = null;
+  private gestureLeft = 0;
   private poseLeft = 18 + Math.random() * 22;
 
   private seated: boolean;
@@ -506,6 +525,19 @@ export class Character {
       this.shown = 'neutral';
       this.applyFace(this.emotion);
     });
+  }
+
+  /** Отмечает, что игрок сейчас проигрывает (у него меньше всех очков). */
+  setLosing(losing: boolean): void {
+    this.losing = losing;
+  }
+
+  /** Короткий жест: почесать затылок или потереть шею (если руки не заняты делом). */
+  gesture(): void {
+    if (this.activity || this.gestureClip) return;
+    this.gestureClip = Math.random() < 0.5 ? 'gesture_scratch' : 'gesture_neck';
+    this.gestureLeft = GESTURE_SECONDS;
+    this.actions.get(this.gestureClip)?.reset().play();
   }
 
   /** Руки берутся за дело: тасовать, раздавать — или возвращаются к обычной позе (null). */
@@ -600,11 +632,17 @@ export class Character {
     this.poseLeft -= delta;
     if (this.poseLeft <= 0 && !this.activity) {
       this.poseLeft = 18 + Math.random() * 22;
-      const others = POSE_NAMES.filter((name) => name !== this.sitPose && name !== 'pose_chin');
+      const others = POSE_NAMES.filter((name) => name !== this.sitPose);
       this.sitPose = others[Math.floor(Math.random() * others.length)];
     }
-    const sit: SitPose = thinking ? 'pose_chin' : this.sitPose;
-    const want: Clip = this.activity ?? sit;
+    if (this.gestureClip) {
+      this.gestureLeft -= delta;
+      if (this.gestureLeft <= 0) this.gestureClip = null;
+    }
+    // Задумался — подпирает подбородок (рукой, свободной от карт в этой позе).
+    const chin: SitPose = SIT_POSES[this.sitPose] === 'L' ? 'pose_l_chin' : 'pose_r_chin';
+    const sit: SitPose = this.losing ? 'pose_loser' : thinking ? chin : this.sitPose;
+    const want: Clip = this.activity ?? this.gestureClip ?? sit;
     const fade = Math.min(1, delta * 8);
     for (const [name, action] of this.actions) {
       const weight = (this.weights.get(name) ?? 0) + ((name === want ? 1 : 0) - (this.weights.get(name) ?? 0)) * fade;
@@ -650,11 +688,11 @@ export class Character {
     this.throwTime = Math.min(1, this.throwTime + delta / 0.45);
     this.joint('M_upperarm_R').rotation.x -= Math.sin(this.throwTime * Math.PI) * 0.55;
 
-    // Веер карт — в руке, которая держит карты в этой позе (или между кистями), чуть ниже запястья.
-    const holds = SIT_POSES[sit];
-    const left = this.root.worldToLocal(this.joint('M_hand_L').getWorldPosition(this.anchorTemp));
-    const right = this.root.worldToLocal(this.joint('M_hand_R').getWorldPosition(this.anchorTemp2));
+    // Веер карт — в ладони той руки, что держит карты (в жесте — в правой), или между ладонями.
+    const holds = this.gestureClip ? 'R' : SIT_POSES[sit];
+    const left = this.root.worldToLocal(this.joint('M_hand_L').localToWorld(this.anchorTemp.copy(PALM_L)));
+    const right = this.root.worldToLocal(this.joint('M_hand_R').localToWorld(this.anchorTemp2.copy(PALM_R)));
     const at = holds === 'L' ? left : holds === 'R' ? right : left.add(right).multiplyScalar(0.5);
-    this.handAnchor.position.set(at.x, at.y + 0.02, at.z + 0.06);
+    this.handAnchor.position.copy(at);
   }
 }

@@ -332,7 +332,9 @@ def segments():
     for side, arm in ARMS.items():
         W = arm["W"]
         segs += [(f"upperarm_{side}", "torso", arm["S"]), (f"forearm_{side}", f"upperarm_{side}", arm["E"]),
-                 (f"hand_{side}", f"forearm_{side}", (W[0] + 0.5, W[1] + 0.5, W[2] if arm["up"] else W[2] + 1))]
+                 # Запястье — ровно на стыке ладони и манжеты (верх ладони, её середина): кисть вращается
+                 # вокруг него и не отходит от рукава.
+                 (f"hand_{side}", f"forearm_{side}", (16.0 if side == "L" else -16.0, -1.0, 31.0))]
         for part in HAND_PARTS[1:]:
             segs.append((f"{part}_{side}", f"hand_{side}", hand_pivot(arm, side, part)))
     for side, sx in (("R", -5), ("L", 5)):
@@ -936,7 +938,7 @@ def joint_balls(G, P):
     pivots = {s[0]: s[2] for s in SEGMENTS}
     balls = []
     for side in ("L", "R"):
-        for part, radius in ((f"upperarm_{side}", 3.6), (f"forearm_{side}", 3.2), (f"hand_{side}", 1.9)):
+        for part, radius in ((f"upperarm_{side}", 3.6), (f"forearm_{side}", 3.2), (f"hand_{side}", 2.4)):
             c = pivots[part]
             d = np.sqrt((X - c[0]) ** 2 + (Y - c[1]) ** 2 + (Z - c[2]) ** 2)
             balls.append((d <= radius, names.index(part)))

@@ -129,6 +129,16 @@ export class Players {
     this.characters.get(seat)?.setActivity(activity);
   }
 
+  /** Кто проигрывает (место за столом, или null — никто): он сидит, держа карты обеими руками. */
+  setLosing(seat: number | null): void {
+    for (const [s, character] of this.characters) character.setLosing(s === seat);
+  }
+
+  /** Жест у персонажа (почесать затылок, потереть шею). */
+  gesture(seat: number): void {
+    this.characters.get(seat)?.gesture();
+  }
+
   /** Все персонажи бросают дела (раздачу прервали). */
   clearActivity(): void {
     for (const character of this.characters.values()) character.setActivity(null);
