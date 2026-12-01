@@ -142,6 +142,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   }
   const marker = new TurnMarker(stage);
   const players = new Players(stage);
+  // Только при разработке: персонажи доступны из консоли (для проверки поз и анимаций).
+  if (import.meta.env.DEV) (window as unknown as { __players?: Players }).__players = players;
   // Пока открыто меню, заранее готовим видеокарту к персонажам и картам (все виды подсветки):
   // иначе первая секунда партии заметно подвисает.
   void stage.ready.then(() => {

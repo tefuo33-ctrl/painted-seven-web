@@ -399,6 +399,12 @@ export class Character {
   /** Наклоны корпуса и головы сейчас (плавно догоняют нужные). */
   private lean = { torso: 0, head: 0, tilt: 0 };
   private anchorTemp2 = new THREE.Vector3();
+  /**
+   * Поворот суставов, к которым код добавляет движение поверх анимации, — каким его сделала анимация.
+   * three.js переписывает сустав, только когда значение анимации меняется; без возврата к нему наши
+   * добавки копились бы кадр за кадром (корпус уезжал вбок и назад, персонаж «сползал» под стол).
+   */
+  private animated = new Map<string, THREE.Quaternion>();
 
   private seated: boolean;
   private skin: Skin;
@@ -446,6 +452,7 @@ export class Character {
       // Анимации рук: все играют всё время, видна та, у которой вес 1 (переходы — плавной сменой весов).
       this.mixer?.stopAllAction();
       this.mixer = new THREE.AnimationMixer(model);
+      this.animated.clear();
       this.actions.clear();
       for (const clip of loaded.clips) {
         const name = clip.name as Clip;
@@ -561,7 +568,12 @@ export class Character {
       this.weights.set(name, weight);
       action.setEffectiveWeight(weight);
     }
+    for (const [name, quaternion] of this.animated) this.joint(name).quaternion.copy(quaternion);
     this.mixer?.update(delta);
+    for (const name of ['M_torso', 'M_upperarm_R']) {
+      const saved = this.animated.get(name) ?? new THREE.Quaternion();
+      this.animated.set(name, saved.copy(this.joint(name).quaternion));
+    }
 
     // Наклоны корпуса и головы от настроения (поверх анимации).
     const target = MOOD_LEAN[mood];
