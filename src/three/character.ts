@@ -24,6 +24,8 @@ const SCALE = 0.85;
 interface Template {
   /** Модель как есть (детали не склеены): из неё собирается персонаж в нужном костюме. */
   scene: THREE.Object3D;
+  /** Анимации рук (сделаны в Blender): hold, think, shuffle, deal. */
+  clips: THREE.AnimationClip[];
   /** Средний цвет кожи в самой модели (линейный): от него пересчитывается выбранный цвет кожи. */
   skinBase: THREE.Color;
 }
@@ -262,7 +264,7 @@ function loadTemplate(): Promise<Template | null> {
           }
         });
         const skinBase = count > 0 ? sum.multiplyScalar(1 / count) : new THREE.Color(0.7, 0.45, 0.3);
-        return { scene: gltf.scene, skinBase };
+        return { scene: gltf.scene, skinBase, clips: gltf.animations };
       })
       .catch((error) => {
         console.warn('Персонаж не загрузился — за столом никого не будет', error);
@@ -326,131 +328,27 @@ export type Emotion =
 /** Поза тела: куда повёрнуты суставы. */
 export type Mood = 'idle' | 'think' | 'cheer' | 'sulk' | 'shock' | 'proud';
 
-type Pose = Record<string, [number, number, number]>;
-
-// Повороты в радианах [по x, по y, по z] от исходной позы. Поворот по x с минусом поднимает опущенную
-// конечность вперёд (так же сажают бёдра); по z левая рука (x > 0) уходит в сторону плюсом, правая — минусом.
-const POSES: Record<Mood, Pose> = {
-  idle: {},
-  // Левая рука поднята к подбородку, голова чуть наклонена.
-  think: {
-    M_upperarm_L: [-0.75, 0, 0.1],
-    M_forearm_L: [-1.85, 0, 0],
-    M_head: [0.34, 0, 0.1],
-    M_torso: [0.08, 0, 0],
-  },
-  // Руки вверх и в стороны — радость.
-  cheer: {
-    M_upperarm_L: [-0.5, 0, 2.2],
-    M_upperarm_R: [-0.5, 0, -2.2],
-    M_forearm_L: [-0.4, 0, 0],
-    M_forearm_R: [-0.4, 0, 0],
-    M_head: [-0.18, 0, 0],
-    M_torso: [-0.08, 0, 0],
-  },
-  // Плечи опущены, взгляд вниз.
-  sulk: {
-    M_head: [0.38, 0, 0],
-    M_torso: [0.12, 0, 0],
-    M_upperarm_L: [0.12, 0, 0.1],
-    M_upperarm_R: [0.12, 0, -0.1],
-    M_forearm_L: [0, 0, 0],
-    M_forearm_R: [0, 0, 0],
-  },
-  // Откинулся назад, руки чуть разошлись.
-  shock: {
-    M_torso: [-0.16, 0, 0],
-    M_head: [-0.22, 0, 0],
-    M_upperarm_L: [-0.3, 0, 0.7],
-    M_upperarm_R: [-0.2, 0, -0.5],
-    M_forearm_L: [-0.5, 0, 0],
-    M_forearm_R: [0, 0, 0],
-  },
-  // Довольный: грудь вперёд, голова чуть набок.
-  proud: {
-    M_torso: [-0.07, 0, 0],
-    M_head: [-0.08, 0, -0.1],
-  },
-};
-
 /**
- * Основная поза, как держат карты: локти по бокам, предплечья вперёд, кисти перед собой на уровне груди
- * (≈ 0.35 м друг от друга), веер — между ними. Позы, где руки заняты другим, переопределяют нужные суставы.
+ * Наклон корпуса и головы (рад) для настроения. Руки и пальцы ведут анимации из Blender
+ * (hold, think, shuffle, deal в male_base.glb), код добавляет только наклоны, взгляд и дыхание.
  */
-const HOLD: Pose = {
-  // Левая — предплечье вперёд без скрутки: кисть стоит ребром, большим пальцем вверх (раньше
-  // предплечье было повёрнуто вокруг своей оси, и кисть выглядела вывернутой).
-  M_upperarm_L: [-0.35, 0, -0.08],
-  M_forearm_L: [-1.25, 0, 0],
-  M_upperarm_R: [-0.45, -0.1, 0.15],
-  M_forearm_R: [0.3, 0.6, 0],
+const MOOD_LEAN: Record<Mood, { torso: number; head: number; tilt: number }> = {
+  idle: { torso: 0, head: 0, tilt: 0 },
+  think: { torso: 0.08, head: 0.3, tilt: 0.1 },
+  cheer: { torso: -0.1, head: -0.2, tilt: 0 },
+  sulk: { torso: 0.14, head: 0.38, tilt: 0 },
+  shock: { torso: -0.16, head: -0.22, tilt: 0 },
+  proud: { torso: -0.07, head: -0.08, tilt: -0.1 },
 };
 
 /** Чем заняты руки: тасует колоду, раздаёт или ничего особенного. */
 export type Activity = 'shuffle' | 'deal' | null;
 
-/**
- * Один цикл рифла на столе (с): деление → «домик» → карты слетают с больших пальцев → сведение → выравнивание.
- * Совпадает с тасовкой колоды на столе (TableView.shuffle): подход 0.3 с, два цикла, отход 0.3 с.
- */
-const RIFFLE_CYCLE = 0.65;
-/** Сколько секунд кисти едут к колоде, прежде чем начать рифл. */
-const RIFFLE_START = 0.3;
-/** Один бросок карты при раздаче (с): кисть хлёстко уходит к получателю и возвращается к колоде. */
-const DEAL_FLICK = 0.42;
-
-function smooth(edge0: number, edge1: number, x: number): number {
-  const v = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
-  return v * v * (3 - 2 * v);
-}
-
-/**
- * Поза рук за делом (по разбору видео: docs/hand-motion-reference.md). Руки низко у стола, перед
- * собой; каждое движение — подход, работа, отход. `time` — секунды с начала дела.
- * Возвращает позу и «дрожь» пальцев (0…1) — когда карты слетают с больших пальцев.
- */
-function activityPose(activity: Exclude<Activity, null>, time: number): { pose: Pose; riffle: number } {
-  if (activity === 'shuffle') {
-    // Пока колода едет к раздающему — руки уже у края стола, цикл ещё не начался.
-    const u = time < RIFFLE_START ? 0 : ((time - RIFFLE_START) / RIFFLE_CYCLE) % 1;
-    // Половины расходятся «домиком» (0.15–0.3), держатся, пока карты слетают (до 0.68), сводятся (0.68–0.8).
-    const apart = smooth(0.12, 0.3, u) * (1 - smooth(0.66, 0.8, u));
-    const riffle = smooth(0.3, 0.36, u) * (1 - smooth(0.62, 0.68, u));
-    // Выравнивание: короткое постукивание ладонями в конце цикла.
-    const tap = u > 0.86 ? Math.sin(((u - 0.86) / 0.14) * Math.PI * 2) * 0.06 : 0;
-    // Сидящий тянется к колоде у края стола: корпус наклонён, руки вытянуты, кисти — на сукне
-    // по бокам колоды (углы подобраны по положению кистей над столом).
-    return {
-      riffle,
-      pose: {
-        M_torso: [0.4, 0, 0],
-        M_head: [0.3, 0, 0],
-        M_upperarm_L: [-1.6, 0, -0.6 + apart * 0.25 + tap],
-        M_forearm_L: [0.1, 0, 0],
-        M_hand_L: [0.15 + riffle * 0.15, -0.45 * apart, 0],
-        M_upperarm_R: [-1.7, 0, 0.4 - apart * 0.25 - tap],
-        M_forearm_R: [1.6, 0, 0],
-        M_hand_R: [0.15 + riffle * 0.15, 0.45 * apart, 0],
-      },
-    };
-  }
-  // Раздача: колода в левой руке перед собой, правая — короткий хлёст кистью к получателю.
-  const u = (time / DEAL_FLICK) % 1;
-  const flick = Math.sin(Math.min(1, u / 0.6) * Math.PI); // 0 → 1 → 0 за первые 60 % цикла
-  return {
-    riffle: 0,
-    pose: {
-      M_torso: [0.2, 0, 0],
-      M_head: [0.15, 0, 0],
-      M_upperarm_L: [-1.6, 0, -0.6],
-      M_forearm_L: [0.2, 0, 0],
-      M_hand_L: [0.2, 0, 0],
-      M_upperarm_R: [-1.1 - flick * 0.25, 0, 0.6 - flick * 0.2],
-      M_forearm_R: [0.6 - flick * 0.4, flick * 0.35, 0],
-      M_hand_R: [0, flick * 0.6, 0],
-    },
-  };
-}
+/** Анимации рук из модели: держит карты, задумался (рука у подбородка), тасует, раздаёт. */
+type Clip = 'hold' | 'think' | 'shuffle' | 'deal';
+const CLIPS: Clip[] = ['hold', 'think', 'shuffle', 'deal'];
+/** Голова за делом опускается — смотрит на руки (рад). */
+const WORK_HEAD: Record<Exclude<Activity, null>, number> = { shuffle: 0.3, deal: 0.15 };
 
 const EMOTIONS: Emotion[] = [
   'neutral',
@@ -465,7 +363,6 @@ const EMOTIONS: Emotion[] = [
   'shocked',
   'confident',
 ];
-const FINGERS = ['finger1', 'finger2', 'finger3', 'finger4'];
 
 export class Character {
   readonly group = new THREE.Group();
@@ -493,10 +390,15 @@ export class Character {
   /** Через сколько секунд в покое мелькнёт небольшая эмоция (улыбка, ухмылка, недовольство). */
   private microLeft = 8 + Math.random() * 12;
   private anchorTemp = new THREE.Vector3();
-  /** Чем заняты руки, сколько секунд и насколько поза дела уже «включилась» (0…1). */
+  /** Чем заняты руки. */
   private activity: Activity = null;
-  private activityTime = 0;
-  private activityBlend = 0;
+  /** Анимации рук и их вес (0…1): между ними плавный переход. */
+  private mixer: THREE.AnimationMixer | null = null;
+  private actions = new Map<Clip, THREE.AnimationAction>();
+  private weights = new Map<Clip, number>();
+  /** Наклоны корпуса и головы сейчас (плавно догоняют нужные). */
+  private lean = { torso: 0, head: 0, tilt: 0 };
+  private anchorTemp2 = new THREE.Vector3();
 
   private seated: boolean;
   private skin: Skin;
@@ -541,6 +443,23 @@ export class Character {
       }
       // Исходная поза каждого шарнира: от неё отсчитываются все движения.
       for (const [name, joint] of this.joints) this.rest.set(name, joint.rotation.clone());
+      // Анимации рук: все играют всё время, видна та, у которой вес 1 (переходы — плавной сменой весов).
+      this.mixer?.stopAllAction();
+      this.mixer = new THREE.AnimationMixer(model);
+      this.actions.clear();
+      for (const clip of loaded.clips) {
+        const name = clip.name as Clip;
+        if (!CLIPS.includes(name)) continue;
+        const action = this.mixer.clipAction(clip);
+        action.setLoop(THREE.LoopRepeat, Infinity);
+        action.play();
+        const weight = this.weights.get(name) ?? (name === 'hold' ? 1 : 0);
+        this.weights.set(name, weight);
+        action.setEffectiveWeight(weight);
+        // У разных персонажей «дыхание» рук не синхронно.
+        if (name === 'hold' || name === 'think') action.time = Math.random() * clip.duration;
+        this.actions.set(name, action);
+      }
       this.torsoY = this.joint('M_torso').position.y;
       this.shown = 'neutral';
       this.applyFace(this.emotion);
@@ -551,7 +470,8 @@ export class Character {
   setActivity(activity: Activity): void {
     if (activity === this.activity) return;
     this.activity = activity;
-    this.activityTime = 0;
+    // Тасовка и раздача начинаются с начала цикла (деление колоды, первый бросок).
+    if (activity) this.actions.get(activity)?.reset().play();
   }
 
   /** Сменить костюм, цвет кожи или очки (гардероб). */
@@ -633,35 +553,29 @@ export class Character {
     }
     if (face !== this.shown) this.applyFace(face);
 
-    // Дело рук (тасовка, раздача) плавно включается и выключается, а не прыгает.
-    this.activityBlend += ((this.activity ? 1 : 0) - this.activityBlend) * Math.min(1, delta * 5);
-    if (this.activity) this.activityTime += delta;
-    const work = this.activity ? activityPose(this.activity, this.activityTime) : null;
-    const blend = work ? this.activityBlend : 0;
-    // За делом суставы следуют быстрее: движения рук короткие и чёткие.
-    const armK = work ? Math.min(1, delta * 14) : k;
-
-    // Суставы плавно приходят к позе (бёдра, голени и таз — «как сидит»).
-    const pose = POSES[mood];
-    for (const [name, joint] of this.joints) {
-      const rest = this.rest.get(name);
-      if (!rest) continue;
-      if (name.startsWith('M_thigh') || name.startsWith('M_shin') || name === 'M_pelvis' || name.startsWith('M_finger') || name.startsWith('M_thumb') || name === 'M_head') continue;
-      let target = pose[name] ?? HOLD[name] ?? [0, 0, 0];
-      const busy = work?.pose[name];
-      if (busy) target = [0, 1, 2].map((i) => target[i] + (busy[i] - target[i]) * blend) as [number, number, number];
-      const step = busy ? armK : k;
-      joint.rotation.x += (rest.x + target[0] - joint.rotation.x) * step;
-      joint.rotation.y += (rest.y + target[1] - joint.rotation.y) * step;
-      joint.rotation.z += (rest.z + target[2] - joint.rotation.z) * step;
+    // Руки и пальцы — анимации из Blender; какая из них сейчас нужна — плавно набирает вес.
+    const want: Clip = this.activity ?? (thinking ? 'think' : 'hold');
+    const fade = Math.min(1, delta * 8);
+    for (const [name, action] of this.actions) {
+      const weight = (this.weights.get(name) ?? 0) + ((name === want ? 1 : 0) - (this.weights.get(name) ?? 0)) * fade;
+      this.weights.set(name, weight);
+      action.setEffectiveWeight(weight);
     }
+    this.mixer?.update(delta);
+
+    // Наклоны корпуса и головы от настроения (поверх анимации).
+    const target = MOOD_LEAN[mood];
+    this.lean.torso += (target.torso - this.lean.torso) * k;
+    this.lean.head += (target.head + (this.activity ? WORK_HEAD[this.activity] : 0) - this.lean.head) * k;
+    this.lean.tilt += (target.tilt - this.lean.tilt) * k;
 
     // Дыхание и лёгкое покачивание корпуса.
     const torso = this.joint('M_torso');
     torso.position.y = this.torsoY + Math.sin(t * 1.3) * 0.004;
-    torso.rotation.y = (this.rest.get('M_torso')?.y ?? 0) + Math.sin(t * 0.31) * 0.03;
+    torso.rotation.x += this.lean.torso;
+    torso.rotation.y += Math.sin(t * 0.31) * 0.03;
 
-    // Голова: смотрит на ходящего, иногда оглядывается, кивает; поза задаёт наклон.
+    // Голова: смотрит на ходящего, иногда оглядывается, кивает; настроение задаёт наклон.
     this.glanceLeft -= delta;
     if (this.glanceLeft <= 0) {
       this.glanceLeft = 2.5 + Math.random() * 5;
@@ -669,44 +583,21 @@ export class Character {
     }
     const head = this.joint('M_head');
     const headRest = this.rest.get('M_head') ?? new THREE.Euler();
-    const headPose = pose.M_head ?? [0, 0, 0];
-    // Задумался — смотрит в свои карты (прямо перед собой и вниз), иначе — на ходящего и по сторонам.
-    const yaw = thinking ? 0 : this.targetYaw + this.glanceYaw * (this.waiting === null ? 1 : 0.3);
+    // Задумался или занят делом — смотрит перед собой вниз, иначе — на ходящего и по сторонам.
+    const yaw = thinking || this.activity ? 0 : this.targetYaw + this.glanceYaw * (this.waiting === null ? 1 : 0.3);
     this.nodTime = Math.min(1, this.nodTime + delta / 0.6);
     const nod = Math.sin(this.nodTime * Math.PI) * 0.35 + Math.sin(t * 0.7) * 0.02;
     head.rotation.y += (headRest.y + yaw - head.rotation.y) * Math.min(1, delta * 4);
-    // За делом голова опускается — смотрит на руки.
-    const headWork = (work?.pose.M_head?.[0] ?? 0) * blend;
-    head.rotation.x += (headRest.x + headPose[0] + headWork + nod - head.rotation.x) * k;
-    head.rotation.z += (headRest.z + headPose[2] + Math.sin(t * 0.43) * 0.02 - head.rotation.z) * k;
+    head.rotation.x += (headRest.x + this.lean.head + nod - head.rotation.x) * k;
+    head.rotation.z += (headRest.z + this.lean.tilt + Math.sin(t * 0.43) * 0.02 - head.rotation.z) * k;
 
-    // Рука с картами: бросок. Пальцы левой руки постукивают, когда он думает.
+    // Бросок карты: правая рука коротко уходит вперёд (поверх анимации).
     this.throwTime = Math.min(1, this.throwTime + delta / 0.45);
-    this.joint('M_upperarm_R').rotation.x -= Math.sin(this.throwTime * Math.PI) * 0.55 * k;
-    // Пальцы — каждый отдельно. В покое чуть шевелятся; задумавшись, левая постукивает;
-    // при рифле пальцы выпрямляются (держат половины колоды), а большие дрожат — с них слетают карты.
-    const tap = mood === 'think' ? 1 : 0.15;
-    const riffle = (work?.riffle ?? 0) * blend;
-    const holding = this.activity === 'shuffle' ? blend : 0;
-    for (const side of ['L', 'R'] as const) {
-      FINGERS.forEach((name, i) => {
-        const finger = this.joint(`M_${name}_${side}`);
-        const base = this.rest.get(`M_${name}_${side}`)?.x ?? 0;
-        const idle = side === 'L' ? Math.max(0, Math.sin(t * 7 + i * 1.3)) * 0.35 * tap : Math.sin(t * 1.1 + i) * 0.04;
-        // Хват колоды сверху: пальцы раскрыты (−), указательный (finger4) лежит на рубашке чуть согнутым.
-        const grip = holding * (i === 3 ? -0.35 : -0.7);
-        const flutter = riffle * Math.sin(t * 38 + i * 1.7) * 0.12;
-        finger.rotation.x = base + idle * (1 - holding) + grip + flutter;
-      });
-      const thumb = this.joint(`M_thumb_${side}`);
-      const thumbBase = this.rest.get(`M_thumb_${side}`)?.x ?? 0;
-      // Большой палец приподнимает уголок половины и «отпускает» карты по одной.
-      thumb.rotation.x = thumbBase - holding * 0.3 + riffle * (0.25 + Math.sin(t * 46) * 0.2);
-    }
-    // Веер карт — в согнутой правой руке: нижний край карт в ладони, чуть впереди запястья.
-    const right = this.root.worldToLocal(this.joint('M_hand_R').getWorldPosition(this.anchorTemp));
-    this.handAnchor.position.set(right.x, right.y + 0.02, right.z + 0.05);
-    // Правая кисть с картами слегка «играет» веером.
-    this.joint('M_hand_R').rotation.z = (this.rest.get('M_hand_R')?.z ?? 0) + Math.sin(t * 0.9) * 0.05;
+    this.joint('M_upperarm_R').rotation.x -= Math.sin(this.throwTime * Math.PI) * 0.55;
+
+    // Веер карт — между кистями, чуть впереди и выше запястий.
+    const left = this.root.worldToLocal(this.joint('M_hand_L').getWorldPosition(this.anchorTemp));
+    const right = this.root.worldToLocal(this.joint('M_hand_R').getWorldPosition(this.anchorTemp2));
+    this.handAnchor.position.set((left.x + right.x) / 2, (left.y + right.y) / 2 + 0.04, (left.z + right.z) / 2 + 0.06);
   }
 }

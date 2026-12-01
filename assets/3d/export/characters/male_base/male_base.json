@@ -30,78 +30,6 @@
       ]
     },
     {
-      "name": "upperarm_R",
-      "parent": "torso",
-      "pivot_m": [
-        -0.3,
-        0.0,
-        1.04
-      ]
-    },
-    {
-      "name": "forearm_R",
-      "parent": "upperarm_R",
-      "pivot_m": [
-        -0.3,
-        0.0,
-        0.77
-      ]
-    },
-    {
-      "name": "hand_R",
-      "parent": "forearm_R",
-      "pivot_m": [
-        -0.29,
-        -0.17,
-        0.76
-      ]
-    },
-    {
-      "name": "finger1_R",
-      "parent": "hand_R",
-      "pivot_m": [
-        -0.36,
-        -0.2,
-        0.86
-      ]
-    },
-    {
-      "name": "finger2_R",
-      "parent": "hand_R",
-      "pivot_m": [
-        -0.32,
-        -0.2,
-        0.86
-      ]
-    },
-    {
-      "name": "finger3_R",
-      "parent": "hand_R",
-      "pivot_m": [
-        -0.28,
-        -0.2,
-        0.86
-      ]
-    },
-    {
-      "name": "finger4_R",
-      "parent": "hand_R",
-      "pivot_m": [
-        -0.24,
-        -0.2,
-        0.86
-      ]
-    },
-    {
-      "name": "thumb_R",
-      "parent": "hand_R",
-      "pivot_m": [
-        -0.22,
-        -0.2,
-        0.78
-      ]
-    },
-    {
       "name": "upperarm_L",
       "parent": "torso",
       "pivot_m": [
@@ -174,6 +102,78 @@
       ]
     },
     {
+      "name": "upperarm_R",
+      "parent": "torso",
+      "pivot_m": [
+        -0.32,
+        0.0,
+        1.04
+      ]
+    },
+    {
+      "name": "forearm_R",
+      "parent": "upperarm_R",
+      "pivot_m": [
+        -0.32,
+        -0.01,
+        0.83
+      ]
+    },
+    {
+      "name": "hand_R",
+      "parent": "forearm_R",
+      "pivot_m": [
+        -0.31,
+        -0.01,
+        0.64
+      ]
+    },
+    {
+      "name": "finger1_R",
+      "parent": "hand_R",
+      "pivot_m": [
+        -0.31,
+        0.03,
+        0.52
+      ]
+    },
+    {
+      "name": "finger2_R",
+      "parent": "hand_R",
+      "pivot_m": [
+        -0.31,
+        -0.01,
+        0.52
+      ]
+    },
+    {
+      "name": "finger3_R",
+      "parent": "hand_R",
+      "pivot_m": [
+        -0.31,
+        -0.05,
+        0.52
+      ]
+    },
+    {
+      "name": "finger4_R",
+      "parent": "hand_R",
+      "pivot_m": [
+        -0.31,
+        -0.09,
+        0.52
+      ]
+    },
+    {
+      "name": "thumb_R",
+      "parent": "hand_R",
+      "pivot_m": [
+        -0.31,
+        -0.11,
+        0.6
+      ]
+    },
+    {
       "name": "thigh_R",
       "parent": "pelvis",
       "pivot_m": [
@@ -235,14 +235,6 @@
         "M_body__pelvis",
         "M_body__torso",
         "M_body__head",
-        "M_body__upperarm_R",
-        "M_body__forearm_R",
-        "M_body__hand_R",
-        "M_body__finger1_R",
-        "M_body__finger2_R",
-        "M_body__finger3_R",
-        "M_body__finger4_R",
-        "M_body__thumb_R",
         "M_body__upperarm_L",
         "M_body__forearm_L",
         "M_body__hand_L",
@@ -251,6 +243,14 @@
         "M_body__finger3_L",
         "M_body__finger4_L",
         "M_body__thumb_L",
+        "M_body__upperarm_R",
+        "M_body__forearm_R",
+        "M_body__hand_R",
+        "M_body__finger1_R",
+        "M_body__finger2_R",
+        "M_body__finger3_R",
+        "M_body__finger4_R",
+        "M_body__thumb_R",
         "M_body__thigh_R",
         "M_body__shin_R",
         "M_body__foot_R",
@@ -274,12 +274,10 @@
     {
       "item": "shirt_sleeves",
       "objects": [
-        "M_shirt_sleeves__pelvis",
-        "M_shirt_sleeves__torso",
-        "M_shirt_sleeves__upperarm_R",
-        "M_shirt_sleeves__forearm_R",
         "M_shirt_sleeves__upperarm_L",
-        "M_shirt_sleeves__forearm_L"
+        "M_shirt_sleeves__forearm_L",
+        "M_shirt_sleeves__upperarm_R",
+        "M_shirt_sleeves__forearm_R"
       ],
       "default": false,
       "tint": [
@@ -301,10 +299,10 @@
       "objects": [
         "M_jacket_double__pelvis",
         "M_jacket_double__torso",
-        "M_jacket_double__upperarm_R",
-        "M_jacket_double__forearm_R",
         "M_jacket_double__upperarm_L",
-        "M_jacket_double__forearm_L"
+        "M_jacket_double__forearm_L",
+        "M_jacket_double__upperarm_R",
+        "M_jacket_double__forearm_R"
       ],
       "default": true,
       "tint": [
@@ -317,10 +315,10 @@
       "objects": [
         "M_jacket_single__pelvis",
         "M_jacket_single__torso",
-        "M_jacket_single__upperarm_R",
-        "M_jacket_single__forearm_R",
         "M_jacket_single__upperarm_L",
-        "M_jacket_single__forearm_L"
+        "M_jacket_single__forearm_L",
+        "M_jacket_single__upperarm_R",
+        "M_jacket_single__forearm_R"
       ],
       "default": false,
       "tint": [
@@ -333,10 +331,10 @@
       "objects": [
         "M_jacket_single_stripe__pelvis",
         "M_jacket_single_stripe__torso",
-        "M_jacket_single_stripe__upperarm_R",
-        "M_jacket_single_stripe__forearm_R",
         "M_jacket_single_stripe__upperarm_L",
-        "M_jacket_single_stripe__forearm_L"
+        "M_jacket_single_stripe__forearm_L",
+        "M_jacket_single_stripe__upperarm_R",
+        "M_jacket_single_stripe__forearm_R"
       ],
       "default": false,
       "tint": [

@@ -150,13 +150,20 @@ HEAD_ROWS = [(56, 6, -8, 3), (57, 7, -9, 4), (58, 8, -9, 5), (59, 9, -9, 6), (60
     + [(z, 9, -9, 9) for z in range(62, 77)] + [(77, 9, -9, 9), (78, 8, -8, 8), (79, 7, -7, 7)]
 
 # Поза рук: плечо S, локоть E, запястье W (целые — кисть встаёт ровно по кубикам).
-# Правая (x < 0) держит карты у груди, левая опущена, кулак у бедра — как на референсе.
+# ИСХОДНАЯ ПОЗА РОВНАЯ: обе руки прямо вниз вдоль тела, ладони к бёдрам, пальцы вниз. Правая рука —
+# точное зеркало левой (кубик x ↔ −x−1). Все движения (держать карты, тасовать, раздавать) задаются
+# анимациями от этой позы, а не «вылеплены» в модели.
 ARMS = {
-    "R": dict(S=(-15.0, 0.0, 52.0), E=(-15.0, 0.0, 38.5), W=(-15, -9, 38), up=True,
-              upper=(-18, -12, -3, 3, 39, 53), fore=(-18, -12, -9, 1, 36, 41), cuff=("y", -9, -7)),
     "L": dict(S=(16.0, 0.0, 52.0), E=(16.0, -0.5, 41.5), W=(15, -1, 31), up=False, palm_in=True,
               upper=(13, 19, -3, 3, 42, 53), fore=(13, 19, -3, 2, 31, 43), cuff=("z", 31, 33)),
+    "R": dict(S=(-16.0, 0.0, 52.0), E=(-16.0, -0.5, 41.5), W=(-16, -1, 31), up=False, palm_in=True,
+              upper=(-19, -13, -3, 3, 42, 53), fore=(-19, -13, -3, 2, 31, 43), cuff=("z", 31, 33)),
 }
+
+
+def mirror(m):
+    """Зеркало маски по x: кубик x ↔ −x−1 (сетка симметрична)."""
+    return np.flip(m, 0)
 ARM_R = (3.0, 2.8)            # радиус плеча и предплечья, кубики
 
 
@@ -200,6 +207,10 @@ def hand_local(G, arm, side):
 
 
 def hand_parts(G, arm, side):
+    if side == "R":
+        # Правая кисть — зеркало левой: так у обеих одинаково стоят пальцы и большой палец.
+        parts, (lx, ly, lz) = hand_parts(G, ARMS["L"], "L")
+        return {k: mirror(m) for k, m in parts.items()}, (mirror(lx), mirror(ly), mirror(lz))
     lx, ly, lz = hand_local(G, arm, side)
     box = lambda x0, x1, y0, y1, z0, z1: (lx >= x0) & (lx < x1) & (ly >= y0) & (ly < y1) & (lz >= z0) & (lz < z1)
     parts = {"palm": box(-4, 4, -2, 2, 0, KNUCKLE_Z) & ~(box(-4, -3, 1, 2, 0, KNUCKLE_Z) | box(3, 4, 1, 2, 0, KNUCKLE_Z))}
@@ -214,6 +225,9 @@ def hand_parts(G, arm, side):
 
 def hand_pivot(arm, side, part):
     """Шарнир части кисти в мировых кубиках."""
+    if side == "R":
+        x, y, z = hand_pivot(ARMS["L"], "L", part)
+        return (-x, y, z)
     Wx, Wy, Wz = arm["W"]
     inner = 1 if side == "R" else -1
     sz = 1 if arm["up"] else -1
@@ -321,6 +335,15 @@ def segment_of(G, P):
     for side, hp in P["hands"].items():
         for part, m in hp.items():
             put(m, ("hand" if part == "palm" else part) + "_" + side)
+    # Сама рука (кубики тела руки) — всегда рука, даже вплотную к туловищу: иначе внутренняя сторона
+    # опущенной руки считалась туловищем, и к ней «прилипали» манжеты и куски рукава.
+    for side, arm in ARMS.items():
+        sm = (~left) if side == "R" else left
+        du, _ = seg_dist(G, arm["S"], arm["E"])
+        df, _ = seg_dist(G, arm["E"], arm["W"])
+        armb = (P["upper"] | P["fore"]) & sm
+        put(armb & (df <= du), "forearm_" + side)
+        put(armb, "upperarm_" + side)
     core = dil(G.box(-12, 12, -6, 5, 24, 54), 2) & ~((G.AX >= 14) & (G.Z < 52))
     put(G.Z >= 56, "head")
     for side, arm in ARMS.items():
@@ -350,6 +373,8 @@ class Item:
         self.shade = np.zeros(G.X.shape, dtype=np.int16)
         self.pals = {}
         self.face_offset = 0.0
+        # Какие кубики вещи — рукав (идут за рукой); остальное идёт за туловищем или ногами.
+        self.arm_mask = np.zeros(G.X.shape, dtype=bool)
 
     def put(self, mask, idx, pal):
         self.mat[mask] = idx
@@ -411,6 +436,7 @@ def make_shirt(G, P):
     sl = Item("shirt", "sleeves", G)
     sleeve = dil(P["upper"] | P["fore"]) & ~s & ~P["hand"] & ~shoulder_cut(G, 1)
     sl.put(sleeve, 1, tint("shirt"))
+    sl.arm_mask = sleeve
     sl.tint(sleeve & P["cuff_zone"], -1)
     return t, sl, s
 
@@ -431,6 +457,7 @@ def make_jacket(G, P, shirt_torso, double=True, striped=False):
     sleeve = arm_d & ~cuff
     j.put(body | sleeve, 1, tint("jacket"))
     j.put(cuff, 2, tint("shirt"))
+    j.arm_mask = sleeve | cuff
     chest = (AX <= 12) & (Z >= 26) & (Z < 55)
     # --- 2-й слой: на кубик поверх «стены».
     o1 = dil(body) & ~body & ~dil(shirt_torso) & (Y <= -7) & chest
@@ -495,9 +522,9 @@ def make_tie(G, P, shirt_torso):
     blade = layer & (AX < 1) & (Z >= BUTTON_Z) & (Z < 52)
     blade |= layer & (AX < 2) & (Z >= BUTTON_Z + 1) & (Z < 48)                 # книзу шире
     knot = layer & (AX < 2) & (Z >= 52) & (Z < 55)
-    bump = np.roll(knot, -1, axis=1) & (AX < 1) & (Z >= 52) & (Z < 54)          # узел выступает кубиком
-    t.put(blade | knot | bump, 1, tint("tie"))
-    t.tint(bump, +1)
+    # Узел — плоский, без выступающих кубиков сверху (Тим: «горбинка» лишняя).
+    t.put(blade | knot, 1, tint("tie"))
+    t.tint(knot & (AX < 1) & (Z >= 52) & (Z < 54), +1)                          # узел чуть светлее
     t.tint(blade & (Z == 51), -2)                                               # тень под узлом
     t.tint(blade & (G.X == 0) & (Z < 50), -1)                                   # складка
     return t
@@ -862,6 +889,39 @@ def build_item(item, seg, col, seg_objs):
     return out
 
 
+def nearest_body_segment(seg, body, steps=8):
+    """Для каждого кубика — часть тела ближайшего кубика тела (метки «растекаются» от тела наружу).
+    Одежда получает ту же часть, что и тело под ней: рукав — руку, полы — туловище; тогда при
+    движении ни один кусок ткани не остаётся висеть на соседней части."""
+    lab = np.where(body, seg, -1)
+    for _ in range(steps):
+        free = lab < 0
+        if not free.any():
+            break
+        for axis in range(3):
+            for shift in (1, -1):
+                moved = np.roll(lab, shift, axis=axis)
+                take = free & (lab < 0) & (moved >= 0)
+                lab[take] = moved[take]
+    return np.where(lab >= 0, lab, seg)
+
+
+def joint_balls(G, P):
+    """Шары вокруг точек поворота (плечо, локоть, запястье): при сгибе шар остаётся на месте и
+    закрывает щель между частями — сквозь сустав больше не видно насквозь. Возвращает список
+    (маска шара, часть-владелец)."""
+    X, Y, Z = _cells(G)
+    names = [s[0] for s in SEGMENTS]
+    pivots = {s[0]: s[2] for s in SEGMENTS}
+    balls = []
+    for side in ("L", "R"):
+        for part, radius in ((f"upperarm_{side}", 3.6), (f"forearm_{side}", 3.2), (f"hand_{side}", 1.9)):
+            c = pivots[part]
+            d = np.sqrt((X - c[0]) ** 2 + (Y - c[1]) ** 2 + (Z - c[2]) ** 2)
+            balls.append((d <= radius, names.index(part)))
+    return balls
+
+
 DEFAULT = {"body", "shirt_body", "collar", "jacket_double", "tie", "trousers_plain", "shoes_oxford", "hair_curly",
            "glasses_sunglasses", "face_neutral"}
 
@@ -904,13 +964,36 @@ def build(col, location=(0, 0, 0)):
     # А воротник пиджака сзади поднимается выше шеи — он на туловище, иначе крутился бы вместе с головой.
     head = [s[0] for s in SEGMENTS].index("head")
     torso = [s[0] for s in SEGMENTS].index("torso")
+    # Одежда идёт за телом под ней, но строго по своей группе: рукав — только за рукой,
+    # полы, ворот и галстук — только за туловищем, брюки и туфли — только за ногами.
+    # (Иначе бок пиджака у опущенной руки «прилипал» к руке и при подъёме руки уезжал с ней.)
+    arm_seg = nearest_body_segment(seg, P["upper"] | P["fore"])
+    trunk_seg = nearest_body_segment(seg, P["torso"] | P["pelvis"] | P["neck"])
+    trunk_seg = np.where(trunk_seg == head, torso, trunk_seg)
+    leg_seg = nearest_body_segment(seg, P["pelvis"] | P["thigh"] | P["shin"] | P["foot"])
+    balls = joint_balls(G, P)
     for it in items:
         if it.slot == "hair":
             item_seg = np.where(it.mat > 0, head, seg)
-        elif it.slot in ("jacket", "shirt", "collar"):
-            item_seg = np.where(seg == head, torso, seg)
+        elif it.slot in ("jacket", "shirt", "collar", "tie"):
+            item_seg = np.where(it.arm_mask, arm_seg, trunk_seg)
+        elif it.slot in ("trousers", "shoes"):
+            item_seg = leg_seg
         else:
             item_seg = seg
+        # Суставы: рукав (пиджака или рубашки) и тело заполняют шар вокруг точки поворота своей части.
+        if it.slot in ("jacket", "body") or (it.slot == "shirt" and it.variant == "sleeves"):
+            main = 1
+            pal = it.pals.get(main)
+            for ball, owner in balls:
+                if pal is None:
+                    break
+                near = dil(it.mat > 0, 1) & (item_seg == owner)
+                fill = ball & ~(it.mat > 0) & dil(near, 2)
+                if it.slot == "body" and not SEGMENTS[owner][0].startswith("hand"):
+                    continue                     # тело под рукавом не рисуется — шар нужен только у кисти
+                it.put(fill, main, pal)
+                item_seg = np.where(fill, owner, item_seg)        # шар — у части, которая вращается
         objs = build_item(it, item_seg, col, seg_objs)
         key = it.slot + (f"_{it.variant}" if it.variant else "")
         for o in objs:

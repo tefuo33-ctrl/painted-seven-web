@@ -711,7 +711,8 @@ export class TableView {
         deck.map((card, i) => {
           const left = i >= deck.length / 2;
           const level = left ? i - deck.length / 2 : i;
-          return card.moveTo(near(level, left ? -0.75 : 0.75, 0.02, left ? 0.22 : -0.22), { duration: 0.2 / s });
+          // Половины лишь чуть расходятся (ладони рядом), карты не взлетают — скользят по сукну.
+          return card.moveTo(near(level, left ? -0.45 : 0.45, 0, left ? 0.15 : -0.15), { duration: 0.2 / s });
         }),
       );
       // Рифл: карты попеременно слетают с больших пальцев в общую стопку (0.3 с) и выравниваются (0.15 с).
@@ -719,7 +720,7 @@ export class TableView {
       await Promise.all(
         order.map((index, n) => {
           const interleaved = (n % 2) * Math.ceil(deck.length / 2) + Math.floor(n / 2);
-          return deck[index].moveTo(near(interleaved, 0, 0.04), { duration: 0.12 / s, delay: (n / deck.length) * 0.3 / s });
+          return deck[index].moveTo(near(interleaved, 0, 0.005), { duration: 0.12 / s, delay: (n / deck.length) * 0.3 / s });
         }),
       );
       await Promise.all(deck.map((card, i) => card.moveTo(near(i), { duration: 0.1 / s })));
