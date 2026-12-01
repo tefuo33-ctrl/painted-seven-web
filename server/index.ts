@@ -8,6 +8,7 @@
 //  - подключаться можно только со страниц игры (ALLOWED_ORIGINS);
 //  - мёртвые соединения отключаются (ping/pong), пустые комнаты удаляются.
 
+import { randomInt } from 'node:crypto';
 import { createServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { type ServerMessage, makeRoomCode } from '../src/net/protocol';
@@ -175,8 +176,10 @@ wss.on('connection', (socket: LiveSocket, request) => {
         if (!id) throw new Error('err.badRequest');
         if (rooms.size >= MAX_ROOMS) throw new Error('err.busy');
         leaveRoom();
-        let code = makeRoomCode();
-        while (rooms.has(code)) code = makeRoomCode();
+        // Код — криптографической случайностью: по уже выданным кодам следующий не угадать.
+        const secure = () => randomInt(0, 2 ** 32) / 2 ** 32;
+        let code = makeRoomCode(secure);
+        while (rooms.has(code)) code = makeRoomCode(secure);
         const created = new Room(code, id, message.settings);
         created.join(id, cleanName(message.name), sanitizeSkin(message.skin), connection);
         rooms.set(code, created);

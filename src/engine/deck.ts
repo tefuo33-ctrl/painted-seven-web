@@ -5,10 +5,16 @@ import type { Card } from './cards';
 /** Хранит состояние генератора случайных чисел (одно число — легко сохранить). */
 export interface Rng {
   seed: number;
+  /**
+   * Свой источник случайности вместо seed (сервер подставляет криптографический): тогда раздачу
+   * нельзя предсказать, перебрав seed по своим картам. В сохранения и в браузер не попадает.
+   */
+  source?: () => number;
 }
 
 /** Следующее случайное число от 0 (включительно) до 1 (не включая). Алгоритм mulberry32. */
 export function nextRandom(rng: Rng): number {
+  if (rng.source) return rng.source();
   rng.seed = (rng.seed + 0x6d2b79f5) | 0;
   let t = rng.seed;
   t = Math.imul(t ^ (t >>> 15), t | 1);

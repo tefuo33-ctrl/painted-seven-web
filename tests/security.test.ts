@@ -449,3 +449,19 @@ describe('адрес игрока для ограничения соединен
     expect(clientIp('', undefined)).toBe('unknown');
   });
 });
+
+describe('тасовка на сервере', () => {
+  it('сервер тасует криптографической случайностью, а не по seed', () => {
+    Room.pickSlot = (free) => free[0];
+    const room = new Room('ABCDE', 'host-0123456789abcdef', {});
+    room.join('host-0123456789abcdef', 'Хост', DEFAULT_SKIN, { send: () => {} });
+    room.start('host-0123456789abcdef');
+    const rng = room.game!.rng;
+    expect(typeof rng.source).toBe('function');
+    // Тот же seed больше не даёт ту же последовательность.
+    const values = new Set(Array.from({ length: 20 }, () => rng.source!()));
+    expect(values.size).toBe(20);
+    for (const value of values) expect(value >= 0 && value < 1).toBe(true);
+    room.dispose();
+  });
+});

@@ -1,7 +1,7 @@
 // Комната: до четырёх мест, партия и её ход. Играть можно вдвоём, втроём и вчетвером. Правила исполняются здесь, на сервере, —
 // браузеры получают только «вид игрока» без чужих карт.
 
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt as cryptoInt } from 'node:crypto';
 import { chooseBid, chooseMove } from '../src/ai/bot';
 import {
   type BotLevel,
@@ -66,6 +66,14 @@ interface Seat {
    * Вернуться на место после перезагрузки можно, только назвав его, — одного clientId мало.
    */
   token: string;
+}
+
+/**
+ * Криптографическая случайность от 0 до 1 для тасовки на сервере. С обычным seed (31 бит) игрок
+ * мог бы перебрать все seed по своим картам и узнать чужие руки и все будущие раздачи.
+ */
+function secureRandom(): number {
+  return cryptoInt(0, 2 ** 47) / 2 ** 47; // randomInt принимает диапазон меньше 2^48
 }
 
 function newToken(): string {
@@ -221,6 +229,7 @@ export class Room {
       playerNames: this.seats.map((seat) => seat!.name),
       layout: slots.map((entry) => entry.slot),
     });
+    this.game.rng.source = secureRandom;
     this.broadcastRoom();
     this.schedule();
   }
