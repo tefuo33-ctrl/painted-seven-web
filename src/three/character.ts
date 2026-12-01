@@ -406,7 +406,7 @@ export class Character {
   private glanceYaw = 0;
   private lipTime = 0;
   /** Через сколько секунд в покое мелькнёт небольшая эмоция (улыбка, ухмылка, недовольство). */
-  private microLeft = 3 + Math.random() * 6;
+  private microLeft = 8 + Math.random() * 12;
   private anchorTemp = new THREE.Vector3();
 
   private seated: boolean;
@@ -530,7 +530,7 @@ export class Character {
     if (this.emoteLeft <= 0 && this.waiting === null) {
       this.microLeft -= delta;
       if (this.microLeft <= 0) {
-        this.microLeft = 6 + Math.random() * 10;
+        this.microLeft = 14 + Math.random() * 16; // реже: раз в 14–30 секунд
         const pool: Emotion[] = ['smile', 'smirk', 'unimpressed', 'surprised', 'smile', 'confident'];
         this.emote(pool[Math.floor(Math.random() * pool.length)], 1.1 + Math.random() * 0.9, 'idle');
       }

@@ -901,9 +901,17 @@ def build(col, location=(0, 0, 0)):
     objects = {}
     # Причёски целиком на голове (длинные волосы и хвост ниже подбородка — тоже), иначе при повороте
     # головы часть волос оставалась бы на туловище.
+    # А воротник пиджака сзади поднимается выше шеи — он на туловище, иначе крутился бы вместе с головой.
     head = [s[0] for s in SEGMENTS].index("head")
+    torso = [s[0] for s in SEGMENTS].index("torso")
     for it in items:
-        objs = build_item(it, np.where(it.mat > 0, head, seg) if it.slot == "hair" else seg, col, seg_objs)
+        if it.slot == "hair":
+            item_seg = np.where(it.mat > 0, head, seg)
+        elif it.slot in ("jacket", "shirt", "collar"):
+            item_seg = np.where(seg == head, torso, seg)
+        else:
+            item_seg = seg
+        objs = build_item(it, item_seg, col, seg_objs)
         key = it.slot + (f"_{it.variant}" if it.variant else "")
         for o in objs:
             o.hide_viewport = o.hide_render = key not in DEFAULT
