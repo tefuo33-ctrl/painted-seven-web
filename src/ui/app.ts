@@ -35,7 +35,7 @@ import { repaintCardAtlas } from '../three/cardAtlas';
 import { type Skin, DEFAULT_SKIN, randomGender, randomSkin, sanitizeSkin, skinKey } from '../three/character';
 import type { Shot, ShotName } from '../three/cameraDirector';
 import { gfx, saveGfx } from '../three/gfx';
-import { Players } from '../three/players';
+import { Players, type ShuffleStyle } from '../three/players';
 import { Card3D } from '../three/card3d';
 import type { Stage } from '../three/stage';
 import { FELT_RADIUS, SEATS } from '../three/table';
@@ -527,7 +527,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       const game = ui.game;
       const total = game ? currentRound(game).cards * game.playerNames.length : 0;
       const t = DEAL_TIMING;
-      const left = (dealShuffled ? 0 : t.shuffle + t.cut) + dealSpread(total) + t.hold;
+      const left = (dealShuffled ? 0 : t.shuffle) + dealSpread(total) + t.hold;
       stage.director.play(DEAL_SHOTS, DEAL_SHOT_SECONDS, left);
     }
     if (!dealShuffled && !dealSkipped) {
@@ -536,29 +536,28 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       playDealSound(0);
       // Раздающий сам тасует колоду (если раздаю я — моих рук не видно).
       const dealer = ui.game ? seatOf(ui.game, ui.game.dealer) : -1;
+      // У каждого своя манера тасовать: рифл на столе, «из руки в руку» или пачками.
+      const style = ui.game ? shuffleStyleOf(ui.game.playerNames[ui.game.dealer] ?? '') : 'riffle';
       if (dealer > 0) {
-        players.setActivity(dealer, 'shuffle');
+        players.setActivity(dealer, `shuffle_${style}`);
         stage.director.cutToShot(handsShot(dealer)); // камера — на руки раздающего
       }
-      await table.shuffle(gfx.dealSpeed);
+      await table.shuffle(gfx.dealSpeed, style);
       if (dealer > 0) players.setActivity(dealer, null);
-      // Срезает следующий за раздающим: колода едет к нему, он снимает и перекладывает.
       const game = ui.game;
-      if (game && !dealSkipped) {
-        const cutter = seatOf(game, (game.dealer + 1) % game.playerNames.length);
-        if (cutter > 0) {
-          players.setActivity(cutter, 'cut');
-          stage.director.cutToShot(handsShot(cutter));
-        }
-        await table.cut(cutter, gfx.dealSpeed);
-        if (cutter > 0) players.setActivity(cutter, null);
-      }
       // Дальше — раздача: снова ракурсы по кругу.
       if (!dealSkipped && game) {
         const total = currentRound(game).cards * game.playerNames.length;
         stage.director.play(DEAL_SHOTS, DEAL_SHOT_SECONDS, dealSpread(total) + DEAL_TIMING.hold);
       }
     }
+  }
+
+  /** Манера тасовать — своя у каждого игрока (по имени: у одного и того же всегда одна). */
+  function shuffleStyleOf(name: string): ShuffleStyle {
+    let hash = 0;
+    for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+    return (['riffle', 'overhand', 'strip'] as const)[hash % 3];
   }
 
   /**

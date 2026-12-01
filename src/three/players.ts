@@ -2,6 +2,7 @@
 
 import * as THREE from 'three';
 import { type Activity, Character, type Emotion, type Mood, type Skin } from './character';
+export type { ShuffleStyle } from './character';
 import { type Stage } from './stage';
 import { FLOOR_Y, SEATS } from './table';
 

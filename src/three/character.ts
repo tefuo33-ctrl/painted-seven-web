@@ -342,10 +342,12 @@ const MOOD_LEAN: Record<Mood, { torso: number; head: number; tilt: number }> = {
 };
 
 /** Чем заняты руки: тасует колоду, раздаёт или ничего особенного. */
-export type Activity = 'shuffle' | 'deal' | 'cut' | null;
+/** Как тасует: рифл на столе, «из руки в руку» на весу или пачками на стол (strip). */
+export type ShuffleStyle = 'riffle' | 'overhand' | 'strip';
+export type Activity = `shuffle_${ShuffleStyle}` | 'deal' | null;
 
 /** Анимации рук из модели: держит карты, задумался (рука у подбородка), тасует, раздаёт. */
-type Clip = SitPose | 'shuffle' | 'deal' | 'cut';
+type Clip = SitPose | Exclude<Activity, null>;
 
 /**
  * Как персонаж сидит (анимации pose_* из Blender) и в какой руке держит карты. Каждый сидит
@@ -353,27 +355,32 @@ type Clip = SitPose | 'shuffle' | 'deal' | 'cut';
  */
 type SitPose =
   | 'pose_hold2'
-  | 'pose_hold1'
-  | 'pose_low'
+  | 'pose_thigh'
+  | 'pose_lean'
   | 'pose_chin'
   | 'pose_scratch'
-  | 'pose_lean'
   | 'pose_drum'
-  | 'pose_neck';
+  | 'pose_neck'
+  | 'pose_slouch';
 const SIT_POSES: Record<SitPose, 'both' | 'L' | 'R'> = {
-  pose_hold2: 'both', // обе кисти с картами перед грудью
-  pose_hold1: 'R', // карты в правой, левое предплечье на краю стола
-  pose_low: 'both', // предплечья на столе, карты низко
+  pose_hold2: 'both', // сидит прямо, карты обеими руками перед грудью
+  pose_thigh: 'R', // карты в правой, левая рука лежит на бедре
+  pose_lean: 'both', // откинулся на спинку, карты у живота
   pose_chin: 'R', // подпирает подбородок левым кулаком
   pose_scratch: 'R', // чешет затылок левой рукой
-  pose_lean: 'both', // откинулся назад, карты у живота
-  pose_drum: 'R', // барабанит пальцами левой руки по столу
+  pose_drum: 'R', // барабанит пальцами левой руки по бортику стола
   pose_neck: 'L', // трёт шею правой рукой
+  pose_slouch: 'R', // развалился: карты низко в правой, левая на колене
 };
 const POSE_NAMES = Object.keys(SIT_POSES) as SitPose[];
-const CLIPS: Clip[] = [...POSE_NAMES, 'shuffle', 'deal', 'cut'];
+const CLIPS: Clip[] = [...POSE_NAMES, 'shuffle_riffle', 'shuffle_overhand', 'shuffle_strip', 'deal'];
 /** Голова за делом опускается — смотрит на руки (рад). */
-const WORK_HEAD: Record<Exclude<Activity, null>, number> = { shuffle: 0.3, deal: 0.15, cut: 0.25 };
+const WORK_HEAD: Record<Exclude<Activity, null>, number> = {
+  shuffle_riffle: 0.3,
+  shuffle_overhand: 0.2,
+  shuffle_strip: 0.3,
+  deal: 0.15,
+};
 
 const EMOTIONS: Emotion[] = [
   'neutral',
