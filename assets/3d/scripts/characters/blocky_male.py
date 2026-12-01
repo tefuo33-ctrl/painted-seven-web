@@ -224,7 +224,7 @@ def hand_parts_left(G):
     box = lambda x0, x1, y0, y1, z0, z1: (X >= x0) & (X < x1) & (Y >= y0) & (Y < y1) & (Z >= z0) & (Z < z1)
     parts = {"palm": box(14, 18, -5, 3, 27, 31)}
     for name, (y0, y1) in HAND_FINGERS.items():
-        f = box(15, 17, y0, y1, 24, 27)          # сустав (z 26) и фаланга
+        f = box(15, 17, y0, y1, 24, 29)          # фаланга и «корень» (z 27–28) внутри ладони: при сгибе нет щели
         f |= box(14, 16, y0, y1, 23, 24)         # кончик загнут к ладони
         parts[name] = f
     parts["thumb"] = box(12, 14, -5, -3, 26, 30)
@@ -245,7 +245,7 @@ def hand_pivot(arm, side, part):
         return (-x, y, z)
     if part in HAND_FINGERS:
         y0, y1 = HAND_FINGERS[part]
-        return (16.0, (y0 + y1) / 2, 26.5)
+        return (16.0, (y0 + y1) / 2, 27.0)
     if part == "thumb":
         return (13.0, -4.0, 29.5)
     Wx, Wy, Wz = arm["W"]

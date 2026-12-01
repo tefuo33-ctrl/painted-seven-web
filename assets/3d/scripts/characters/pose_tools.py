@@ -332,7 +332,8 @@ def make(name, keys, frames):
 def fing(side, curl, thumb, per=None):
     s = 1 if side == "L" else -1
     p = {f"M_finger{i}_{side}": (0, s * (per[i - 1] if per else curl), 0) for i in range(1, 5)}
-    p[f"M_thumb_{side}"] = (0, s * thumb, 0)
+    # Большой палец всегда прижат к ладони (поворот наружу оставлял между ним и ладонью воздух).
+    p[f"M_thumb_{side}"] = (0, 0, 0)
     return p
 
 
@@ -387,9 +388,8 @@ def build_actions(P, SH, G):
         b = keys_of(P["drum"])
         keys = {0: b}
         for f in range(0, 96, 6):
-            per = [10, 10, 10, 10]
-            per[(f // 6) % 4] = 22            # палец мягко стучит вниз и возвращается (не уходя в бортик)
-            keys[f + 3] = b | fing("L", 10, 8, per=per)
+            # Пальцы постукивают вместе, одним целым (без щелей между пальцами).
+            keys[f + 3] = b | fing("L", 22 if (f // 6) % 2 else 10, 8)
         keys[96] = b
         make("pose_r_drum", keys, 96)
     if "loser" in P:
@@ -416,6 +416,34 @@ def build_actions(P, SH, G):
         keys[66] = nk
         keys[78] = hold
         make("gesture_neck", keys, 78)
+
+    # Карт на руках больше нет: руки убраны со стола — лежат на бёдрах или сцеплены на животе.
+    for name, e in (G.get("empty") or {}).items():
+        if not (e.get("R") and e.get("L")):
+            continue
+        b = {"M_torso": (e["torso"], 0, 0)} | arm("R", e["R"], e["R"]["T"], e["R"]["hx"]) | arm("L", e["L"], e["L"]["T"], e["L"]["hx"]) \
+            | fing("R", 20, 0) | fing("L", 20, 0)
+        make("empty_" + name, {0: b, 48: breathe(b), 96: b}, 96)
+
+    # Бросок карты сверху вниз той рукой, что держит веер: вынул верхнюю карту, замахнулся вверх,
+    # резко опустил руку к столу (карта вылетает на кадре ~10) и вернулся к позе.
+    TH = G.get("throw") or {}
+    for side, base_name in (("R", "thigh"), ("L", "L_thigh")):
+        if f"{side}_up" not in TH or base_name not in P:
+            continue
+        b = keys_of(P[base_name])
+        up, dn = TH[f"{side}_up"], TH[f"{side}_dn"]
+        tb = b["M_torso"][0]
+        k_up = b | {"M_torso": (tb - 2, 0, 0)} | arm(side, up, up["T"], up["hx"]) | fing(side, 45, 30)
+        k_dn = b | {"M_torso": (tb + 5, 0, 0)} | arm(side, dn, dn["T"], dn["hx"]) | fing(side, 15, 10)
+        keys = {0: b, 6: k_up, 11: k_dn, 14: k_dn, 24: b}
+        # Промежуточные положения руки (подобраны так, чтобы по пути рука не задевала пиджак).
+        for name, f, a, c, fingers in (("mid_in", 3, b, k_up, (30, 20)), ("mid_swing", 9, k_up, k_dn, (30, 20)), ("mid_out", 18, k_dn, b, (20, 10))):
+            m = TH.get(f"{side}_{name}")
+            if m:
+                half = {k: tuple((a[k][i] + c.get(k, a[k])[i]) / 2 for i in range(3)) for k in a}
+                keys[f] = half | arm(side, m, m["T"], m["hx"]) | fing(side, *fingers)
+        make("throw_" + side.lower(), keys, 24)
 
     def sh(key, T, hx=0, hy=0, cl=15, tl=0, cr=None, tr=None):
         s = SH[key]

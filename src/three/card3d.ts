@@ -208,6 +208,15 @@ export class Card3D {
     });
   }
 
+  /**
+   * Два перелёта подряд: сначала в `first`, потом в `second`. Если по дороге карту отправили
+   * куда-то ещё (новый moveTo), второй перелёт не начинается.
+   */
+  async moveVia(first: PoseSource, firstOptions: MoveOptions, second: PoseSource, secondOptions: MoveOptions): Promise<void> {
+    await this.moveTo(first, firstOptions);
+    if (this.target === first) await this.moveTo(second, secondOptions);
+  }
+
   get moving(): boolean {
     return this.progress < 1;
   }

@@ -347,7 +347,7 @@ export type ShuffleStyle = 'riffle' | 'overhand' | 'strip';
 export type Activity = `shuffle_${ShuffleStyle}` | 'deal' | null;
 
 /** Анимации рук из модели: держит карты, задумался (рука у подбородка), тасует, раздаёт. */
-type Clip = SitPose | Gesture | Exclude<Activity, null>;
+type Clip = SitPose | Gesture | Throw | Empty | Exclude<Activity, null>;
 
 /**
  * Как персонаж сидит (анимации pose_* из Blender) и в какой руке держит карты. Каждый сидит
@@ -380,7 +380,17 @@ const POSE_NAMES = (Object.keys(SIT_POSES) as SitPose[]).filter((name) => name !
 /** Жест на пару секунд: почесать затылок левой рукой (карты в правой). */
 type Gesture = 'gesture_scratch';
 const GESTURE_SECONDS = 3.25;
-const CLIPS: Clip[] = [...POSE_NAMES, 'pose_loser', 'gesture_scratch', 'shuffle_riffle', 'shuffle_overhand', 'shuffle_strip', 'deal'];
+/**
+ * Бросок карты сверху вниз той рукой, что держит веер: вынул карту, замахнулся вверх, опустил руку
+ * к столу. Клип длится 1 с; карта вылетает из руки на THROW_RELEASE секунде.
+ */
+type Throw = 'throw_r' | 'throw_l';
+const THROW_SECONDS = 1;
+export const THROW_RELEASE = 0.42;
+/** Карт на руках не осталось: руки убраны со стола — на бёдрах или сцеплены на животе. */
+type Empty = 'empty_lap' | 'empty_belly';
+const EMPTY_POSES: Empty[] = ['empty_lap', 'empty_belly'];
+const CLIPS: Clip[] = [...POSE_NAMES, 'pose_loser', 'gesture_scratch', 'throw_r', 'throw_l', ...EMPTY_POSES, 'shuffle_riffle', 'shuffle_overhand', 'shuffle_strip', 'deal'];
 /** Голова за делом опускается — смотрит на руки (рад). */
 /**
  * Середина ладони в координатах кисти (метры модели, ось y модели — вверх): чуть ниже запястья
@@ -421,7 +431,6 @@ export class Character {
   private rest = new Map<string, THREE.Euler>();
   private torsoY = 0;
   private targetYaw = 0;
-  private throwTime = 1;
   private nodTime = 1;
   private phase = Math.random() * 10;
   private emotion: Emotion = 'neutral';
@@ -458,6 +467,12 @@ export class Character {
   /** Идёт жест (почесать затылок) и сколько секунд ему осталось. */
   private gestureClip: Gesture | null = null;
   private gestureLeft = 0;
+  /** Идёт бросок карты (какой рукой) и сколько секунд ему осталось. */
+  private throwClip: Throw | null = null;
+  private throwLeft = 0;
+  /** Карт на руках нет — сидит без них, в своей позе «без карт». */
+  private empty = false;
+  private emptyPose: Empty = EMPTY_POSES[Math.floor(Math.random() * EMPTY_POSES.length)];
   private poseLeft = 18 + Math.random() * 22;
 
   private seated: boolean;
@@ -574,9 +589,28 @@ export class Character {
     this.targetYaw = THREE.MathUtils.clamp(Math.atan2(-local.x, -local.z), -1.1, 1.1);
   }
 
-  /** Движение руки при броске карты. */
+  /** Бросок карты сверху вниз — рукой, в которой веер (если веер в обеих — правой). */
   throwCard(): void {
-    this.throwTime = 0;
+    const holds = SIT_POSES[this.losing ? 'pose_loser' : this.sitPose];
+    this.throwClip = holds === 'L' ? 'throw_l' : 'throw_r';
+    this.throwLeft = THROW_SECONDS;
+    this.actions.get(this.throwClip)?.reset().play();
+  }
+
+  /** Карт на руках не осталось (или ещё нет): руки убираются со стола. */
+  setEmpty(empty: boolean): void {
+    if (empty && !this.empty) this.emptyPose = EMPTY_POSES[Math.floor(Math.random() * EMPTY_POSES.length)];
+    this.empty = empty;
+  }
+
+  /** Середина ладони (правой или левой) в координатах сцены: там карта при броске, колода при раздаче. */
+  palm(side: 'L' | 'R', target: THREE.Vector3): THREE.Vector3 {
+    return this.joint(side === 'L' ? 'M_hand_L' : 'M_hand_R').localToWorld(target.copy(side === 'L' ? PALM_L : PALM_R));
+  }
+
+  /** Рука, которой сейчас бросают карту (или null — не бросают). */
+  get throwingSide(): 'L' | 'R' | null {
+    return this.throwClip === 'throw_l' ? 'L' : this.throwClip === 'throw_r' ? 'R' : null;
   }
 
   /** Кивок, когда персонаж берёт взятку. */
@@ -639,11 +673,16 @@ export class Character {
       this.gestureLeft -= delta;
       if (this.gestureLeft <= 0) this.gestureClip = null;
     }
+    if (this.throwClip) {
+      this.throwLeft -= delta;
+      if (this.throwLeft <= 0) this.throwClip = null;
+    }
     // Задумался — подпирает подбородок (рукой, свободной от карт в этой позе).
     const chin: SitPose = SIT_POSES[this.sitPose] === 'L' ? 'pose_l_chin' : 'pose_r_chin';
     const sit: SitPose = this.losing ? 'pose_loser' : thinking ? chin : this.sitPose;
-    const want: Clip = this.activity ?? this.gestureClip ?? sit;
-    const fade = Math.min(1, delta * 8);
+    const want: Clip = this.activity ?? this.throwClip ?? this.gestureClip ?? (this.empty ? this.emptyPose : sit);
+    // Бросок — резкое движение: в него и из него переходим быстрее.
+    const fade = Math.min(1, delta * (this.throwClip ? 16 : 8));
     for (const [name, action] of this.actions) {
       const weight = (this.weights.get(name) ?? 0) + ((name === want ? 1 : 0) - (this.weights.get(name) ?? 0)) * fade;
       this.weights.set(name, weight);
@@ -684,12 +723,8 @@ export class Character {
     head.rotation.x += (headRest.x + this.lean.head + nod - head.rotation.x) * k;
     head.rotation.z += (headRest.z + this.lean.tilt + Math.sin(t * 0.43) * 0.02 - head.rotation.z) * k;
 
-    // Бросок карты: правая рука коротко уходит вперёд (поверх анимации).
-    this.throwTime = Math.min(1, this.throwTime + delta / 0.45);
-    this.joint('M_upperarm_R').rotation.x -= Math.sin(this.throwTime * Math.PI) * 0.55;
-
     // Веер карт — в ладони той руки, что держит карты (в жесте — в правой), или между ладонями.
-    const holds = this.gestureClip ? 'R' : SIT_POSES[sit];
+    const holds = this.throwClip ? this.throwingSide! : this.gestureClip ? 'R' : SIT_POSES[sit];
     const left = this.root.worldToLocal(this.joint('M_hand_L').localToWorld(this.anchorTemp.copy(PALM_L)));
     const right = this.root.worldToLocal(this.joint('M_hand_R').localToWorld(this.anchorTemp2.copy(PALM_R)));
     const at = holds === 'L' ? left : holds === 'R' ? right : left.add(right).multiplyScalar(0.5);

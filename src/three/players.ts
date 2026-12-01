@@ -116,8 +116,24 @@ export class Players {
     this.characters.get(seat)?.emote(emotion, seconds, mood);
   }
 
+  /** Бросок карты сверху вниз (рукой с веером). */
   throwCard(seat: number): void {
     this.characters.get(seat)?.throwCard();
+  }
+
+  /**
+   * Ладонь игрока: при броске — бросающей руки (там летит карта), иначе — левой (в ней колода при раздаче).
+   * null — персонажа нет.
+   */
+  palmPosition(seat: number, side?: 'L' | 'R'): THREE.Vector3 | null {
+    const character = this.characters.get(seat);
+    if (!character) return null;
+    return character.palm(side ?? character.throwingSide ?? 'L', new THREE.Vector3());
+  }
+
+  /** У кого на руках нет карт (места): они убирают руки со стола. */
+  setEmpty(seats: Set<number>): void {
+    for (const [seat, character] of this.characters) character.setEmpty(seats.has(seat));
   }
 
   nod(seat: number): void {

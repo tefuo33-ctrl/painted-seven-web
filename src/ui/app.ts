@@ -160,6 +160,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     const position = players.handPosition(seat);
     return position ? { position } : null;
   };
+  table.throwPalm = (seat) => players.palmPosition(seat);
   let skins: (Skin | null)[] = [];
   /** Реакции персонажей на события партии (удивление, радость, досада). */
   const reactions = createReactions(players, seatOfPlayer);
@@ -348,6 +349,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     const lowest = scores.flatMap((score, player) => (score === low ? [player] : []));
     // Проигрывающий — только если он один такой и уже есть счёт (в начале у всех 0).
     players.setLosing(lowest.length === 1 && scores.some((score) => score !== low) ? seatOf(game, lowest[0]) : null);
+    // Карт на руках не осталось — руки убраны со стола (на бёдрах или сцеплены на животе).
+    players.setEmpty(new Set(game.hands.flatMap((hand, player) => (hand.length === 0 ? [seatOf(game, player)] : []))));
     const key = `${game.roundIndex}:${game.phase}:${game.turn}:${game.trick.length}`;
     if (key === lastTurnKey || (game.phase !== 'bidding' && game.phase !== 'playing')) return;
     lastTurnKey = key;
@@ -364,8 +367,11 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     if (!game) return;
     // Звук, когда на стол легла новая карта; у джокера — свой.
     if (game.trick.length > lastTrickLength) {
-      if (isJoker(game.trick[game.trick.length - 1].card)) playJokerSound();
-      else playCardSound();
+      const play = game.trick[game.trick.length - 1];
+      const sound = isJoker(play.card) ? playJokerSound : playCardSound;
+      // Соперник бросает карту с замахом — шлепок о стол, когда она долетит (~0,75 с).
+      if (seatOf(game, play.player) !== 0) window.setTimeout(sound, 750);
+      else sound();
     }
     lastTrickLength = game.trick.length;
     seatPlayers(game);
@@ -609,6 +615,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       speed,
       skipped: () => dealSkipped,
       onLand: () => playCardSound(),
+      // Раздающий-соперник держит колоду в левой руке и раздаёт с неё.
+      dealerPalm: dealer > 0 ? () => players.palmPosition(dealer, 'L') : undefined,
     });
     // Камера не уходит, пока хоть одна карта в воздухе.
     await waitForCards();
@@ -722,6 +730,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
           } else {
             const move = chooseMove(game, game.turn, level);
             players.throwCard(seatOf(game, game.turn));
+            table.throwFrom(seatOf(game, game.turn));
             playCard(game, game.turn, move.card, move.joker);
           }
         } else if (game.phase === 'trickEnd') {
@@ -899,6 +908,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         }
         if (previous && next.trick.length > previous.trick.length) {
           players.throwCard(seatOf(next, next.trick[next.trick.length - 1].player));
+          table.throwFrom(seatOf(next, next.trick[next.trick.length - 1].player));
         }
         // Штраф за просроченный ход — сообщаем тому, кого оштрафовали.
         if (previous && next.penalties[HUMAN] < previous.penalties[HUMAN] && next.roundIndex === previous.roundIndex) {

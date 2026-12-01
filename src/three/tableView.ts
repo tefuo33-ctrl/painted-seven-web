@@ -93,7 +93,14 @@ export interface DealOptions {
   skipped: () => boolean;
   /** Карта легла (для звука). */
   onLand?: () => void;
+  /**
+   * Ладонь раздающего (левая): колода у него в руке, карты слетают с неё, а в конце он кладёт
+   * колоду на стол. Нет (раздаю я сам) — колода лежит на столе.
+   */
+  dealerPalm?: () => THREE.Vector3 | null;
 }
+/** Карта при броске сидит в руке до этого момента (с), потом летит на стол. */
+const THROW_HOLD = 0.42;
 const AXIS_X = new THREE.Vector3(1, 0, 0);
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
@@ -125,6 +132,10 @@ export class TableView {
   hovered: string | null = null;
   /** Где соперники держат карты (задаётся, когда персонажи рассажены). */
   handAnchor: (seat: number) => HandAnchor | null = () => null;
+  /** Ладонь бросающей руки соперника (карта при броске сначала в ней). */
+  throwPalm: (seat: number) => THREE.Vector3 | null = () => null;
+  /** Кто только что бросил карту: место → когда (performance.now). */
+  private thrown = new Map<number, number>();
 
   private stage: Stage;
   private group = new THREE.Group();
@@ -202,6 +213,17 @@ export class TableView {
       return this.handAnchor(seat)?.position.clone() ?? seatPoint(seat, 0, 2, 6.5);
     });
     stage.onFrame((time, delta) => this.update(time, delta));
+  }
+
+  /** Соперник на месте `seat` начал бросок карты (замах): карта полетит из его руки. */
+  throwFrom(seat: number): void {
+    this.thrown.set(seat, performance.now());
+  }
+
+  /** Поворот веера соперника: рубашкой к остальным, лицом к нему. */
+  private fanQuaternion(seat: number): THREE.Quaternion {
+    const spot = SEATS[seat];
+    return quat(AXIS_Y, Math.atan2(spot.x, spot.z)).multiply(quat(AXIS_X, 0.28));
   }
 
   // ---------- Позы ----------
@@ -409,6 +431,20 @@ export class TableView {
     const totalCards = seats.reduce((sum, seat) => sum + state.hands[seat].length, 0);
     const interval = dealInterval(totalCards);
     const flights: Promise<void>[] = [];
+
+    // Раздающий берёт колоду в левую руку и раздаёт с неё; в конце кладёт остаток на стол.
+    const palm = !options.skipped() && options.dealerPalm?.() ? options.dealerPalm : null;
+    const speed0 = Math.max(0.1, options.speed);
+    if (palm) {
+      const yaw = SEATS[state.dealerSeat].angle + 0.1;
+      const inHand = (index: number): PoseSource => () => ({
+        position: (palm() ?? this.deckSpot.position).clone().add(new THREE.Vector3(0, 0.05 + index * 0.012, 0)),
+        quaternion: lying(yaw, false),
+        scale: 0.85,
+      });
+      for (const [index, card] of deck) void card.moveTo(inHand(index), { duration: 0.3 / speed0, arc: 0.25, delay: index * 0.003 });
+      await this.pause(0.35 / speed0);
+    }
     // Вылеты — по часам от начала раздачи: неточность таймеров не накапливается от карты к карте.
     const started = performance.now();
     let launched = 0;
@@ -461,6 +497,14 @@ export class TableView {
       }
     }
     await Promise.all(flights);
+    if (palm) {
+      // Колода из руки ложится на стол, на своё место.
+      for (const [index, card] of deck) {
+        if (options.skipped()) card.place(this.deckPose(index));
+        else void card.moveTo(this.deckPose(index), { duration: 0.4 / speed0, arc: 0.2, delay: index * 0.004 });
+      }
+      if (!options.skipped()) await this.pause(0.45 / speed0);
+    }
 
     // Остаток колоды выравниваем, а в остальных раундах козырь открывается с верха колоды.
     if (state.trumpCard && state.trumpSeat === null) this.layTrump(state.trumpCard, options.skipped() ? 0 : 0.15);
@@ -507,6 +551,8 @@ export class TableView {
       move: MoveOptions;
       look: 'normal' | 'dim' | 'lit' | 'chosen';
       prefer: string;
+      /** Карта взятки: кто ею сходил. */
+      thrower?: number;
     }
     const wanted: Wanted[] = [];
     const firstSeat = options.firstSeat ?? 1;
@@ -553,6 +599,7 @@ export class TableView {
         move: { duration: 0.4 },
         look: 'normal',
         prefer: `h${play.seat}:`,
+        thrower: play.seat,
       });
     });
 
@@ -587,7 +634,19 @@ export class TableView {
       }
       if (card.face !== want.face) card.setFace(want.face);
       card.setLook(want.look);
-      if (isNew || options.deal) void card.moveTo(want.pose, want.move);
+      const thrownAt = want.key.startsWith('c:') && isNew ? this.thrown.get(want.thrower ?? -1) : undefined;
+      if (thrownAt !== undefined && want.thrower !== undefined && performance.now() - thrownAt < THROW_HOLD * 1000) {
+        // Бросок сверху вниз: карта сначала в руке (замах), потом летит на стол, крутясь.
+        const seat = want.thrower;
+        this.thrown.delete(seat);
+        const hold = THROW_HOLD - (performance.now() - thrownAt) / 1000;
+        const inHand: PoseSource = () => ({
+          position: this.throwPalm(seat) ?? card.mesh.position.clone(),
+          quaternion: this.fanQuaternion(seat),
+          scale: 0.92,
+        });
+        void card.moveVia(inHand, { duration: Math.max(0.08, hold) }, want.pose, { duration: 0.34, arc: 0.3, spin: seat % 2 === 0 ? 0.6 : -0.6 });
+      } else if (isNew || options.deal) void card.moveTo(want.pose, want.move);
       // Раздача закончилась — игроки берут карты из своих зон в руки (`pickup` — скорость).
       else if (options.pickup && (want.key.startsWith('c:') || want.key.startsWith('h'))) {
         const speed = Math.max(0.1, options.pickup);
