@@ -118,6 +118,24 @@ export async function loadSunsetScene(): Promise<SunsetScene> {
 }
 
 /**
+ * Ключ материала по его настройкам: в моделях из Blender у каждой детали свой материал (~135 штук),
+ * хотя большинство отличаются разве что именем. Одинаковые по виду материалы склеиваются в одну
+ * отрисовку — так отрисовок в кадре меньше в разы. Материал со своим шейдером сравниваем только сам с собой.
+ */
+function materialKey(material: THREE.Material): string {
+  if (material.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return material.uuid;
+  const m = material as THREE.MeshStandardMaterial;
+  const hex = (color?: THREE.Color) => (color ? color.getHexString() : '-');
+  const num = (value?: number) => (value === undefined ? '-' : value.toFixed(3));
+  return [
+    m.type, hex(m.color), num(m.roughness), num(m.metalness), hex(m.emissive), num(m.emissiveIntensity),
+    m.side, m.transparent, num(m.opacity), m.vertexColors, m.depthWrite, m.depthTest, m.fog, num(m.alphaTest),
+    m.flatShading, m.toneMapped, m.blending, m.map?.uuid ?? '-', m.emissiveMap?.uuid ?? '-', m.normalMap?.uuid ?? '-',
+    m.roughnessMap?.uuid ?? '-', m.metalnessMap?.uuid ?? '-', m.aoMap?.uuid ?? '-', m.alphaMap?.uuid ?? '-',
+  ].join('|');
+}
+
+/**
  * Склеить неподвижную модель: все её куски с одинаковым материалом (и настройками теней)
  * становятся одним мешем. Сотни отдельных домиков, облаков и звеньев цепи — это сотни отрисовок
  * в каждом кадре; после склейки их несколько десятков. Возвращает группу с тем же положением,
@@ -158,7 +176,7 @@ export function mergeStatic(root: THREE.Object3D): THREE.Group {
         return `${name}:${attribute.itemSize}:${attribute.normalized}:${attribute.array.constructor.name}`;
       })
       .join(',');
-    const key = `${mesh.material.uuid}|${signature}|${mesh.castShadow}|${mesh.receiveShadow}|${mesh.renderOrder}|${mesh.visible}`;
+    const key = `${materialKey(mesh.material)}|${signature}|${mesh.castShadow}|${mesh.receiveShadow}|${mesh.renderOrder}|${mesh.visible}`;
     let bucket = buckets.get(key);
     if (!bucket) {
       bucket = { material: mesh.material, mesh, geometries: [] };

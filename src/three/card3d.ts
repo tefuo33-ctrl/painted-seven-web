@@ -137,6 +137,8 @@ export class Card3D {
   /** Имя места, которое карта сейчас занимает (см. tableView.ts). */
   key = '';
   face: Card | null = null;
+  /** false — карта никогда не отбрасывает тень (показ козыря). */
+  shadows = true;
 
   private uv: THREE.BufferAttribute;
   private fromPosition = new THREE.Vector3();
@@ -222,6 +224,9 @@ export class Card3D {
   }
 
   update(delta: number): void {
+    // Тень даёт только карта в полёте или в руке: десятки карт, лежащих плашмя на сукне, почти не
+    // отбрасывают видимой тени, а каждая — лишняя отрисовка в проходе теней.
+    this.mesh.castShadow = this.shadows && (this.progress < 1 || typeof this.target === 'function');
     if (!this.target) return;
     const pose = typeof this.target === 'function' ? this.target() : this.target;
     if (this.progress >= 1) {

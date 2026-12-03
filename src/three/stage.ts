@@ -86,7 +86,8 @@ const VIEW_TURN = THREE.MathUtils.degToRad(18);
 export function createStage(container: HTMLElement): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(1);
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // PCFSoftShadowMap в three r18x убран (подменялся этим же с предупреждением в консоли).
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
   renderer.domElement.style.imageRendering = 'pixelated';
@@ -313,8 +314,20 @@ export function createStage(container: HTMLElement): Stage {
 
   let lastFrame = 0;
 
+  // Замеры (в разработке или с ?perf в адресе; window.__perf): вызовы отрисовки и треугольники за весь кадр
+  // (все проходы композитора и тени), время кадра на процессоре, время загрузки сцены.
+  const perf = import.meta.env.DEV || new URLSearchParams(window.location.search).has('perf')
+    ? { frames: 0, cpu: 0, calls: 0, triangles: 0, last: { calls: 0, triangles: 0 }, readyAt: 0, renderer, scene, background, key, composer }
+    : null;
+  if (perf) {
+    renderer.info.autoReset = false;
+    void location.ready.then(() => (perf.readyAt = performance.now()));
+    (window as unknown as { __perf: typeof perf }).__perf = perf;
+  }
+
   function frame(now: number): void {
     if (mobile && now - lastFrame < 1000 / 31) return;
+    const started = perf ? performance.now() : 0;
     lastFrame = now;
     const delta = Math.min(clock.getDelta(), 0.1);
     const time = clock.elapsedTime;
@@ -365,6 +378,14 @@ export function createStage(container: HTMLElement): Stage {
     chairs.own.visible = awayFromSeat();
     for (const callback of callbacks) callback(time, delta);
     composer.render(delta);
+    if (perf) {
+      perf.frames++;
+      perf.cpu += performance.now() - started;
+      perf.last = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+      perf.calls += perf.last.calls;
+      perf.triangles += perf.last.triangles;
+      renderer.info.reset();
+    }
   }
 
   function awayFromSeat(): boolean {

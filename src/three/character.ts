@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { createLoader } from './loader';
 import { METRE } from './table';
 
@@ -223,6 +224,51 @@ function mergeJoints(scene: THREE.Object3D, paint: Paint): void {
   }
 }
 
+/**
+ * Склеенные куски тела у всех шарниров — в один SkinnedMesh, где каждая вершина целиком «пришита»
+ * к своему шарниру (шарниры и есть кости скелета). Было ~26 отрисовок на персонажа (и ещё столько же
+ * в проходе теней), стала одна. Лица остаются отдельными мешами — их видимость переключает эмоции.
+ */
+function skinJoints(scene: THREE.Object3D): void {
+  scene.updateMatrixWorld(true);
+  const toScene = scene.matrixWorld.clone().invert();
+  const bones: THREE.Object3D[] = [];
+  const parts: THREE.BufferGeometry[] = [];
+  const merged: THREE.Mesh[] = [];
+  scene.traverse((object) => {
+    if (object.name.endsWith('__merged') && !object.name.startsWith('M_face_') && (object as THREE.Mesh).isMesh) merged.push(object as THREE.Mesh);
+  });
+  for (const mesh of merged) {
+    const joint = mesh.parent!;
+    let bone = bones.indexOf(joint);
+    if (bone < 0) bone = bones.push(joint) - 1;
+    const geometry = mesh.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(toScene, mesh.matrixWorld));
+    const count = geometry.getAttribute('position').count;
+    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(count * 4).map((_, i) => (i % 4 === 0 ? bone : 0)), 4));
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(count * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4));
+    parts.push(geometry);
+  }
+  if (parts.length === 0) return;
+  // Склеивать можно только одинаково устроенные геометрии: либо все с индексами, либо все без.
+  const indexed = parts.every((geometry) => geometry.index);
+  const geometry = mergeGeometries(indexed ? parts : parts.map((part) => (part.index ? part.toNonIndexed() : part)), false);
+  if (!geometry) return;
+  for (const mesh of merged) {
+    mesh.removeFromParent();
+    mesh.geometry.dispose();
+  }
+  const body = new THREE.SkinnedMesh(geometry, BODY_MATERIAL);
+  body.name = 'M_body__skinned';
+  body.castShadow = true;
+  body.receiveShadow = false;
+  // Руки двигаются далеко от позы, в которой посчитана рамка меша: не отсекаем по ней.
+  body.frustumCulled = false;
+  scene.add(body);
+  body.updateMatrixWorld(true);
+  // Кости — шарниры модели; обратные матрицы считаются из их нынешнего (исходного) положения.
+  body.bind(new THREE.Skeleton(bones as THREE.Bone[]), body.matrixWorld);
+}
+
 let template: Promise<Template | null> | null = null;
 
 /** Загрузить модель один раз: скрыть вещи, которые не надеты по умолчанию (другие пиджаки, эмоции…). */
@@ -307,6 +353,7 @@ function outfitModel(loaded: Template, skin: Skin): THREE.Object3D {
     for (const name of SKIN_MATERIALS) paint.set(name, { scale });
   }
   mergeJoints(scene, paint);
+  skinJoints(scene);
   outfits.set(key, scene);
   return scene;
 }
@@ -511,7 +558,8 @@ export class Character {
       if (!loaded || skin !== this.skin) return; // пока грузилось, внешность уже сменили
       const previous = this.model;
       if (previous) this.root.remove(previous);
-      const model = outfitModel(loaded, skin).clone(true);
+      // Клон со своим скелетом: кости нового персонажа — его собственные шарниры.
+      const model = cloneSkinned(outfitModel(loaded, skin));
       this.model = model;
       this.joints.clear();
       this.faces.clear();

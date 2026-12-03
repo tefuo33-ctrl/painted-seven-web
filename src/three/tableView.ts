@@ -179,7 +179,7 @@ export class TableView {
 
     // Карта, которая показывает козырь: появляется на 5 секунд после раздачи.
     this.trumpCard.mesh.visible = false;
-    this.trumpCard.mesh.castShadow = false;
+    this.trumpCard.shadows = false;
     this.group.add(this.trumpCard.mesh);
 
     // Золотой кристалл над семёркой пик: постоянно виден, пока джокер у меня в руке или на столе.
