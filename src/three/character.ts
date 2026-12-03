@@ -428,17 +428,24 @@ const POSE_NAMES = (Object.keys(SIT_POSES) as SitPose[]).filter((name) => name !
 type Gesture = 'gesture_scratch';
 const GESTURE_SECONDS = 3.25;
 /**
- * Бросок карты сверху вниз той рукой, что держит веер: вынул карту, замахнулся вверх, опустил руку
- * к столу. Клип длится 1 с; карта вылетает из руки на THROW_RELEASE секунде.
+ * Бросок карты сверху вниз.
+ * throwfree_l / throwfree_r (основные) — свободной рукой: веер остаётся в держащей руке, свободная
+ * тянется к нему, берёт карту пальцами за верх веера (THROW_PICK), вытягивает, замахивается и бросает
+ * (THROW_RELEASE), потом возвращается. Клип 40 кадров при 24 к/с; позы проверены в Blender без касаний.
+ * throw_l / throw_r — прежний бросок той же рукой, что держит веер (если в модели нет новых клипов).
  */
-type Throw = 'throw_r' | 'throw_l';
-const THROW_SECONDS = 1;
-export const THROW_RELEASE = 0.42;
+type Throw = 'throw_r' | 'throw_l' | 'throwfree_r' | 'throwfree_l';
+const THROW_SECONDS: Record<Throw, number> = { throw_r: 1, throw_l: 1, throwfree_r: 40 / 24, throwfree_l: 40 / 24 };
+/** Свободная рука взяла карту из веера (с этого момента карта у неё в пальцах), секунды от начала клипа. */
+const THROW_PICK = 11 / 24;
+/** Карта вылетает из руки (секунды от начала броска свободной рукой). */
+export const THROW_RELEASE = 24 / 24;
+const FREE_THROWS = new Set<Throw>(['throwfree_r', 'throwfree_l']);
 /** Карт на руках не осталось: руки убраны со стола — на бёдрах или сцеплены на животе. */
 type Empty = 'empty_lap' | 'empty_belly';
 const EMPTY_POSES: Empty[] = ['empty_lap', 'empty_belly'];
 /** Разовые движения: играются один раз и держат последний кадр, пока гаснут. */
-const ONE_SHOT = new Set<Clip>(['throw_r', 'throw_l', 'gesture_scratch']);
+const ONE_SHOT = new Set<Clip>(['throw_r', 'throw_l', 'throwfree_r', 'throwfree_l', 'gesture_scratch']);
 /** Клипы шаблона, у которых уже убраны лишние ключи (шаблон один на всех персонажей). */
 const OPTIMIZED = new WeakSet<THREE.AnimationClip>();
 /**
@@ -447,7 +454,7 @@ const OPTIMIZED = new WeakSet<THREE.AnimationClip>();
  * быстрее (~0.35 с), а бросок — резкое движение (вход ~0.15 с, выход ~0.25 с).
  */
 const FADE_RATE = { pose: 3.3, empty: 5, activity: 8.5, gesture: 8.5, throwIn: 20, throwOut: 12 };
-const CLIPS: Clip[] = [...POSE_NAMES, 'pose_loser', 'gesture_scratch', 'throw_r', 'throw_l', ...EMPTY_POSES, 'shuffle_riffle', 'shuffle_overhand', 'shuffle_strip', 'deal'];
+const CLIPS: Clip[] = [...POSE_NAMES, 'pose_loser', 'gesture_scratch', 'throw_r', 'throw_l', 'throwfree_r', 'throwfree_l', ...EMPTY_POSES, 'shuffle_riffle', 'shuffle_overhand', 'shuffle_strip', 'deal'];
 /** Голова за делом опускается — смотрит на руки (рад). */
 /**
  * Середина ладони в координатах кисти (метры модели, ось y модели — вверх): чуть ниже запястья
@@ -527,6 +534,8 @@ export class Character {
   /** Идёт бросок карты (какой рукой) и сколько секунд ему осталось. */
   private throwClip: Throw | null = null;
   private throwLeft = 0;
+  /** В какой руке веер во время броска (при броске свободной рукой он там и остаётся). */
+  private throwHolder: 'L' | 'R' = 'R';
   /** Карт на руках нет — сидит без них, в своей позе «без карт». */
   private empty = false;
   private emptyPose: Empty = EMPTY_POSES[Math.floor(Math.random() * EMPTY_POSES.length)];
@@ -667,12 +676,23 @@ export class Character {
     this.targetYaw = THREE.MathUtils.clamp(Math.atan2(-local.x, -local.z), -1.1, 1.1);
   }
 
-  /** Бросок карты сверху вниз — рукой, в которой веер (если веер в обеих — правой). */
+  /**
+   * Бросок карты сверху вниз — свободной рукой: веер остаётся в руке, что его держит (если веер в обеих —
+   * его держит правая), свободная берёт из него карту и бросает. Нет нового клипа в модели — прежний
+   * бросок рукой с веером.
+   */
   throwCard(): void {
     const holds = SIT_POSES[this.losing ? 'pose_loser' : this.sitPose];
-    this.throwClip = holds === 'L' ? 'throw_l' : 'throw_r';
-    this.throwLeft = THROW_SECONDS;
+    this.throwHolder = holds === 'L' ? 'L' : 'R';
+    const free: Throw = this.throwHolder === 'L' ? 'throwfree_r' : 'throwfree_l';
+    this.throwClip = this.actions.has(free) ? free : this.throwHolder === 'L' ? 'throw_l' : 'throw_r';
+    this.throwLeft = THROW_SECONDS[this.throwClip];
     this.actions.get(this.throwClip)?.reset().play();
+  }
+
+  /** Сколько секунд прошло с начала броска. */
+  private get throwElapsed(): number {
+    return this.throwClip ? THROW_SECONDS[this.throwClip] - this.throwLeft : 0;
   }
 
   /** Карт на руках не осталось (или ещё нет): руки убираются со стола. */
@@ -686,9 +706,20 @@ export class Character {
     return this.joint(side === 'L' ? 'M_hand_L' : 'M_hand_R').localToWorld(target.copy(side === 'L' ? PALM_L : PALM_R));
   }
 
-  /** Рука, которой сейчас бросают карту (или null — не бросают). */
+  /** Рука, которая бросает (или null — не бросают). */
+  private get throwHand(): 'L' | 'R' | null {
+    if (!this.throwClip) return null;
+    return this.throwClip.endsWith('_l') ? 'L' : 'R';
+  }
+
+  /**
+   * Рука, в которой сейчас бросаемая карта (или null — не бросают): при броске свободной рукой карта
+   * сначала в веере (в держащей руке), а взяв её (THROW_PICK) — в пальцах бросающей.
+   */
   get throwingSide(): 'L' | 'R' | null {
-    return this.throwClip === 'throw_l' ? 'L' : this.throwClip === 'throw_r' ? 'R' : null;
+    if (!this.throwClip) return null;
+    if (FREE_THROWS.has(this.throwClip) && this.throwElapsed < THROW_PICK) return this.throwHolder;
+    return this.throwHand;
   }
 
   /** Кивок, когда персонаж берёт взятку. */
@@ -712,9 +743,11 @@ export class Character {
 
   /** Скорость перехода к клипу `want` (1/с): см. FADE_RATE. */
   private fadeRate(want: Clip): number {
-    if (want === 'throw_r' || want === 'throw_l') return FADE_RATE.throwIn;
+    if (want === 'throw_r' || want === 'throw_l' || want === 'throwfree_r' || want === 'throwfree_l') return FADE_RATE.throwIn;
     // Бросок закончился, но ещё не погас — выходим из него быстро, как из резкого движения.
-    const throwWeight = Math.max(this.weights.get('throw_r') ?? 0, this.weights.get('throw_l') ?? 0);
+    const throwWeight = Math.max(
+      ...(['throw_r', 'throw_l', 'throwfree_r', 'throwfree_l'] as Clip[]).map((clip) => this.weights.get(clip) ?? 0),
+    );
     if (throwWeight > 0.02) return FADE_RATE.throwOut;
     if (want === 'gesture_scratch') return FADE_RATE.gesture;
     if (want === this.activity) return FADE_RATE.activity;
@@ -821,7 +854,14 @@ export class Character {
     head.rotation.z += (headRest.z + this.lean.tilt + Math.sin(t * 0.43) * 0.02 - head.rotation.z) * k;
 
     // Веер карт — в ладони той руки, что держит карты (в жесте — в правой), или между ладонями.
-    const holds = this.throwClip ? this.throwingSide! : this.gestureClip ? 'R' : SIT_POSES[sit];
+    // При броске свободной рукой веер остаётся в держащей руке; при прежнем броске — в бросающей.
+    const holds = this.throwClip
+      ? FREE_THROWS.has(this.throwClip)
+        ? this.throwHolder
+        : this.throwHand!
+      : this.gestureClip
+        ? 'R'
+        : SIT_POSES[sit];
     const left = this.root.worldToLocal(this.joint('M_hand_L').localToWorld(this.anchorTemp.copy(PALM_L)));
     const right = this.root.worldToLocal(this.joint('M_hand_R').localToWorld(this.anchorTemp2.copy(PALM_R)));
     const at = holds === 'L' ? left : holds === 'R' ? right : left.add(right).multiplyScalar(0.5);

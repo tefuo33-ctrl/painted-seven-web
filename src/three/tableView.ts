@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { type Card, type Suit, cardLabel, isJoker } from '../engine';
 import { CARD_H, CARD_SIZE, CARD_W, Card3D, type MoveOptions, type Pose, type PoseSource } from './card3d';
 import { PALETTE, glow } from './gfx';
+import { THROW_RELEASE } from './character';
 import { GoldBars } from './goldBars';
 import { DEAL_TIMING, dealInterval } from '../shared/dealTiming';
 import type { Stage } from './stage';
@@ -99,8 +100,11 @@ export interface DealOptions {
    */
   dealerPalm?: () => THREE.Vector3 | null;
 }
-/** Карта при броске сидит в руке до этого момента (с), потом летит на стол. */
-const THROW_HOLD = 0.42;
+/**
+ * Карта при броске сидит в руке до этого момента (с), потом летит на стол. Совпадает с моментом
+ * броска в анимации персонажа: свободная рука берёт карту из веера, замахивается и бросает.
+ */
+const THROW_HOLD = THROW_RELEASE;
 const AXIS_X = new THREE.Vector3(1, 0, 0);
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
