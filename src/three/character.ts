@@ -390,6 +390,16 @@ export const THROW_RELEASE = 0.42;
 /** Карт на руках не осталось: руки убраны со стола — на бёдрах или сцеплены на животе. */
 type Empty = 'empty_lap' | 'empty_belly';
 const EMPTY_POSES: Empty[] = ['empty_lap', 'empty_belly'];
+/** Разовые движения: играются один раз и держат последний кадр, пока гаснут. */
+const ONE_SHOT = new Set<Clip>(['throw_r', 'throw_l', 'gesture_scratch']);
+/** Клипы шаблона, у которых уже убраны лишние ключи (шаблон один на всех персонажей). */
+const OPTIMIZED = new WeakSet<THREE.AnimationClip>();
+/**
+ * Скорость смены веса клипа (1/с, для плавного затухания): чем больше, тем быстрее переход.
+ * ≈ 3 / длительность перехода. Человек меняет позу на стуле не спеша (~0.9 с), за дело берётся
+ * быстрее (~0.35 с), а бросок — резкое движение (вход ~0.15 с, выход ~0.25 с).
+ */
+const FADE_RATE = { pose: 3.3, empty: 5, activity: 8.5, gesture: 8.5, throwIn: 20, throwOut: 12 };
 const CLIPS: Clip[] = [...POSE_NAMES, 'pose_loser', 'gesture_scratch', 'throw_r', 'throw_l', ...EMPTY_POSES, 'shuffle_riffle', 'shuffle_overhand', 'shuffle_strip', 'deal'];
 /** Голова за делом опускается — смотрит на руки (рад). */
 /**
@@ -499,7 +509,8 @@ export class Character {
     const skin = this.skin;
     void loadTemplate().then((loaded) => {
       if (!loaded || skin !== this.skin) return; // пока грузилось, внешность уже сменили
-      if (this.model) this.root.remove(this.model);
+      const previous = this.model;
+      if (previous) this.root.remove(previous);
       const model = outfitModel(loaded, skin).clone(true);
       this.model = model;
       this.joints.clear();
@@ -519,21 +530,40 @@ export class Character {
       // Исходная поза каждого шарнира: от неё отсчитываются все движения.
       for (const [name, joint] of this.joints) this.rest.set(name, joint.rotation.clone());
       // Анимации рук: все играют всё время, видна та, у которой вес 1 (переходы — плавной сменой весов).
-      this.mixer?.stopAllAction();
+      // Прежняя модель (до смены костюма) больше не анимируется — освобождаем её кэш в mixer.
+      if (this.mixer) {
+        this.mixer.stopAllAction();
+        if (previous) this.mixer.uncacheRoot(previous);
+      }
       this.mixer = new THREE.AnimationMixer(model);
       this.animated.clear();
       this.actions.clear();
       for (const clip of loaded.clips) {
         const name = clip.name as Clip;
         if (!CLIPS.includes(name)) continue;
+        // Лишние ключи (одинаковые подряд) убираем один раз на весь шаблон: меньше работы каждый кадр.
+        if (!OPTIMIZED.has(clip)) {
+          clip.optimize();
+          OPTIMIZED.add(clip);
+        }
         const action = this.mixer.clipAction(clip);
-        action.setLoop(THREE.LoopRepeat, Infinity);
+        if (ONE_SHOT.has(name)) {
+          // Бросок и жест — один раз и замереть в конце: пока клип плавно гаснет, рука не начинает
+          // движение заново (раньше после броска она ещё раз дёргалась вверх).
+          action.setLoop(THREE.LoopOnce, 1);
+          action.clampWhenFinished = true;
+        } else {
+          action.setLoop(THREE.LoopRepeat, Infinity);
+        }
         action.play();
         const weight = this.weights.get(name) ?? (name === this.sitPose ? 1 : 0);
         this.weights.set(name, weight);
         action.setEffectiveWeight(weight);
-        // У разных персонажей «дыхание» рук не синхронно.
-        if (name.startsWith('pose_')) action.time = Math.random() * clip.duration;
+        if (name.startsWith('pose_') || name.startsWith('empty_')) {
+          // У разных персонажей «дыхание» рук не синхронно: своя фаза и чуть свой темп.
+          action.time = Math.random() * clip.duration;
+          action.setEffectiveTimeScale(0.9 + Math.random() * 0.2);
+        }
         this.actions.set(name, action);
       }
       this.torsoY = this.joint('M_torso').position.y;
@@ -632,10 +662,28 @@ export class Character {
     else this.waiting = null;
   }
 
+  /** Скорость перехода к клипу `want` (1/с): см. FADE_RATE. */
+  private fadeRate(want: Clip): number {
+    if (want === 'throw_r' || want === 'throw_l') return FADE_RATE.throwIn;
+    // Бросок закончился, но ещё не погас — выходим из него быстро, как из резкого движения.
+    const throwWeight = Math.max(this.weights.get('throw_r') ?? 0, this.weights.get('throw_l') ?? 0);
+    if (throwWeight > 0.02) return FADE_RATE.throwOut;
+    if (want === 'gesture_scratch') return FADE_RATE.gesture;
+    if (want === this.activity) return FADE_RATE.activity;
+    if (want === 'empty_lap' || want === 'empty_belly') return FADE_RATE.empty;
+    // Только что закончилось дело или жест — руки возвращаются в позу так же быстро.
+    for (const clip of ['gesture_scratch', 'shuffle_riffle', 'shuffle_overhand', 'shuffle_strip', 'deal'] as Clip[]) {
+      if ((this.weights.get(clip) ?? 0) > 0.02) return FADE_RATE.activity;
+    }
+    return FADE_RATE.pose;
+  }
+
   update(time: number, delta: number): void {
     if (this.joints.size === 0) return;
     const t = time + this.phase;
-    const k = Math.min(1, delta * 6);
+    // Плавное приближение к цели, одинаковое при 30 и 144 кадрах в секунду (экспоненциальное
+    // затухание по времени, а не «долю пути за кадр»).
+    const k = 1 - Math.exp(-6 * delta);
 
     // Эмоция заканчивается; задумавшийся продолжает думать, пока не его ход.
     if (this.emoteLeft > 0) {
@@ -681,8 +729,9 @@ export class Character {
     const chin: SitPose = SIT_POSES[this.sitPose] === 'L' ? 'pose_l_chin' : 'pose_r_chin';
     const sit: SitPose = this.losing ? 'pose_loser' : thinking ? chin : this.sitPose;
     const want: Clip = this.activity ?? this.throwClip ?? this.gestureClip ?? (this.empty ? this.emptyPose : sit);
-    // Бросок — резкое движение: в него и из него переходим быстрее.
-    const fade = Math.min(1, delta * (this.throwClip ? 16 : 8));
+    // У каждого вида движения своё время перехода: позу на стуле меняют не спеша, за дело берутся
+    // быстрее, бросок — резкий. Скорость не зависит от частоты кадров.
+    const fade = 1 - Math.exp(-this.fadeRate(want) * delta);
     for (const [name, action] of this.actions) {
       const weight = (this.weights.get(name) ?? 0) + ((name === want ? 1 : 0) - (this.weights.get(name) ?? 0)) * fade;
       this.weights.set(name, weight);
@@ -719,7 +768,7 @@ export class Character {
     const yaw = thinking || this.activity ? 0 : this.targetYaw + this.glanceYaw * (this.waiting === null ? 1 : 0.3);
     this.nodTime = Math.min(1, this.nodTime + delta / 0.6);
     const nod = Math.sin(this.nodTime * Math.PI) * 0.35 + Math.sin(t * 0.7) * 0.02;
-    head.rotation.y += (headRest.y + yaw - head.rotation.y) * Math.min(1, delta * 4);
+    head.rotation.y += (headRest.y + yaw - head.rotation.y) * (1 - Math.exp(-4 * delta));
     head.rotation.x += (headRest.x + this.lean.head + nod - head.rotation.x) * k;
     head.rotation.z += (headRest.z + this.lean.tilt + Math.sin(t * 0.43) * 0.02 - head.rotation.z) * k;
 
