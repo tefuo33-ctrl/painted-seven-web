@@ -16,6 +16,7 @@ import './lab.css';
 import * as THREE from 'three';
 import { Card3D } from '../three/card3d';
 import { loadCardSheet } from '../three/cardAtlas';
+import { type CharacterEvent, FEELINGS, type Feeling, PERSONALITIES } from '../three/behavior';
 import { Character, DEFAULT_SKIN } from '../three/character';
 import { loadGfx } from '../three/gfx';
 import { createStage, type Stage } from '../three/stage';
@@ -77,7 +78,13 @@ function start(stage: Stage): void {
         <button data-cam="side">Сбоку</button>
         <button data-cam="top">Сверху</button>
         <button data-cam="game">Как в игре</button>
+        <button data-cam="face">Лицо</button>
       </div>
+      <h2>Эмоции</h2>
+      <label class="lab-row"><input type="checkbox" class="lab-live" /> Живой персонаж (поведение, моргание, взгляд)</label>
+      <label class="lab-row">Характер <select class="lab-person"></select></label>
+      <label class="lab-row">Эмоция <select class="lab-feeling"></select> <button class="lab-feel">Показать</button></label>
+      <div class="lab-row lab-events"></div>
       <label class="lab-row">Клип <select class="lab-clip"></select></label>
       <div class="lab-row">
         <button class="lab-play">▶ Играть</button>
@@ -417,8 +424,58 @@ function start(stage: Stage): void {
     (window as unknown as { __labReport: unknown }).__labReport = all;
   };
 
+  // ---------- Эмоции ----------
+  // «Живой» персонаж: работает его поведение (как за столом) — характер, эмоции, моргание, взгляд.
+  const live = $<HTMLInputElement>('.lab-live');
+  const personSelect = $<HTMLSelectElement>('.lab-person');
+  const feelingSelect = $<HTMLSelectElement>('.lab-feeling');
+  PERSONALITIES.forEach((p, i) => personSelect.add(new Option(p.name, String(i))));
+  for (const name of Object.keys(FEELINGS)) feelingSelect.add(new Option(name, name));
+  personSelect.onchange = () => {
+    character.setPersonality(PERSONALITIES[Number(personSelect.value)]);
+    character.behavior.others = [0, 1, 3];
+  };
+  character.behavior.others = [0, 1, 3];
+  const liveOn = () => {
+    live.checked = true;
+    clip = null; // клип из списка больше не держит позу — её ведёт персонаж
+  };
+  $<HTMLButtonElement>('.lab-feel').onclick = () => {
+    liveOn();
+    character.feel(feelingSelect.value as Feeling, 4);
+  };
+  const EVENTS: [string, CharacterEvent][] = [
+    ['Раздача', { type: 'deal_started' }],
+    ['Карты: сильные', { type: 'cards_received', strength: 0.9 }],
+    ['Карты: слабые', { type: 'cards_received', strength: 0.1 }],
+    ['Заказ большой', { type: 'bet_placed', big: true }],
+    ['Ход', { type: 'card_played', strong: false }],
+    ['Взял взятку', { type: 'trick_won', good: true, madeBid: false }],
+    ['Добрал заказ', { type: 'trick_won', good: true, madeBid: true }],
+    ['Взятку отняли', { type: 'trick_lost', winner: 1, hurt: true }],
+    ['Перебор', { type: 'busted' }],
+    ['Недобор', { type: 'undershot' }],
+    ['Свой джокер', { type: 'joker_played', high: true }],
+    ['Чужой джокер', { type: 'joker_seen', seat: 1 }],
+    ['Раунд: выполнил', { type: 'round_finished', result: 'made', big: false }],
+    ['Раунд: недобор', { type: 'round_finished', result: 'under', big: true }],
+    ['Победа', { type: 'match_won' }],
+    ['Поражение', { type: 'match_lost' }],
+  ];
+  const events = $<HTMLDivElement>('.lab-events');
+  for (const [label, event] of EVENTS) {
+    const button = document.createElement('button');
+    button.textContent = label;
+    button.onclick = () => {
+      liveOn();
+      character.event(event);
+    };
+    events.append(button);
+  }
+  (window as unknown as { __labCharacter: Character }).__labCharacter = character;
+
   // ---------- Камеры ----------
-  type CameraName = 'front' | 'side' | 'top' | 'game';
+  type CameraName = 'front' | 'side' | 'top' | 'game' | 'face';
   let cameraName: CameraName = 'front';
   const head = new THREE.Vector3();
   const from = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), fov: 40 };
@@ -436,6 +493,16 @@ function start(stage: Stage): void {
     const look = head.clone().lerp(handsPoint, 0.55);
     const out = new THREE.Vector3(spot.x, 0, spot.z).normalize(); // от центра стола к персонажу
     const right = new THREE.Vector3(out.z, 0, -out.x);
+    if (name === 'face') {
+      // Крупный план лица: прямо спереди, чуть выше глаз.
+      // Голова в правой половине кадра (слева — панель лаборатории).
+      const face = head.clone().add(new THREE.Vector3(0, 1.1, 0));
+      target.position.copy(face).addScaledVector(out, -13).add(new THREE.Vector3(0, 0.6, 0));
+      target.fov = 24;
+      target.up.set(0, 1, 0);
+      target.lookAt(face.clone().addScaledVector(right, 1.6));
+      return true;
+    }
     if (name === 'front') target.position.copy(look).addScaledVector(out, -15).add(new THREE.Vector3(0, 5, 0));
     if (name === 'side') target.position.copy(look).addScaledVector(right, 15).addScaledVector(out, -2).add(new THREE.Vector3(0, 1.5, 0));
     if (name === 'top') target.position.copy(look).addScaledVector(out, -0.5).add(new THREE.Vector3(0, 15, 0));
@@ -556,9 +623,16 @@ function start(stage: Stage): void {
   };
 
   // ---------- Каждый кадр ----------
-  stage.onFrame((_time, delta) => {
+  stage.onFrame((time, delta) => {
     for (const card of cards) card.update(delta);
     if (inside.actions.size === 0) return; // модель ещё грузится
+    if (live.checked) {
+      // Персонаж живёт сам: его поведение ведёт позу, лицо и взгляд (как за столом).
+      for (const action of inside.actions.values()) action.paused = false;
+      character.lookAt(new THREE.Vector3(0, 1, 0));
+      character.update(time, delta);
+      return;
+    }
     if (clipSelect.options.length === 0) {
       for (const name of [...inside.actions.keys()].sort()) clipSelect.add(new Option(name, name));
       selectClip(clipSelect.value);

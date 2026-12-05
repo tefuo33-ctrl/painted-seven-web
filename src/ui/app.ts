@@ -199,9 +199,15 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       const skin = ui.online ? ui.online.seats[player]?.skin : skins[player];
       bySeat[seatOfPlayer(game, player)] = sanitizeSkin(skin ?? DEFAULT_SKIN);
     }
-    const key = `${game.playerNames.length}:${(game.layout ?? []).join(',')}:${bySeat.map((skin) => (skin ? skinKey(skin) : '-')).join(',')}`;
+    const key = `${game.playerNames.join('|')}:${(game.layout ?? []).join(',')}:${bySeat.map((skin) => (skin ? skinKey(skin) : '-')).join(',')}`;
     if (key === seatedKey) return;
     seatedKey = key;
+    // Характер персонажа закреплён за игроком: по месту его имени в алфавитном списке — так он
+    // одинаковый на всех компьютерах (в сети у каждого своя нумерация игроков) и у всех четырёх разный.
+    const sorted = game.playerNames.map((name, player) => ({ name, player })).sort((a, b) => a.name.localeCompare(b.name) || a.player - b.player);
+    const characterOf = [0, 1, 2, 3];
+    sorted.forEach(({ player }, rank) => (characterOf[seatOfPlayer(game, player)] = rank));
+    players.setPlayers(characterOf);
     players.seat(bySeat);
     stage.setRoomSeat(roomSeatOf(game));
   }
@@ -657,6 +663,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     if (!alive()) return;
     table.handOnTable = ui.cameraPref === 'top'; // выбрали вид сверху — рука берётся на стол, а не в веер
     syncTable({ pickup: dealSkipped ? 20 : speed });
+    // Карты у всех в руках: персонажи рассматривают их и сдержанно реагируют.
+    reactions.cardsReceived(game);
     await waitForCards();
     if (!alive()) return;
     table.revealTrump();

@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { createLoader } from './loader';
 import { METRE } from './table';
+import { Behavior, type BehaviorOutput, type CharacterEvent, type FaceSet, type Feeling, type Gaze, type Personality, PERSONALITIES, Priority } from './behavior';
 
 export * from '../shared/skin';
 import { type Skin, DEFAULT_SKIN, HAIRS, OUTFITS_MALE, SKIN_TONES, skinKey } from '../shared/skin';
@@ -57,6 +58,19 @@ const OUTER_LAYER = 3;
 const LAYER_GAP = 0.0015;
 /** Части тела, целиком закрытые одеждой: их не рисуем (меньше работы и нет мерцания). */
 const COVERED_BODY = /^M_body__(torso|pelvis|upperarm_[LR]|forearm_[LR]|thigh_[LR]|shin_[LR]|foot_[LR])$/;
+
+/** Части лица по материалу деталей: их можно показывать из разных эмоций. */
+type FaceFeature = 'brow' | 'eyes' | 'mouth';
+const FEATURE_OF: Record<string, FaceFeature> = {
+  Vox_BlockBrow: 'brow',
+  Vox_BlockLid: 'eyes',
+  Vox_BlockEyeWhite: 'eyes',
+  Vox_BlockPupil: 'eyes',
+  Vox_BlockMouth: 'mouth',
+  Vox_BlockMouthIn: 'mouth',
+  Vox_BlockTeeth: 'mouth',
+  Vox_BlockDimple: 'mouth',
+};
 
 /** Один материал на всё тело: цвет каждой детали записан в её вершины. */
 // Совсем матовый: с бликами (roughness < 1) под лампой персонажи блестели, будто стеклянные.
@@ -192,23 +206,31 @@ function mergeJoints(scene: THREE.Object3D, paint: Paint): void {
     for (const node of [...joint.children]) {
       if (!node.name.includes('__')) continue; // вложенный шарнир
       if (node.name.startsWith('M_face_')) {
-        // Лицо: свои детали — в один меш внутри группы лица (её видимость переключает эмоции).
+        // Лицо: детали раскладываем на брови, глаза и рот — их можно брать из разных эмоций
+        // (так 11 нарисованных лиц дают все выражения), моргать и поднимать брови.
         // Черты лица — чуть под очками и волосами (иначе они просвечивали сквозь них).
-        const faceParts = itemMeshes(node).map(({ mesh, matrix }) => bakePart(mesh, LAYER_GAP, paint).applyMatrix4(matrix));
-        const face = mergeParts(faceParts, `${node.name}__merged`);
-        if (!face) continue;
-        if ((node as THREE.Mesh).isMesh) {
-          joint.remove(node);
-          face.visible = node.visible;
-          face.name = node.name;
-          joint.add(face);
-        } else {
-          // Геометрия уже в координатах шарнира, а лицо лежит внутри группы — снимаем её сдвиг,
-          // иначе он учитывался бы дважды и лицо оказывалось на полу.
-          node.clear();
-          face.applyMatrix4(node.matrix.clone().invert());
-          node.add(face);
+        const features = new Map<FaceFeature, THREE.BufferGeometry[]>();
+        for (const { mesh, matrix } of itemMeshes(node)) {
+          const feature = FEATURE_OF[(mesh.material as THREE.Material).name] ?? 'mouth';
+          const list = features.get(feature) ?? [];
+          list.push(bakePart(mesh, LAYER_GAP, paint).applyMatrix4(matrix));
+          features.set(feature, list);
         }
+        joint.remove(node);
+        const group = new THREE.Group();
+        group.name = node.name;
+        for (const [feature, parts] of features) {
+          const part = mergeParts(parts, `${node.name}__${feature}`);
+          if (!part) continue;
+          // Геометрия — вокруг своей середины: так глаза моргают и брови поднимаются на месте.
+          part.geometry.computeBoundingBox();
+          const center = part.geometry.boundingBox!.getCenter(new THREE.Vector3());
+          part.geometry.translate(-center.x, -center.y, -center.z);
+          part.position.copy(center);
+          part.visible = false;
+          group.add(part);
+        }
+        joint.add(group);
         continue;
       }
       joint.remove(node);
@@ -393,35 +415,9 @@ function outfitModel(loaded: Template, skin: Skin): THREE.Object3D {
   return scene;
 }
 
-/** Выражения лица: у модели для каждого есть набор деталей лица (M_face_<имя>__head). */
-export type Emotion =
-  | 'neutral'
-  | 'smile'
-  | 'laugh'
-  | 'angry'
-  | 'sad'
-  | 'surprised'
-  | 'smirk'
-  | 'unimpressed'
-  | 'furious'
-  | 'shocked'
-  | 'confident';
-
-/** Поза тела: куда повёрнуты суставы. */
-export type Mood = 'idle' | 'think' | 'cheer' | 'sulk' | 'shock' | 'proud';
-
-/**
- * Наклон корпуса и головы (рад) для настроения. Руки и пальцы ведут анимации из Blender
- * (hold, think, shuffle, deal в male_base.glb), код добавляет только наклоны, взгляд и дыхание.
- */
-const MOOD_LEAN: Record<Mood, { torso: number; head: number; tilt: number }> = {
-  idle: { torso: 0, head: 0, tilt: 0 },
-  think: { torso: 0.08, head: 0.3, tilt: 0.1 },
-  cheer: { torso: -0.1, head: -0.2, tilt: 0 },
-  sulk: { torso: 0.14, head: 0.38, tilt: 0 },
-  shock: { torso: -0.16, head: -0.22, tilt: 0 },
-  proud: { torso: -0.07, head: -0.08, tilt: -0.1 },
-};
+/** Выражения лица, нарисованные в модели (наборы деталей M_face_<имя>__head). */
+export type Emotion = FaceSet;
+export type { CharacterEvent, Feeling, Gaze, Personality } from './behavior';
 
 /** Чем заняты руки: тасует колоду, раздаёт или ничего особенного. */
 /** Как тасует: рифл на столе, «из руки в руку» на весу или пачками на стол (strip). */
@@ -526,23 +522,23 @@ export class Character {
   /** Модель в метрах → в единицах игры; развёрнута лицом к столу. */
   private root = new THREE.Group();
   private joints = new Map<string, THREE.Object3D>();
-  private faces = new Map<Emotion, THREE.Object3D>();
+  /** Части лица каждой нарисованной эмоции: брови, глаза, рот (показываются независимо). */
+  private faces = new Map<Emotion, Partial<Record<FaceFeature, THREE.Mesh>>>();
+  /** Какие части лица видны сейчас и их исходное место (брови поднимаются, глаза моргают от него). */
+  private shownFace: Partial<Record<FaceFeature, THREE.Mesh>> = {};
+  private faceHome = new Map<THREE.Mesh, THREE.Vector3>();
+  /** Лицо меняется не всё разом: брови, через мгновение глаза, потом рот. */
+  private faceSince = 0;
+  private faceFeeling: Feeling | null = null;
+  private browLift = 0;
+  /** Характер, эмоции, взгляд, моргание — решает Behavior, модель только показывает. */
+  behavior: Behavior;
+  /** Что поведение решило на этот кадр. */
+  private mind: BehaviorOutput | null = null;
   private rest = new Map<string, THREE.Euler>();
   private torsoY = 0;
   private targetYaw = 0;
-  private nodTime = 1;
   private phase = Math.random() * 10;
-  private emotion: Emotion = 'neutral';
-  private shown: Emotion = 'neutral';
-  private emoteLeft = 0;
-  private mood: Mood = 'idle';
-  /** Сколько секунд он уже ждёт своего хода (null — сейчас не его очередь). */
-  private waiting: number | null = null;
-  private glanceLeft = 2 + Math.random() * 4;
-  private glanceYaw = 0;
-  private lipTime = 0;
-  /** Через сколько секунд в покое мелькнёт небольшая эмоция (улыбка, ухмылка, недовольство). */
-  private microLeft = 8 + Math.random() * 12;
   private anchorTemp = new THREE.Vector3();
   /** Чем заняты руки. */
   private activity: Activity = null;
@@ -592,7 +588,8 @@ export class Character {
   private model: THREE.Object3D | null = null;
 
   /** `skin` — костюм, цвет кожи и очки; `seated` — сидит за столом (иначе стоит, как в гардеробе). */
-  constructor(skin: Skin = DEFAULT_SKIN, seated = true) {
+  constructor(skin: Skin = DEFAULT_SKIN, seated = true, personality: Personality = PERSONALITIES[0]) {
+    this.behavior = new Behavior(personality);
     this.seated = seated;
     this.skin = skin;
     this.root.scale.setScalar(METRE * SCALE);
@@ -622,7 +619,18 @@ export class Character {
       this.root.add(model);
       model.traverse((object) => {
         if (object.name.startsWith('M_') && !object.name.includes('__') && !(object as THREE.Mesh).isMesh) this.joints.set(object.name, object);
-        for (const emotion of EMOTIONS) if (object.name === `M_face_${emotion}__head`) this.faces.set(emotion, object);
+        for (const emotion of EMOTIONS) {
+          if (object.name !== `M_face_${emotion}__head`) continue;
+          object.visible = true; // видимость — у частей лица
+          const parts: Partial<Record<FaceFeature, THREE.Mesh>> = {};
+          for (const child of object.children) {
+            const feature = child.name.slice(child.name.lastIndexOf('__') + 2) as FaceFeature;
+            parts[feature] = child as THREE.Mesh;
+            child.visible = false;
+            this.faceHome.set(child as THREE.Mesh, child.position.clone());
+          }
+          this.faces.set(emotion, parts);
+        }
       });
       if (this.seated) {
         this.joint('M_thigh_L').rotation.x = -1.3;
@@ -670,8 +678,8 @@ export class Character {
         this.actions.set(name, action);
       }
       this.torsoY = this.joint('M_torso').position.y;
-      this.shown = 'neutral';
-      this.applyFace(this.emotion);
+      this.shownFace = {};
+      this.faceFeeling = null;
     });
   }
 
@@ -710,10 +718,41 @@ export class Character {
     return this.joints.get(name) ?? this.dummy;
   }
 
-  private applyFace(emotion: Emotion): void {
+  /** Показать часть лица `feature` из нарисованной эмоции `from` (если её там нет — из спокойного лица). */
+  private showFeature(feature: FaceFeature, from: Emotion): THREE.Mesh | undefined {
+    const part = this.faces.get(from)?.[feature] ?? this.faces.get('neutral')?.[feature];
+    const shown = this.shownFace[feature];
+    if (part === shown) return part;
+    if (shown) {
+      shown.visible = false;
+      shown.position.copy(this.faceHome.get(shown)!);
+      shown.scale.set(1, 1, 1);
+    }
+    if (part) part.visible = true;
+    this.shownFace[feature] = part;
+    return part;
+  }
+
+  /**
+   * Лицо по решению поведения: брови, глаза и рот — из своих нарисованных эмоций; брови чуть выше
+   * или ниже, глаза щурятся и моргают. При смене эмоции части меняются не разом (брови → глаза → рот),
+   * как у живого лица.
+   */
+  private updateFace(mind: BehaviorOutput, delta: number): void {
     if (this.faces.size === 0) return;
-    this.shown = emotion;
-    for (const [name, face] of this.faces) face.visible = name === emotion;
+    const look = mind.look;
+    if (mind.feeling !== this.faceFeeling) {
+      this.faceFeeling = mind.feeling;
+      this.faceSince = 0;
+    } else this.faceSince += delta;
+    const brow = this.faceSince >= 0 ? this.showFeature('brow', look.brow) : this.shownFace.brow;
+    const eyes = this.faceSince >= 0.07 ? this.showFeature('eyes', look.eyes) : this.shownFace.eyes;
+    if (this.faceSince >= 0.14) this.showFeature('mouth', look.mouth);
+    // Брови: сдвиг вверх-вниз до 1 см (модель в метрах), плавно.
+    this.browLift += (look.browRaise - this.browLift) * (1 - Math.exp(-10 * delta));
+    if (brow) brow.position.y = this.faceHome.get(brow)!.y + this.browLift * 0.01;
+    // Глаза: прищур и моргание — сжимаем по высоте вокруг середины глаз.
+    if (eyes) eyes.scale.y = 1 - 0.85 * Math.max(mind.blink, look.squint * 0.6);
   }
 
   /** Повернуть голову к точке (в координатах сцены). */
@@ -833,23 +872,34 @@ export class Character {
     return { position, quaternion, scale: g.cardScale };
   }
 
-  /** Кивок, когда персонаж берёт взятку. */
+  /** Кивок (взял взятку). */
   nod(): void {
-    this.nodTime = 0;
+    this.behavior.nod();
   }
 
-  /** Показать эмоцию на `seconds` секунд (и позу тела, если она указана); потом лицо снова спокойное. */
-  emote(emotion: Emotion, seconds: number, mood: Mood = 'idle'): void {
-    this.emotion = emotion;
-    this.emoteLeft = seconds;
-    this.mood = mood;
-    this.lipTime = 0;
+  /** Событие партии для этого персонажа: реакцию выбирает его характер. */
+  event(event: CharacterEvent): void {
+    this.behavior.onEvent(event);
   }
 
-  /** Ждём его хода: через пару секунд он задумывается (рука у подбородка). Выключить — когда ход сделан. */
+  /** Показать эмоцию на `seconds` секунд (как игровое событие). */
+  feel(feeling: Feeling, seconds: number): void {
+    this.behavior.feel(feeling, Priority.Game, seconds);
+  }
+
+  /** Сменить характер (за столом он закреплён за игроком). */
+  setPersonality(personality: Personality): void {
+    if (personality !== this.behavior.personality) this.behavior = new Behavior(personality);
+  }
+
+  /** Куда он сейчас хочет смотреть (решает поведение; точку на столе находит Players). */
+  get gaze(): Gaze {
+    return this.mind?.gaze ?? { kind: 'active' };
+  }
+
+  /** Его ход: через пару секунд он задумывается и смотрит в карты. Выключить — когда ход сделан. */
   setWaiting(on: boolean): void {
-    if (on) this.waiting = this.waiting ?? 0;
-    else this.waiting = null;
+    this.behavior.setTurn(on);
   }
 
   /** Скорость перехода к клипу `want` (1/с): см. FADE_RATE. */
@@ -877,29 +927,12 @@ export class Character {
     // затухание по времени, а не «долю пути за кадр»).
     const k = 1 - Math.exp(-6 * delta);
 
-    // Эмоция заканчивается; задумавшийся продолжает думать, пока не его ход.
-    if (this.emoteLeft > 0) {
-      this.emoteLeft -= delta;
-      if (this.emoteLeft <= 0) this.mood = 'idle';
-    }
-    if (this.waiting !== null) this.waiting += delta;
-    const thinking = this.emoteLeft <= 0 && this.waiting !== null && this.waiting > 2.2;
-    const mood: Mood = this.emoteLeft > 0 ? this.mood : thinking ? 'think' : 'idle';
-    let face: Emotion = this.emoteLeft > 0 ? this.emotion : thinking ? 'unimpressed' : 'neutral';
-    // Губы: смех — улыбка и смех быстро сменяют друг друга; в покое иногда мелькает ухмылка.
-    this.lipTime += delta;
-    if (face === 'laugh') face = Math.floor(this.lipTime * 6) % 2 === 0 ? 'laugh' : 'smile';
-    else if (face === 'neutral' && Math.sin(t * 0.37) > 0.985) face = 'smirk';
-    // В покое, пока никто не ждёт, время от времени мелькает небольшая эмоция.
-    if (this.emoteLeft <= 0 && this.waiting === null) {
-      this.microLeft -= delta;
-      if (this.microLeft <= 0) {
-        this.microLeft = 14 + Math.random() * 16; // реже: раз в 14–30 секунд
-        const pool: Emotion[] = ['smile', 'smirk', 'unimpressed', 'surprised', 'smile', 'confident'];
-        this.emote(pool[Math.floor(Math.random() * pool.length)], 1.1 + Math.random() * 0.9, 'idle');
-      }
-    }
-    if (face !== this.shown) this.applyFace(face);
+    // Что он чувствует и куда смотрит — решает поведение (характер, события, покой).
+    this.behavior.hasCards = this.seated && !this.empty;
+    const mind = this.behavior.update(delta);
+    this.mind = mind;
+    const thinking = mind.feeling === 'thinking' && mind.gaze.kind === 'cards';
+    this.updateFace(mind, delta);
 
     // Руки и пальцы — анимации из Blender; какая из них сейчас нужна — плавно набирает вес.
     // Поза меняется сама время от времени (не во время дела и не когда думает).
@@ -936,11 +969,14 @@ export class Character {
       this.animated.set(name, saved.copy(this.joint(name).quaternion));
     }
 
-    // Наклоны корпуса и головы от настроения (поверх анимации).
-    const target = MOOD_LEAN[mood];
-    this.lean.torso += (target.torso - this.lean.torso) * k;
-    this.lean.head += (target.head + (this.activity ? WORK_HEAD[this.activity] : 0) - this.lean.head) * k;
-    this.lean.tilt += (target.tilt - this.lean.tilt) * k;
+    // Наклоны корпуса и головы от эмоции (поверх анимации), в темпе характера.
+    const look = mind.look;
+    const tempo = this.behavior.personality.tempo;
+    const kk = 1 - Math.exp(-4.5 * tempo * delta);
+    const gazeDown = mind.gaze.kind === 'cards' ? 0.42 : mind.gaze.kind === 'table' ? 0.26 : 0;
+    this.lean.torso += (look.lean - mind.leanBack * 0.12 - this.lean.torso) * kk;
+    this.lean.head += (look.headDown + gazeDown + (this.activity ? WORK_HEAD[this.activity] : 0) - this.lean.head) * kk;
+    this.lean.tilt += (look.headTilt - this.lean.tilt) * kk;
 
     // Дыхание и лёгкое покачивание корпуса.
     const torso = this.joint('M_torso');
@@ -948,19 +984,14 @@ export class Character {
     torso.rotation.x += this.lean.torso;
     torso.rotation.y += Math.sin(t * 0.31) * 0.03;
 
-    // Голова: смотрит на ходящего, иногда оглядывается, кивает; настроение задаёт наклон.
-    this.glanceLeft -= delta;
-    if (this.glanceLeft <= 0) {
-      this.glanceLeft = 2.5 + Math.random() * 5;
-      this.glanceYaw = (Math.random() - 0.5) * 0.7;
-    }
+    // Голова: куда смотрит (на ходящего, соперника, в карты, на стол), кивок, «нет», наклон.
     const head = this.joint('M_head');
     const headRest = this.rest.get('M_head') ?? new THREE.Euler();
-    // Задумался или занят делом — смотрит перед собой вниз, иначе — на ходящего и по сторонам.
-    const yaw = thinking || this.activity ? 0 : this.targetYaw + this.glanceYaw * (this.waiting === null ? 1 : 0.3);
-    this.nodTime = Math.min(1, this.nodTime + delta / 0.6);
-    const nod = Math.sin(this.nodTime * Math.PI) * 0.35 + Math.sin(t * 0.7) * 0.02;
-    head.rotation.y += (headRest.y + yaw - head.rotation.y) * (1 - Math.exp(-4 * delta));
+    // Свои карты — в руке сбоку: голова чуть поворачивается к ней; стол и дело — прямо перед собой.
+    const cardsYaw = this.fanSide === 'R' ? 0.12 : -0.12;
+    const yaw = this.activity || mind.gaze.kind === 'table' ? 0 : mind.gaze.kind === 'cards' ? cardsYaw : this.targetYaw;
+    const nod = mind.nod + Math.sin(t * 0.7) * 0.02;
+    head.rotation.y += (headRest.y + yaw + mind.shake - head.rotation.y) * (1 - Math.exp(-3.2 * tempo * delta));
     head.rotation.x += (headRest.x + this.lean.head + nod - head.rotation.x) * k;
     head.rotation.z += (headRest.z + this.lean.tilt + Math.sin(t * 0.43) * 0.02 - head.rotation.z) * k;
 

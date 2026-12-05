@@ -1,31 +1,24 @@
-// Реакции персонажей на игру. Следит за тем, что изменилось в партии между двумя состояниями,
-// и подсказывает персонажам, что показать.
+// События партии для персонажей. Следит за тем, что изменилось между двумя состояниями партии,
+// и сообщает каждому персонажу, что с ним случилось. КАК реагировать (лицо, взгляд, поза), решает
+// его характер (three/behavior.ts): этот модуль только находит реальные события.
 //
-// Главное правило: персонаж радуется тому, что ему ВЫГОДНО по счёту, и злится на то, что вредит.
-//  - Заказ: нужно взять ровно столько взяток, сколько заказал. Взятка, пока заказ не набран, —
-//    радость; лишняя взятка (перебор, всего по 1 очку) — досада; понял, что заказ уже не набрать
-//    (осталось меньше взяток, чем не хватает) — огорчение.
+// Главное правило: персонажу «хорошо» то, что ему выгодно по счёту, и «плохо» то, что вредит.
+//  - Заказ: нужно взять ровно столько взяток, сколько заказал. Взятка, пока заказ не набран, — нужная;
+//    лишняя взятка — перебор; понял, что заказ уже не набрать, — недобор.
 //  - «Минуса»: каждая взятка −20 — любая взятка огорчает. «Плюса»: каждая +20 — радует.
 //  - Конец раунда — по тому, выполнил ли заказ (а не просто «очки больше нуля»: перебор — это мало).
-// Эмоции нечастые: у каждого персонажа пауза между ними, мелкие события вызывают реакцию не всегда.
+//
+// Каждое событие сообщается один раз: повтор того же состояния (переподключение, перерисовка) ничего
+// не добавляет. Все компьютеры видят одну и ту же партию, поэтому события у всех одинаковые; чужие
+// скрытые карты в сетевой игре не известны — сила руки тогда не сообщается.
 
-import { type Card, type GameState, currentRound, hasBidding, isJoker } from '../engine';
-import type { Emotion, Mood } from '../three/character';
+import { type Card, type GameState, currentRound, hasBidding, isJoker, totals, winners } from '../engine';
+import { type CharacterEvent, handStrength } from '../three/behavior';
 
 export interface Reactor {
-  /** Показать эмоцию персонажу на месте `seat` (0 — я сам, он обычно не виден). */
-  emote(seat: number, emotion: Emotion, seconds: number, mood?: Mood): void;
+  /** Событие для персонажа на месте `seat` (0 — я сам, он обычно не виден). */
+  event(seat: number, event: CharacterEvent): void;
 }
-
-export interface ReactionOptions {
-  /** Случайность 0…1 (в тестах подменяется). */
-  random?: () => number;
-  /** Текущее время, мс (в тестах подменяется). */
-  now?: () => number;
-}
-
-/** Сколько мс персонаж молчит после эмоции (важные события — конец раунда, штраф — паузу не ждут). */
-const COOLDOWN = 6000;
 
 interface Snapshot {
   roundIndex: number;
@@ -34,6 +27,7 @@ interface Snapshot {
   bids: (number | null)[];
   penalties: number[];
   autoPlay: boolean[];
+  turn: number;
 }
 
 function snapshot(game: GameState): Snapshot {
@@ -44,6 +38,7 @@ function snapshot(game: GameState): Snapshot {
     bids: game.bids.slice(),
     penalties: game.penalties.slice(),
     autoPlay: game.autoPlay.slice(),
+    turn: game.turn,
   };
 }
 
@@ -56,40 +51,19 @@ function wantsTricks(game: GameState, player: number): boolean {
   return bid !== null && bid !== undefined && game.taken[player] < bid;
 }
 
+/** Так в сетевой игре выглядит чужая скрытая карта (net/protocol.ts → HIDDEN_CARD). */
+const looksHidden = (card: { suit: string; rank: number }) => card.suit === 'clubs' && card.rank === 6;
+
 /**
- * Реакции на события партии. `seatOf(player)` — на каком месте за столом сидит игрок.
+ * События партии для персонажей. `seatOf(player)` — на каком месте за столом сидит игрок.
  * Вызывать при каждом новом состоянии партии: что произошло, понимаем по разнице с прошлым.
  */
-export function createReactions(
-  reactor: Reactor,
-  seatOf: (game: GameState, player: number) => number,
-  options: ReactionOptions = {},
-) {
-  const random = options.random ?? Math.random;
-  const now = options.now ?? Date.now;
+export function createReactions(reactor: Reactor, seatOf: (game: GameState, player: number) => number) {
   let previous: Snapshot | null = null;
-  /** Когда каждое место последний раз показывало эмоцию. */
-  const lastShown = new Map<number, number>();
+  /** Раунд, для которого уже сообщили «карты получены» (раз на раунд). */
+  let receivedRound = -1;
 
-  const pick = <T>(items: T[]): T => items[Math.floor(random() * items.length)];
-
-  /** Показать эмоцию с вероятностью `chance`. `important` — не ждать паузы (итог раунда, штраф). */
-  const react = (
-    game: GameState,
-    player: number,
-    emotion: Emotion,
-    seconds: number,
-    mood: Mood = 'idle',
-    chance = 1,
-    important = false,
-  ): void => {
-    const seat = seatOf(game, player);
-    const time = now();
-    if (!important && time - (lastShown.get(seat) ?? -Infinity) < COOLDOWN) return;
-    if (random() >= chance) return;
-    lastShown.set(seat, time);
-    reactor.emote(seat, emotion, seconds, mood);
-  };
+  const send = (game: GameState, player: number, event: CharacterEvent) => reactor.event(seatOf(game, player), event);
 
   /** «Сильная» карта: туз или старший козырь (джокер — отдельно). */
   const isBig = (game: GameState, card: Card): boolean => card.rank === 14 || (card.suit === game.trump && card.rank >= 12);
@@ -98,7 +72,19 @@ export function createReactions(
     /** Забыть прошлое состояние (новая партия). */
     reset(): void {
       previous = null;
-      lastShown.clear();
+      receivedRound = -1;
+    },
+
+    /**
+     * Карты легли в руки (зовётся, когда игроки взяли розданные карты). Сила руки — только если этот
+     * компьютер видит карты (в одиночной игре; в сетевой чужие карты скрыты).
+     */
+    cardsReceived(game: GameState): void {
+      if (receivedRound === game.roundIndex) return;
+      receivedRound = game.roundIndex;
+      game.hands.forEach((hand, player) => {
+        send(game, player, { type: 'cards_received', strength: handStrength(hand, game.trump, looksHidden) });
+      });
     },
 
     observe(game: GameState): void {
@@ -109,11 +95,24 @@ export function createReactions(
       const players = game.playerNames.map((_, player) => player);
       const round = currentRound(game);
 
-      // Заказ: большой (больше половины карт) — уверенность; остальные заказы обычно без эмоций.
+      // Новый раунд: все возвращаются к покою.
+      if (!sameRound) for (const player of players) send(game, player, { type: 'round_started' });
+
+      // Начался заказ.
+      if (game.phase === 'bidding' && (before.phase !== 'bidding' || !sameRound)) {
+        for (const player of players) send(game, player, { type: 'betting_started' });
+      }
+
+      // Чей ход начался.
+      if ((game.phase === 'bidding' || game.phase === 'playing') && (game.turn !== before.turn || game.phase !== before.phase || !sameRound)) {
+        send(game, game.turn, { type: 'turn_started' });
+      }
+
+      // Заказ сделан.
       if (sameRound && (game.phase === 'bidding' || game.phase === 'playing')) {
         game.bids.forEach((bid, player) => {
           if (bid === null || bid === undefined || before.bids[player] === bid) return;
-          if (bid * 2 > round.cards) react(game, player, pick<Emotion>(['confident', 'smirk']), 1.6, 'proud', 0.5);
+          send(game, player, { type: 'bet_placed', big: bid * 2 > round.cards });
         });
       }
 
@@ -121,16 +120,11 @@ export function createReactions(
       if (sameRound && game.trick.length > before.trickLength && game.phase !== 'deal') {
         const play = game.trick[game.trick.length - 1];
         if (isJoker(play.card)) {
-          // Джокер «самой слабой» — хитрая ухмылка (сбросил взятку), «самой сильной» — уверенность.
-          const low = play.joker?.mode === 'low';
-          react(game, play.player, low ? 'smirk' : pick<Emotion>(['confident', 'laugh']), 1.6, low ? 'idle' : 'proud', 0.9);
-          // Остальные удивлены — но не все сразу.
-          for (const player of players) {
-            if (player !== play.player) react(game, player, pick<Emotion>(['surprised', 'shocked']), 1.6, 'shock', 0.5);
-          }
-        } else if (isBig(game, play.card) && wantsTricks(game, play.player)) {
-          // Сильной картой ходят, когда взятка нужна, — довольная ухмылка (иногда).
-          react(game, play.player, 'smirk', 1.4, 'idle', 0.3);
+          send(game, play.player, { type: 'joker_played', high: play.joker?.mode !== 'low' });
+          const seat = seatOf(game, play.player);
+          for (const player of players) if (player !== play.player) send(game, player, { type: 'joker_seen', seat });
+        } else {
+          send(game, play.player, { type: 'card_played', strong: isBig(game, play.card) && wantsTricks(game, play.player) });
         }
       }
 
@@ -139,33 +133,24 @@ export function createReactions(
         const winner = game.trickWinner;
         const mode = round.mode;
         const bid = game.bids[winner];
-        if (mode === 'plus') {
-          react(game, winner, 'smile', 1.6, 'proud', 0.6);
-        } else if (mode === 'minus') {
-          react(game, winner, pick<Emotion>(['angry', 'sad']), 1.8, 'sulk', 0.8);
-        } else if (hasBidding(mode) && bid !== null && bid !== undefined) {
-          const taken = game.taken[winner];
-          if (taken + 1 === bid) {
-            // Ровно набрал заказ — главная радость раунда.
-            react(game, winner, pick<Emotion>(['laugh', 'confident']), 2, 'cheer', 0.9);
-          } else if (taken < bid) {
-            react(game, winner, 'smile', 1.4, 'idle', 0.4);
-          } else if (taken === bid) {
-            // Первая лишняя взятка: перебор, заказ сорван — злится.
-            react(game, winner, pick<Emotion>(['angry', 'furious']), 2, 'sulk', 0.95);
-          } else {
-            react(game, winner, pick<Emotion>(['unimpressed', 'sad']), 1.6, 'sulk', 0.5);
-          }
+        const taken = game.taken[winner];
+        if (mode === 'plus') send(game, winner, { type: 'trick_won', good: true, madeBid: false });
+        else if (mode === 'minus') send(game, winner, { type: 'trick_won', good: false, madeBid: false });
+        else if (hasBidding(mode) && bid !== null && bid !== undefined) {
+          if (taken + 1 === bid) send(game, winner, { type: 'trick_won', good: true, madeBid: true });
+          else if (taken < bid) send(game, winner, { type: 'trick_won', good: true, madeBid: false });
+          else if (taken === bid) send(game, winner, { type: 'busted' }); // первая лишняя взятка: перебор
+          else send(game, winner, { type: 'trick_won', good: false, madeBid: false });
         }
 
-        // Остальные: кто именно сейчас понял, что заказ уже не набрать, — огорчается.
-        if (hasBidding(mode)) {
-          const left = game.hands[winner]?.length ?? 0; // столько взяток ещё осталось в раунде
-          for (const player of players) {
-            if (player === winner) continue;
-            const need = (game.bids[player] ?? 0) - game.taken[player];
-            if (need > left && need <= left + 1) react(game, player, pick<Emotion>(['sad', 'angry']), 2, 'sulk', 0.85);
-          }
+        // Остальные: взятка ушла к другому. Кто именно сейчас понял, что заказ уже не набрать, — недобор.
+        const winnerSeat = seatOf(game, winner);
+        const left = game.hands[winner]?.length ?? 0; // столько взяток ещё осталось в раунде
+        for (const player of players) {
+          if (player === winner) continue;
+          const need = (game.bids[player] ?? 0) - game.taken[player];
+          if (hasBidding(mode) && need > left && need <= left + 1) send(game, player, { type: 'undershot' });
+          else send(game, player, { type: 'trick_lost', winner: winnerSeat, hurt: mode === 'plus' || (hasBidding(mode) && need > 0) });
         }
       }
 
@@ -176,34 +161,29 @@ export function createReactions(
         row.cells.forEach((cell, player) => {
           const bid = game.bids[player];
           const taken = game.taken[player];
-          let emotion: Emotion;
-          let mood: Mood;
-          if (cell.star) {
-            emotion = cell.points > 0 ? 'laugh' : 'furious';
-            mood = cell.points > 0 ? 'cheer' : 'sulk';
-          } else if (!bidding || bid === null || bid === undefined) {
-            emotion = cell.points > 0 ? 'smile' : cell.points < 0 ? 'sad' : 'unimpressed';
-            mood = cell.points > 0 ? 'proud' : 'sulk';
-          } else if (taken === bid) {
-            emotion = bid >= 3 ? 'laugh' : 'smile';
-            mood = bid >= 3 ? 'cheer' : 'proud';
-          } else if (taken > bid) {
-            emotion = 'unimpressed'; // перебор — очков почти нет
-            mood = 'sulk';
-          } else {
-            emotion = bid - taken >= 2 ? 'furious' : pick<Emotion>(['sad', 'angry']);
-            mood = 'sulk';
-          }
-          react(game, player, emotion, 3, mood, 1, true);
+          let result: 'made' | 'bust' | 'under' | 'plus' | 'minus' | 'zero';
+          if (!bidding || bid === null || bid === undefined) result = cell.points > 0 ? 'plus' : cell.points < 0 ? 'minus' : 'zero';
+          else if (taken === bid) result = 'made';
+          else if (taken > bid) result = 'bust';
+          else result = 'under';
+          const missed = bid !== null && bid !== undefined ? bid - taken : 0;
+          const big = cell.star || (result === 'made' && (bid ?? 0) >= 3) || (result === 'under' && missed >= 2);
+          send(game, player, { type: 'round_finished', result, big });
         });
       }
 
-      // Просрочил ход — штраф: сердится; выбыл из раунда — расстроен.
+      // Партия окончена: победитель и остальные.
+      if (game.phase === 'gameOver' && before.phase !== 'gameOver') {
+        const best = new Set(winners(totals(game)));
+        for (const player of players) send(game, player, { type: best.has(player) ? 'match_won' : 'match_lost' });
+      }
+
+      // Просрочил ход — штраф; выбыл (играет автомат) — расстроен.
       game.penalties.forEach((penalty, player) => {
-        if (sameRound && penalty < (before.penalties[player] ?? 0)) react(game, player, 'angry', 2, 'sulk', 1, true);
+        if (sameRound && penalty < (before.penalties[player] ?? 0)) send(game, player, { type: 'penalty' });
       });
       game.autoPlay.forEach((auto, player) => {
-        if (auto && !before.autoPlay[player]) react(game, player, 'sad', 3, 'sulk', 1, true);
+        if (auto && !before.autoPlay[player]) send(game, player, { type: 'auto_play' });
       });
     },
   };

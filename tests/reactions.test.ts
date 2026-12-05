@@ -1,7 +1,8 @@
-// Реакции персонажей на события партии: радость — от выгодного по счёту, досада — от вредного.
+// События партии для персонажей: что именно произошло с каждым (реакцию выбирает характер).
 
 import { describe, expect, it } from 'vitest';
 import { type GameState, createGame, dealCards } from '../src/engine';
+import type { CharacterEvent } from '../src/three/behavior';
 import { createReactions } from '../src/ui/reactions';
 
 function fresh(mode: 'normal' | 'minus' = 'normal'): GameState {
@@ -12,16 +13,11 @@ function fresh(mode: 'normal' | 'minus' = 'normal'): GameState {
   return game;
 }
 
-/** Реакции без случайности: всегда случаются, из вариантов берётся первый; время задаём сами. */
 function setup() {
-  const events: string[] = [];
-  let clock = 0;
-  const reactions = createReactions(
-    { emote: (seat, emotion) => events.push(`${seat}:${emotion}`) },
-    (_game, player) => player,
-    { random: () => 0, now: () => clock },
-  );
-  return { events, reactions, wait: (ms: number) => (clock += ms) };
+  const events: { seat: number; event: CharacterEvent }[] = [];
+  const reactions = createReactions({ event: (seat, event) => events.push({ seat, event }) }, (_game, player) => player);
+  const of = (seat: number, type: CharacterEvent['type']) => events.filter((e) => e.seat === seat && e.event.type === type);
+  return { events, reactions, of };
 }
 
 function endTrick(game: GameState, winner: number) {
@@ -29,64 +25,64 @@ function endTrick(game: GameState, winner: number) {
   game.trickWinner = winner;
 }
 
-describe('Реакции персонажей', () => {
-  it('джокер: сыгравший уверен, остальные удивлены; повтор того же состояния ничего не добавляет', () => {
-    const { events, reactions } = setup();
+describe('События партии для персонажей', () => {
+  it('джокер: сыгравшему — joker_played, остальным — joker_seen с местом сыгравшего; повтор ничего не добавляет', () => {
+    const { events, reactions, of } = setup();
     const game = fresh();
     reactions.observe(game);
     game.trick.push({ player: 1, card: { suit: 'spades', rank: 7 }, joker: { mode: 'high' } });
     reactions.observe(game);
-    expect(events).toContain('1:confident');
-    for (const seat of [0, 2, 3]) expect(events).toContain(`${seat}:surprised`);
+    expect(of(1, 'joker_played')[0].event).toEqual({ type: 'joker_played', high: true });
+    for (const seat of [0, 2, 3]) expect(of(seat, 'joker_seen')[0].event).toEqual({ type: 'joker_seen', seat: 1 });
     const count = events.length;
     reactions.observe(game);
     expect(events).toHaveLength(count);
   });
 
-  it('набрал ровно свой заказ — радуется', () => {
-    const { events, reactions } = setup();
+  it('набрал ровно свой заказ — trick_won с madeBid', () => {
+    const { reactions, of } = setup();
     const game = fresh();
     game.bids = [1, 1, 1, 1];
     reactions.observe(game);
     endTrick(game, 2);
     reactions.observe(game);
-    expect(events).toContain('2:laugh');
+    expect(of(2, 'trick_won')[0].event).toEqual({ type: 'trick_won', good: true, madeBid: true });
   });
 
-  it('взял лишнюю взятку (перебор) — злится, а не радуется', () => {
-    const { events, reactions } = setup();
+  it('взял лишнюю взятку — busted, а не выигрыш', () => {
+    const { reactions, of } = setup();
     const game = fresh();
     game.bids = [0, 1, 1, 1];
     reactions.observe(game);
     endTrick(game, 0);
     reactions.observe(game);
-    expect(events).toContain('0:angry');
-    expect(events.some((e) => e.startsWith('0:') && ['smile', 'laugh'].includes(e.split(':')[1]))).toBe(false);
+    expect(of(0, 'busted')).toHaveLength(1);
+    expect(of(0, 'trick_won')).toHaveLength(0);
   });
 
-  it('в «минусах» любая взятка огорчает', () => {
-    const { events, reactions } = setup();
+  it('в «минусах» взятка — невыгодный выигрыш', () => {
+    const { reactions, of } = setup();
     const game = fresh('minus');
     reactions.observe(game);
     endTrick(game, 3);
     reactions.observe(game);
-    expect(events).toContain('3:angry');
+    expect(of(3, 'trick_won')[0].event).toEqual({ type: 'trick_won', good: false, madeBid: false });
   });
 
-  it('понял, что заказ уже не набрать, — огорчается', () => {
-    const { events, reactions } = setup();
+  it('понял, что заказ уже не набрать, — undershot; остальным — trick_lost с местом победителя', () => {
+    const { reactions, of } = setup();
     const game = fresh();
-    // У всех по 3 карты; после этой взятки останется 2, а игроку 1 нужно ещё 3.
     game.hands = game.hands.map((hand) => hand.slice(0, 2));
     game.bids = [0, 3, 0, 0];
     reactions.observe(game);
     endTrick(game, 0);
     reactions.observe(game);
-    expect(events).toContain('1:sad');
+    expect(of(1, 'undershot')).toHaveLength(1);
+    expect(of(2, 'trick_lost')[0].event).toEqual({ type: 'trick_lost', winner: 0, hurt: false });
   });
 
-  it('итог раунда: ровно — рад, перебор — недоволен, недобор — расстроен', () => {
-    const { events, reactions } = setup();
+  it('итог раунда: выполнил, перебор, недобор', () => {
+    const { reactions, of } = setup();
     const game = fresh();
     game.bids = [1, 0, 3, 2];
     game.taken = [1, 2, 0, 1];
@@ -94,28 +90,32 @@ describe('Реакции персонажей', () => {
     game.phase = 'roundEnd';
     game.sheet.push({ dealer: 0, cells: [0, 1, 2, 3].map(() => ({ points: 0, total: 0, star: false })) } as never);
     reactions.observe(game);
-    expect(events).toContain('0:smile');
-    expect(events).toContain('1:unimpressed');
-    expect(events).toContain('2:furious');
-    expect(events).toContain('3:sad');
+    expect(of(0, 'round_finished')[0].event).toMatchObject({ result: 'made' });
+    expect(of(1, 'round_finished')[0].event).toMatchObject({ result: 'bust' });
+    expect(of(2, 'round_finished')[0].event).toMatchObject({ result: 'under', big: true });
+    expect(of(3, 'round_finished')[0].event).toMatchObject({ result: 'under', big: false });
   });
 
-  it('эмоции нечастые: сразу после одной вторая у того же персонажа не появляется', () => {
-    const { events, reactions, wait } = setup();
+  it('карты получены — раз на раунд; чужие скрытые карты силу не выдают', () => {
+    const { reactions, of } = setup();
     const game = fresh();
-    game.bids = [1, 1, 1, 1];
+    game.hands[2] = game.hands[2].map(() => ({ suit: 'clubs', rank: 6 }) as const);
+    reactions.cardsReceived(game);
+    reactions.cardsReceived(game);
+    expect(of(1, 'cards_received')).toHaveLength(1);
+    expect((of(2, 'cards_received')[0].event as { strength: number | null }).strength).toBeNull();
+    expect(typeof (of(1, 'cards_received')[0].event as { strength: number | null }).strength).toBe('number');
+  });
+
+  it('конец партии: у лучшего — match_won, у остальных — match_lost', () => {
+    const { reactions, of } = setup();
+    const game = fresh();
+    game.phase = 'roundEnd';
     reactions.observe(game);
-    endTrick(game, 2);
+    game.phase = 'gameOver';
+    game.sheet.push({ dealer: 0, cells: [50, 10, 0, -10].map((points) => ({ points, total: points, star: false })) } as never);
     reactions.observe(game);
-    const count = events.length;
-    // Через секунду — новая взятка тому же игроку: он ещё «отдыхает» от прошлой эмоции.
-    wait(1000);
-    game.phase = 'playing';
-    game.trickWinner = null;
-    game.taken[2] = 1;
-    reactions.observe(game);
-    endTrick(game, 2);
-    reactions.observe(game);
-    expect(events.filter((e) => e.startsWith('2:'))).toHaveLength(events.slice(0, count).filter((e) => e.startsWith('2:')).length);
+    expect(of(0, 'match_won')).toHaveLength(1);
+    for (const seat of [1, 2, 3]) expect(of(seat, 'match_lost')).toHaveLength(1);
   });
 });

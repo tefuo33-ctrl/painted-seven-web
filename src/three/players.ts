@@ -1,7 +1,8 @@
 // Персонажи за столом и персонаж в «Гардеробе».
 
 import * as THREE from 'three';
-import { type Activity, type CardPose, Character, type Emotion, type Mood, type Skin } from './character';
+import { type CharacterEvent, type Feeling, personalityOf } from './behavior';
+import { type Activity, type CardPose, Character, type Skin } from './character';
 export type { ShuffleStyle } from './character';
 import { type Stage } from './stage';
 import { FLOOR_Y, SEATS } from './table';
@@ -15,9 +16,9 @@ export class Players {
   private anchor = new THREE.Vector3();
   /** Чей сейчас ход (место) — на него смотрят остальные. */
   private active: number | null = null;
-  /** Кто на кого сейчас косится: место → (на кого смотрит, до какого момента). */
-  private glances = new Map<number, { at: number; until: number }>();
   private look = new THREE.Vector3();
+  /** Какой игрок партии сидит на каждом месте (от него зависит характер персонажа). */
+  private playerOfSeat: number[] = [];
 
   constructor(stage: Stage) {
     this.stage = stage;
@@ -25,37 +26,29 @@ export class Players {
       for (const [seat, character] of this.characters) {
         // Своего персонажа видно, только когда камера смотрит со стороны.
         if (seat === 0) character.group.visible = this.stage.awayFromSeat();
-        this.updateLook(seat, character, time, delta);
+        this.updateLook(seat, character);
         character.update(time, delta);
       }
     });
   }
 
   /**
-   * Куда смотрит персонаж: ходящий — на стол (а если задумался, то в свои карты — это решает он сам),
-   * остальные — на ходящего, но время от времени поглядывают друг на друга.
+   * Куда смотрит персонаж — решает его поведение (character.gaze): на ходящего (сам ходящий — на стол),
+   * на конкретного соперника (по его месту за столом), в свои карты или на стол.
    */
-  private updateLook(seat: number, character: Character, time: number, delta: number): void {
+  private updateLook(seat: number, character: Character): void {
+    const gaze = character.gaze;
     const active = this.active;
-    if (active === null || active === seat) {
-      character.lookAt(this.look.set(0, 1, 0));
-      this.glances.delete(seat);
+    if (gaze.kind === 'seat' && SEATS[gaze.seat] && gaze.seat !== seat) {
+      const target = SEATS[gaze.seat];
+      character.lookAt(this.look.set(target.x, 2.5, target.z));
       return;
     }
-    let glance = this.glances.get(seat);
-    if (glance && time > glance.until) {
-      this.glances.delete(seat);
-      glance = undefined;
+    if (gaze.kind !== 'active' || active === null || active === seat) {
+      character.lookAt(this.look.set(0, 1, 0));
+      return;
     }
-    // Примерно раз в 5 секунд кто-нибудь переводит взгляд на другого игрока.
-    if (!glance && Math.random() < delta * 0.2) {
-      const others = [...this.characters.keys()].filter((other) => other !== seat);
-      if (others.length > 0) {
-        glance = { at: others[Math.floor(Math.random() * others.length)], until: time + 1.2 + Math.random() * 1.8 };
-        this.glances.set(seat, glance);
-      }
-    }
-    const target = SEATS[glance ? glance.at : active];
+    const target = SEATS[active];
     character.lookAt(this.look.set(target.x, 2.5, target.z));
   }
 
@@ -69,7 +62,7 @@ export class Players {
     skins.forEach((skin, seat) => {
       if (!skin) return;
       const spot = SEATS[seat];
-      const character = new Character(skin);
+      const character = new Character(skin, true, personalityOf(this.playerOfSeat[seat] ?? seat));
       const distance = Math.hypot(spot.x, spot.z);
       const scale = (distance + SIT_OFFSET) / distance;
       character.group.position.set(spot.x * scale, FLOOR_Y, spot.z * scale);
@@ -78,6 +71,38 @@ export class Players {
       this.characters.set(seat, character);
       this.stage.scene.add(character.group);
     });
+    this.updateOthers();
+  }
+
+  /** Каждый смотрит только на тех, кто реально сидит за столом. */
+  private updateOthers(): void {
+    const seats = [...this.characters.keys()];
+    for (const [seat, character] of this.characters) character.behavior.others = seats.filter((other) => other !== seat);
+  }
+
+  /**
+   * Кто из игроков партии на каком месте (`players[seat]` — номер игрока). Характер закреплён за игроком,
+   * а не за костюмом: на всех компьютерах у одного и того же игрока один и тот же характер.
+   */
+  setPlayers(players: number[]): void {
+    this.playerOfSeat = players.slice();
+    for (const [seat, character] of this.characters) character.setPersonality(personalityOf(players[seat] ?? seat));
+    this.updateOthers();
+  }
+
+  /** Событие партии для персонажа на месте `seat`: как отреагировать, решает его характер. */
+  event(seat: number, event: CharacterEvent): void {
+    this.characters.get(seat)?.event(event);
+  }
+
+  /** Событие для всех персонажей за столом. */
+  eventAll(event: CharacterEvent): void {
+    for (const character of this.characters.values()) character.event(event);
+  }
+
+  /** Показать эмоцию персонажу на `seconds` секунд. */
+  feel(seat: number, feeling: Feeling, seconds: number): void {
+    this.characters.get(seat)?.feel(feeling, seconds);
   }
 
   /**
@@ -121,11 +146,6 @@ export class Players {
     }
   }
 
-  /** Показать эмоцию (и позу тела) персонажу на месте `seat` на `seconds` секунд. */
-  emote(seat: number, emotion: Emotion, seconds: number, mood?: Mood): void {
-    this.characters.get(seat)?.emote(emotion, seconds, mood);
-  }
-
   /** Бросок карты сверху вниз (рукой с веером). */
   throwCard(seat: number): void {
     this.characters.get(seat)?.throwCard();
@@ -158,6 +178,8 @@ export class Players {
   /** Руки персонажа на месте `seat` берутся за дело (тасовка, раздача) или отпускают его (null). */
   setActivity(seat: number, activity: Activity): void {
     this.characters.get(seat)?.setActivity(activity);
+    // Начали раздавать — все следят, как ложатся карты (до cards_received).
+    if (activity === 'deal') this.eventAll({ type: 'deal_started' });
   }
 
   /** Кто проигрывает (место за столом, или null — никто): он сидит, держа карты обеими руками. */
@@ -172,7 +194,10 @@ export class Players {
 
   /** Все персонажи бросают дела (раздачу прервали). */
   clearActivity(): void {
-    for (const character of this.characters.values()) character.setActivity(null);
+    for (const character of this.characters.values()) {
+      character.setActivity(null);
+      character.behavior.stopWatching();
+    }
   }
 }
 
