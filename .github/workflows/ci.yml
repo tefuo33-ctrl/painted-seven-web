@@ -1,8 +1,10 @@
 name: Проверка и публикация
 
 on:
+  # main — только проверки (тесты и сборка). Сайт собирается и публикуется только с ветки release:
+  # в неё выкладывают лишь после «выложить» от Тима (см. README, «Как выложить новую версию»).
   push:
-    branches: [main]
+    branches: [main, release]
   pull_request:
   workflow_dispatch:
 
@@ -10,8 +12,9 @@ on:
 permissions:
   contents: read
 
+# Свой ряд для каждой ветки: проверка main не отменяет идущую публикацию release.
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,10 +38,11 @@ jobs:
         with:
           path: dist
 
-  # Публикация на GitHub Pages — только с ветки main.
-  # Один раз нужно включить: Settings → Pages → Source: GitHub Actions.
+  # Публикация на GitHub Pages — только с ветки release (push в main сайт не меняет).
+  # Один раз нужно включить: Settings → Pages → Source: GitHub Actions, а в Settings → Environments →
+  # github-pages → Deployment branches разрешить ветку release.
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/release' && github.event_name == 'push'
     needs: test
     runs-on: ubuntu-latest
     permissions:
