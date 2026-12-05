@@ -87,6 +87,12 @@ const STACK_STEP = CARD_T * 1.4;
 const TABLE_HAND_FROM_CENTER = 5.5 * TABLE_GROWTH;
 const TABLE_HAND_SPACING = 0.62;
 const TABLE_HAND_SCALE = 1.15;
+/**
+ * Карты, что лежат на столе (колода, тасовка, раздача, взятка, козырь, стопка взятых), крупнее
+ * карт в руках на 15 %. В руке (веер, колода у раздающего, карта в замахе) — прежний размер;
+ * брошенная карта дорастает до него в полёте.
+ */
+const TABLE_CARD = 1.15;
 /** Время одной карты при скорости 1 (секунды): отделить от колоды, полёт, пауза после приземления. */
 const DEAL_LIFT = DEAL_TIMING.lift;
 const DEAL_FLIGHT = DEAL_TIMING.flight;
@@ -262,6 +268,7 @@ export class TableView {
     return {
       position: this.deckSpot.position.clone().setY(0.06 + index * 0.036),
       quaternion: lying(this.deckSpot.yaw, false),
+      scale: TABLE_CARD,
     };
   }
 
@@ -282,13 +289,13 @@ export class TableView {
         TRICK_CENTER_Z + Math.sign(spot.z) * TRICK_RADIUS,
       ),
       quaternion: lying(spot.angle + jitter(cardLabel(card)), true),
-      scale: 1.15, // тот же размер, что у открытого козыря рядом с колодой
+      scale: 1.15 * TABLE_CARD, // тот же размер, что у открытого козыря рядом с колодой
     };
   }
 
   /** Козырь лежит открытым рядом с колодой (ближе к центру), чуть крупнее обычной карты. */
   private trumpRestPose(): Pose {
-    return { position: this.deckSpot.trump.clone(), quaternion: lying(this.deckSpot.yaw, true), scale: 1.15 };
+    return { position: this.deckSpot.trump.clone(), quaternion: lying(this.deckSpot.yaw, true), scale: 1.15 * TABLE_CARD };
   }
 
   /**
@@ -381,7 +388,7 @@ export class TableView {
       // «улетали» бы за него.
       position: seat === 0 ? seatPoint(0, -1.2, 0.1, 3.3 * TABLE_GROWTH) : seatPoint(seat, -1.2, 0.1, 5.2 * TABLE_GROWTH),
       quaternion: lying(SEATS[seat].angle, false),
-      scale: 0.8,
+      scale: 0.8 * TABLE_CARD,
     };
   }
 
@@ -394,7 +401,7 @@ export class TableView {
     return {
       position: seatPoint(seat, offset * ZONE_SPACING + noise * 0.04, 0.025 + index * STACK_STEP, ZONE_FROM_CENTER + noise * 0.05),
       quaternion: lying(SEATS[seat].angle + noise * 0.07, faceUp),
-      scale: 1,
+      scale: TABLE_CARD,
     };
   }
 
@@ -508,6 +515,7 @@ export class TableView {
         const lift: Pose = {
           position: card.mesh.position.clone().add(new THREE.Vector3(0, 0.32, 0)),
           quaternion: lying(THREE.MathUtils.lerp(this.deckSpot.yaw, SEATS[seat].angle, 0.25), false),
+          scale: TABLE_CARD,
         };
         const flight = async () => {
           await card.moveTo(lift, { duration: DEAL_LIFT / speed });
@@ -750,7 +758,7 @@ export class TableView {
     this.trumpTimer = 0;
     this.trumpCard.setFace(card);
     this.trumpCard.setLook('normal');
-    this.trumpCard.place({ position: this.deckSpot.position.clone().setY(0.6), quaternion: lying(this.deckSpot.yaw, false), scale: 1 });
+    this.trumpCard.place({ position: this.deckSpot.position.clone().setY(0.6), quaternion: lying(this.deckSpot.yaw, false), scale: TABLE_CARD });
     this.trumpCard.mesh.visible = true;
     void this.trumpCard.moveTo(this.trumpRestPose(), { duration: 0.5, arc: 0.5, delay });
   }
@@ -774,7 +782,7 @@ export class TableView {
     this.trumpCard.setLook('lit');
     this.trumpCard.mesh.visible = true;
     const start = from ? from.clone().setY(Math.max(0.6, from.y)) : this.deckSpot.position.clone().setY(0.6);
-    this.trumpCard.place({ position: start, quaternion: lying(this.deckSpot.yaw, false), scale: 1 });
+    this.trumpCard.place({ position: start, quaternion: lying(this.deckSpot.yaw, false), scale: TABLE_CARD });
     // Карта развёрнута лицом к камере, чтобы её было видно с любого места.
     const pose: PoseSource = () => ({
       position: new THREE.Vector3(0, 2.3, -0.6),
@@ -821,6 +829,7 @@ export class TableView {
     const near = (i: number, side = 0, lift = 0, turn = 0, fromCenter = from): Pose => ({
       position: seatPoint(seat, side, 0.06 + lift + i * 0.036, fromCenter),
       quaternion: lying(yaw + turn, false),
+      scale: TABLE_CARD,
     });
     const all = (poses: (i: number) => Pose, duration: number, stagger = 0.005) =>
       Promise.all(deck.map((card, i) => card.moveTo(poses(i), { duration: duration / s, delay: ((i % 4) * stagger) / s })));
