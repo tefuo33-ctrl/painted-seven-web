@@ -28,6 +28,7 @@ import { seatOfPlayer } from '../three/tableState';
 import { DEAL_SPEEDS, gfx, hex } from '../three/gfx';
 import { HAIRS, OUTFITS_MALE, SKIN_TONES } from '../shared/skin';
 import type { Profile } from './profile';
+import { suitIconSvg } from './suitIcons';
 
 export const HUMAN = 0;
 
@@ -107,7 +108,7 @@ export function escapeHtml(text: string): string {
 
 function suitHtml(suit: Suit): string {
   const red = suit === 'diamonds' || suit === 'hearts';
-  return `<span class="suit ${red ? 'red' : 'black'}">${SUIT_SYMBOL[suit]}</span>`;
+  return `<span class="suit ${red ? 'red' : 'black'}" role="img" aria-label="${SUIT_SYMBOL[suit]}">${suitIconSvg(suit)}</span>`;
 }
 
 /** Название раунда на языке интерфейса: «5 карт», «Без козыря», … */

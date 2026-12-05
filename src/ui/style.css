@@ -126,6 +126,26 @@ body.scene-only #app {
   color: #c9c9d6;
 }
 
+/* Пиксельный значок масти (suitIcons.ts): сетка 13×13. */
+.suit-icon {
+  display: inline-block;
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: -0.2em;
+}
+
+/* Козырь сверху: 2 пикселя на клетку — чётко и заметно. */
+.trump-box .suit-icon {
+  width: 26px;
+  height: 26px;
+  vertical-align: -7px;
+}
+
+.btn.suit-btn .suit-icon {
+  width: 39px;
+  height: 39px;
+}
+
 /* ---------- Меню ---------- */
 
 .menu {
