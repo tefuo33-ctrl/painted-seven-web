@@ -746,10 +746,14 @@ export function startApp(root: HTMLElement, stage: Stage): void {
           if (!alive()) break;
         } else if (game.phase === 'bidding' || game.phase === 'playing') {
           if (!automatic(game, game.turn)) break;
+          // Бросок с замахом длится дольше паузы (~1,7 с, на телефоне — ещё дольше). Поэтому сначала
+          // ждём, пока прежняя карта ляжет на стол и рука бросавшего вернётся, и только потом —
+          // обычная пауза. Иначе следующий бот замахивался, пока у прежнего шла анимация.
+          if (game.phase === 'playing') {
+            await waitForCards();
+            await waitForThrows();
+          }
           await sleep(BOT_DELAY);
-          // Бросок с замахом длится дольше паузы (~1,3 с, на телефоне — ещё дольше): ждём, пока
-          // прежняя карта ляжет на стол, иначе два бота бросали одновременно.
-          if (game.phase === 'playing') await waitForCards();
           if (!alive()) break;
           // За выбывшего человека бот играет на обычном уровне.
           const level: BotLevel | undefined = game.turn === HUMAN ? 'normal' : undefined;
@@ -794,6 +798,11 @@ export function startApp(root: HTMLElement, stage: Stage): void {
 
   async function waitForCards(): Promise<void> {
     for (let i = 0; i < 200 && table.busy; i++) await sleep(50);
+  }
+
+  /** Ждём, пока у всех закончится анимация броска (не дольше 4 с — на случай сбоя). */
+  async function waitForThrows(): Promise<void> {
+    for (let i = 0; i < 80 && players.throwing; i++) await sleep(50);
   }
 
   // ---------- Игра с друзьями (через сервер) ----------
