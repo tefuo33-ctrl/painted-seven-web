@@ -141,6 +141,11 @@ export class Players {
     return character.palm(side ?? character.throwingSide ?? 'L', new THREE.Vector3());
   }
 
+  /** Через сколько секунд анимации карта вылетит из руки игрока (null — не бросает или персонажа нет). */
+  throwReleaseIn(seat: number): number | null {
+    return this.characters.get(seat)?.throwReleaseIn ?? null;
+  }
+
   /** У кого на руках нет карт (места): они убирают руки со стола. */
   setEmpty(seats: Set<number>): void {
     for (const [seat, character] of this.characters) character.setEmpty(seats.has(seat));

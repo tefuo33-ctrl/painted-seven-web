@@ -736,6 +736,17 @@ export class Character {
     this.actions.get(this.throwClip)?.reset().play();
   }
 
+  /**
+   * Через сколько секунд (по времени анимации, а не по часам) карта вылетит из руки; null — не бросает
+   * или уже бросил. По нему стол держит карту в руке: на телефоне кадров меньше, анимация отстаёт от
+   * часов, и по часам карта улетала раньше замаха.
+   */
+  get throwReleaseIn(): number | null {
+    if (!this.throwClip) return null;
+    const left = THROW_RELEASE - this.throwElapsed;
+    return left > 0 ? left : null;
+  }
+
   /** Сколько секунд прошло с начала броска. */
   private get throwElapsed(): number {
     return this.throwClip ? THROW_SECONDS[this.throwClip] - this.throwLeft : 0;

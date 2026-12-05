@@ -164,6 +164,15 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     return position ? { position } : null;
   };
   table.throwPalm = (seat) => players.palmPosition(seat);
+  table.throwReleaseIn = (seat) => players.throwReleaseIn(seat);
+  // Шлепок карты о стол — когда она на самом деле легла (у джокера свой звук), а не по таймеру.
+  // Звучит только у только что сыгранной карты (не при загрузке партии и не при пересадке игроков).
+  let landSound: string | null = null;
+  table.onTrickLand = (_seat, face) => {
+    if (!face || cardLabel(face) !== landSound) return;
+    landSound = null;
+    (isJoker(face) ? playJokerSound : playCardSound)();
+  };
   // Хват из Blender (fit_grip.py → grip.json): веер соперника зажат у него в кулаке.
   table.fanPoseOf = (seat, index, count) => players.fanPose(seat, index, count);
   let skins: (Skin | null)[] = [];
@@ -370,13 +379,14 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   function syncTable(options: { pickup?: number } = {}): void {
     const game = ui.game;
     if (!game) return;
-    // Звук, когда на стол легла новая карта; у джокера — свой.
+    // Новая карта во взятке — шлепок, когда она ляжет на стол (table.onTrickLand).
+    // Своя карта — сразу (отклик на нажатие; она не бросается с замахом).
     if (game.trick.length > lastTrickLength) {
       const play = game.trick[game.trick.length - 1];
-      const sound = isJoker(play.card) ? playJokerSound : playCardSound;
-      // Соперник бросает карту с замахом — шлепок о стол, когда она долетит (~0,75 с).
-      if (seatOf(game, play.player) !== 0) window.setTimeout(sound, 750);
-      else sound();
+      if (seatOf(game, play.player) === 0) {
+        landSound = null;
+        (isJoker(play.card) ? playJokerSound : playCardSound)();
+      } else landSound = cardLabel(play.card);
     }
     lastTrickLength = game.trick.length;
     seatPlayers(game);
@@ -729,6 +739,9 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         } else if (game.phase === 'bidding' || game.phase === 'playing') {
           if (!automatic(game, game.turn)) break;
           await sleep(BOT_DELAY);
+          // Бросок с замахом длится дольше паузы (~1,3 с, на телефоне — ещё дольше): ждём, пока
+          // прежняя карта ляжет на стол, иначе два бота бросали одновременно.
+          if (game.phase === 'playing') await waitForCards();
           if (!alive()) break;
           // За выбывшего человека бот играет на обычном уровне.
           const level: BotLevel | undefined = game.turn === HUMAN ? 'normal' : undefined;
@@ -742,6 +755,9 @@ export function startApp(root: HTMLElement, stage: Stage): void {
           }
         } else if (game.phase === 'trickEnd') {
           // Даём рассмотреть взятку (нажатие на стол ускоряет), потом она улетает к победителю.
+          // Сначала последняя карта должна долететь до стола.
+          await waitForCards();
+          if (!alive()) break;
           await Promise.race([sleep(TRICK_DELAY), new Promise<void>((resolve) => (skipTrickWait = resolve))]);
           skipTrickWait = null;
           if (!alive()) break;

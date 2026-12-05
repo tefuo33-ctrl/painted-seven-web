@@ -151,8 +151,21 @@ export class TableView {
   fanPoseOf: (seat: number, index: number, count: number) => Pose | null = () => null;
   /** Ладонь бросающей руки соперника (карта при броске сначала в ней). */
   throwPalm: (seat: number) => THREE.Vector3 | null = () => null;
+  /** Через сколько секунд анимации карта вылетит из руки (null — неизвестно: держим по часам). */
+  throwReleaseIn: (seat: number) => number | null = () => null;
+  /**
+   * Новая карта взятки легла на стол (место, карта). Звук шлепка — отсюда: по таймеру он на телефоне
+   * (где кадров меньше и анимация отстаёт от часов) звучал, пока карта ещё летела.
+   */
+  onTrickLand: (seat: number, face: Card | null) => void = () => {};
   /** Кто только что бросил карту: место → когда (performance.now). */
   private thrown = new Map<number, number>();
+  /**
+   * Карты, которые сейчас в руке бросающего или летят из неё. Пересборка стола (смена хода, подсветка)
+   * их не трогает: раньше она отправляла такую карту на место за 0.18 с — карта прыгала на стол до
+   * замаха, а звук и следующий бот срабатывали раньше времени.
+   */
+  private throwing = new Set<Card3D>();
 
   private stage: Stage;
   private group = new THREE.Group();
@@ -656,18 +669,40 @@ export class TableView {
       if (card.face !== want.face) card.setFace(want.face);
       card.setLook(want.look);
       const thrownAt = want.key.startsWith('c:') && isNew ? this.thrown.get(want.thrower ?? -1) : undefined;
-      if (thrownAt !== undefined && want.thrower !== undefined && performance.now() - thrownAt < THROW_HOLD * 1000) {
+      // Сколько карта ещё в руке: по анимации руки (тот же шаг кадра, что у карты), а если персонажа
+      // нет — по часам с начала броска.
+      const releaseIn =
+        thrownAt === undefined || want.thrower === undefined
+          ? null
+          : this.throwReleaseIn(want.thrower) ?? (performance.now() - thrownAt < THROW_HOLD * 1000 ? THROW_HOLD - (performance.now() - thrownAt) / 1000 : null);
+      if (releaseIn !== null && want.thrower !== undefined) {
         // Бросок сверху вниз: карта сначала в руке (замах), потом летит на стол, крутясь.
         const seat = want.thrower;
         this.thrown.delete(seat);
-        const hold = THROW_HOLD - (performance.now() - thrownAt) / 1000;
+        const hold = releaseIn;
         const inHand: PoseSource = () => ({
           position: this.throwPalm(seat) ?? card.mesh.position.clone(),
           quaternion: this.fanQuaternion(seat),
           scale: 0.92,
         });
-        void card.moveVia(inHand, { duration: Math.max(0.08, hold) }, want.pose, { duration: 0.34, arc: 0.3, spin: seat % 2 === 0 ? 0.6 : -0.6 });
+        const target = card;
+        const key = want.key;
+        this.throwing.add(target);
+        void target
+          .moveVia(inHand, { duration: Math.max(0.08, hold) }, want.pose, { duration: 0.34, arc: 0.3, spin: seat % 2 === 0 ? 0.6 : -0.6 })
+          .then(() => {
+            this.throwing.delete(target);
+            if (target.key === key) this.onTrickLand(seat, target.face);
+          });
+      } else if (isNew && want.key.startsWith('c:') && want.thrower !== undefined) {
+        const target = card;
+        const { key, thrower } = want;
+        void target.moveTo(want.pose, want.move).then(() => {
+          if (target.key === key) this.onTrickLand(thrower, target.face);
+        });
       } else if (isNew || options.deal) void card.moveTo(want.pose, want.move);
+      // Карта в броске (в руке или в полёте из неё) — летит сама, её не трогаем.
+      else if (this.throwing.has(card) && card.key === want.key) continue;
       // Раздача закончилась — игроки берут карты из своих зон в руки (`pickup` — скорость).
       else if (options.pickup && (want.key.startsWith('c:') || want.key.startsWith('h'))) {
         const speed = Math.max(0.1, options.pickup);
