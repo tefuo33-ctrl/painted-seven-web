@@ -2,6 +2,7 @@
 // анимации 3D-стола, таймер хода, звук, сохранение.
 // Правила здесь не проверяются — это делает движок (src/engine).
 
+import { startDebugLog } from './debugLog';
 import * as THREE from 'three';
 import { chooseBid, chooseMove } from '../ai/bot';
 import {
@@ -145,6 +146,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   const players = new Players(stage);
   // Только при разработке: персонажи доступны из консоли (для проверки поз и анимаций).
   if (import.meta.env.DEV) (window as unknown as { __players?: Players }).__players = players;
+  // С «?debug» в адресе — журнал состояния по кадрам (чей ход, карты, камера, анимации).
+  startDebugLog(stage, table, players);
   // Пока открыто меню, заранее готовим видеокарту к персонажам и картам (все виды подсветки):
   // иначе первая секунда партии заметно подвисает.
   void stage.ready.then(() => {

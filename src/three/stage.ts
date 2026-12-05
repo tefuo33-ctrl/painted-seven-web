@@ -71,6 +71,11 @@ export interface Stage {
   setRoomSeat(seat: number): void;
   /** Окружение (терраса, небо, люстра) загрузилось. */
   ready: Promise<void>;
+  /**
+   * Своя камера поверх обычной (лаборатория анимаций): вызывается каждый кадр после камеры игрока
+   * и режиссёра и может переставить камеру как угодно. null — обычная камера.
+   */
+  setCameraOverride(override: ((camera: THREE.PerspectiveCamera, delta: number) => void) | null): void;
 }
 
 /** Точка, вокруг которой стоит персонаж в «Гардеробе». */
@@ -325,6 +330,8 @@ export function createStage(container: HTMLElement): Stage {
     (window as unknown as { __perf: typeof perf }).__perf = perf;
   }
 
+  let cameraOverride: ((camera: THREE.PerspectiveCamera, delta: number) => void) | null = null;
+
   function frame(now: number): void {
     if (mobile && now - lastFrame < 1000 / 31) return;
     const started = perf ? performance.now() : 0;
@@ -341,6 +348,7 @@ export function createStage(container: HTMLElement): Stage {
       }
       // Раздача: режиссёр уводит камеру наверх и обратно (в обычном виде ничего не делает).
       director.apply(camera, delta, fov);
+      cameraOverride?.(camera, delta);
       // Сверху люстра закрыла бы стол — пока камера наверху, её не рисуем (свет остаётся).
       if (!chandeliers.length) {
         for (const name of ['chandelier', 'chandelier-fallback']) {
@@ -421,6 +429,9 @@ export function createStage(container: HTMLElement): Stage {
     zoom: () => orbit.zoom,
     orbit,
     director,
+    setCameraOverride(override) {
+      cameraOverride = override;
+    },
     onFrame(callback) {
       callbacks.push(callback);
     },
