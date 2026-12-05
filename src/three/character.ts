@@ -269,6 +269,41 @@ function skinJoints(scene: THREE.Object3D): void {
   body.bind(new THREE.Skeleton(bones as THREE.Bone[]), body.matrixWorld);
 }
 
+/**
+ * Хват карт из Blender (assets/3d/scripts/characters/fit_grip.py → grip.json): как веер сидит в кулаке
+ * и как колода лежит на левой ладони при раздаче. Координаты — glTF, локально к кисти, метры модели.
+ */
+interface Grip {
+  fan: {
+    base: { R: number[]; L: number[] };
+    eyes: number[];
+    front: number;
+    tilt_in: number;
+    step: number;
+    max_spread: number;
+    bury: number;
+    gap: number;
+    cardScale: number;
+  };
+  deck: { axisX: number[]; axisY: number[]; axisZ: number[]; origin: number[]; step: number[]; cardScale: number };
+}
+let grip: Grip | null = null;
+void fetch(`${import.meta.env.BASE_URL}models/characters/grip.json`)
+  .then((response) => (response.ok ? (response.json() as Promise<Grip>) : null))
+  .then((data) => (grip = data))
+  .catch(() => undefined);
+
+/** Поза карты в мире (как Pose в card3d.ts). */
+export interface CardPose {
+  position: THREE.Vector3;
+  quaternion: THREE.Quaternion;
+  scale: number;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const AXIS_Z = new THREE.Vector3(0, 0, 1);
+const DEG = Math.PI / 180;
+
 let template: Promise<Template | null> | null = null;
 
 /** Загрузить модель один раз: скрыть вещи, которые не надеты по умолчанию (другие пиджаки, эмоции…). */
@@ -518,6 +553,17 @@ export class Character {
   /** Наклоны корпуса и головы сейчас (плавно догоняют нужные). */
   private lean = { torso: 0, head: 0, tilt: 0 };
   private anchorTemp2 = new THREE.Vector3();
+  /** В каком кулаке веер сейчас (считается в update). */
+  private fanSide: 'L' | 'R' = 'R';
+  // Временные объекты для fanPose / deckPose: каждый кадр ничего не создаём, кроме результата.
+  private scaleTemp = new THREE.Vector3();
+  private fanPivot = new THREE.Vector3();
+  private fanEyes = new THREE.Vector3();
+  private fanAxis = new THREE.Vector3();
+  private fanNormal = new THREE.Vector3();
+  private fanAcross = new THREE.Vector3();
+  private fanBasis = new THREE.Matrix4();
+  private fanTwist = new THREE.Quaternion();
   /**
    * Поворот суставов, к которым код добавляет движение поверх анимации, — каким его сделала анимация.
    * three.js переписывает сустав, только когда значение анимации меняется; без возврата к нему наши
@@ -722,6 +768,60 @@ export class Character {
     return this.throwHand;
   }
 
+  /**
+   * Карта `index` из `count` в веере у кулака руки, что держит карты (как на фото Тима): лицо веера
+   * смотрит прямо на глаза держащего, веер прижат к кулаку с его стороны, низ уходит в кулак; пальцы
+   * сквозь карты не проходят. Повторяет fit_grip.py → fan_matrices (там проверено без касаний во всех
+   * позах, при 1–9 картах). null — модель или хват ещё не загрузились.
+   */
+  fanPose(index: number, count: number): CardPose | null {
+    if (!grip || this.joints.size === 0) return null;
+    const g = grip.fan;
+    const side = this.fanSide;
+    const hand = this.joint(side === 'L' ? 'M_hand_L' : 'M_hand_R');
+    const metre = this.root.getWorldScale(this.scaleTemp).x; // единиц игры в метре модели
+    const base = hand.localToWorld(this.fanPivot.fromArray(g.base[side]));
+    const eyes = this.root.localToWorld(this.fanEyes.fromArray(g.eyes));
+    // Лицом прямо к глазам держащего; точка хвата — у кулака, со стороны глаз.
+    const normal = this.fanNormal.subVectors(eyes, base).normalize();
+    const pivot = base.addScaledVector(normal, g.front * metre);
+    // Веер стоит вертикально в плоскости лица и чуть наклонён к середине тела.
+    const axis = this.fanAxis
+      .copy(UP)
+      .addScaledVector(normal, -UP.dot(normal))
+      .normalize()
+      .applyAxisAngle(normal, g.tilt_in * DEG * (side === 'R' ? 1 : -1));
+    const across = this.fanAcross.crossVectors(axis, normal);
+    const basis = this.fanBasis.makeBasis(across, axis, normal);
+    const spread = count > 1 ? Math.min(g.max_spread, g.step * (count - 1)) : 0;
+    const angle = count > 1 ? (-spread / 2 + (spread * index) / (count - 1)) * DEG : 0;
+    const quaternion = new THREE.Quaternion().setFromRotationMatrix(basis).multiply(this.fanTwist.setFromAxisAngle(AXIS_Z, angle));
+    const height = 1.5 * g.cardScale; // высота карты в единицах игры (CARD_H × размер)
+    const offset = new THREE.Vector3(0, height / 2 - g.bury * metre, (index - (count - 1) / 2) * g.gap * metre).applyQuaternion(quaternion);
+    return { position: offset.add(pivot), quaternion, scale: g.cardScale };
+  }
+
+  /**
+   * Карта `index` колоды при раздаче — лежит на левой ладони, длинной стороной к пальцам (хват раскрыт:
+   * пальцы под колодой, большой палец сбоку). Из fit_grip.py → deck_local. null — не загружено.
+   */
+  deckPose(index: number): CardPose | null {
+    if (!grip || this.joints.size === 0) return null;
+    const g = grip.deck;
+    const hand = this.joint('M_hand_L');
+    const local = this.fanBasis.makeBasis(
+      this.fanAcross.fromArray(g.axisX),
+      this.fanAxis.fromArray(g.axisY),
+      this.fanNormal.fromArray(g.axisZ),
+    );
+    hand.getWorldQuaternion(this.fanTwist);
+    const quaternion = this.fanTwist.clone().multiply(new THREE.Quaternion().setFromRotationMatrix(local));
+    const position = hand.localToWorld(
+      this.fanPivot.fromArray(g.origin).addScaledVector(this.fanEyes.fromArray(g.step), index + 0.5),
+    ).clone();
+    return { position, quaternion, scale: g.cardScale };
+  }
+
   /** Кивок, когда персонаж берёт взятку. */
   nod(): void {
     this.nodTime = 0;
@@ -864,7 +964,8 @@ export class Character {
         : SIT_POSES[sit];
     const left = this.root.worldToLocal(this.joint('M_hand_L').localToWorld(this.anchorTemp.copy(PALM_L)));
     const right = this.root.worldToLocal(this.joint('M_hand_R').localToWorld(this.anchorTemp2.copy(PALM_R)));
-    const at = holds === 'L' ? left : holds === 'R' ? right : left.add(right).multiplyScalar(0.5);
-    this.handAnchor.position.copy(at);
+    // Веер всегда в одном кулаке; кто держит обеими (проигрывающий) — в правом, левая рядом.
+    this.fanSide = holds === 'L' ? 'L' : 'R';
+    this.handAnchor.position.copy(this.fanSide === 'L' ? left : right);
   }
 }

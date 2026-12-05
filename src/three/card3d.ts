@@ -9,7 +9,11 @@ import { retro } from './gfx';
 export const CARD_SIZE = 1;
 export const CARD_W = 1 * CARD_SIZE;
 export const CARD_H = 1.5 * CARD_SIZE;
-export const CARD_T = 0.03 * CARD_SIZE;
+/**
+ * Толщина карты. Была 0.03 — карты-«дощечки» в стопках и веерах проходили одна сквозь другую и мерцали.
+ * Хват и колода в руке подобраны в Blender под эту толщину (fit_grip.py → grip.json).
+ */
+export const CARD_T = 0.008 * CARD_SIZE;
 
 /** Куда карта должна прийти. Функция — если цель движется (рука привязана к камере). */
 export interface Pose {
@@ -167,7 +171,7 @@ export class Card3D {
     // Рамка лежит сразу за лицом карты и чуть больше неё — снаружи видна золотая кайма.
     const halo = getHalo();
     this.halo = new THREE.Mesh(halo.geometry, halo.lit);
-    this.halo.position.z = CARD_T / 2 - 0.004;
+    this.halo.position.z = CARD_T / 2 - 0.002;
     this.halo.visible = false;
     this.mesh.add(this.halo);
   }

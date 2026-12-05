@@ -164,6 +164,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     return position ? { position } : null;
   };
   table.throwPalm = (seat) => players.palmPosition(seat);
+  // Хват из Blender (fit_grip.py → grip.json): веер соперника зажат у него в кулаке.
+  table.fanPoseOf = (seat, index, count) => players.fanPose(seat, index, count);
   let skins: (Skin | null)[] = [];
   /** Реакции персонажей на события партии (удивление, радость, досада). */
   const reactions = createReactions(players, seatOfPlayer);
@@ -620,6 +622,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       onLand: () => playCardSound(),
       // Раздающий-соперник держит колоду в левой руке и раздаёт с неё.
       dealerPalm: dealer > 0 ? () => players.palmPosition(dealer, 'L') : undefined,
+      // Колода лежит на ладони (хват из Blender), а не висит над ней.
+      dealerDeck: dealer > 0 ? (index) => players.deckPose(dealer, index) : undefined,
     });
     // Камера не уходит, пока хоть одна карта в воздухе.
     await waitForCards();

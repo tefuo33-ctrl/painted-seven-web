@@ -345,13 +345,18 @@ def mir(t):
     return (t[0], -t[1], -t[2])
 
 
+HOLD_CURL = 85     # изгиб пальцев руки с веером: кулак (было 45 — карты висели над пальцами)
+
+
 def keys_of(p, mirrored=False):
     k = {"M_torso": (p["torso"], 0, 0)} | arm("R", p["R"], *p["tR"]) | arm("L", p["L"], *p["tL"])
     holdR = p["holds"] in ("R", "both")
     holdL = p["holds"] in ("L", "both")
     free = p.get("free")
-    k |= fing("R", 45 if holdR else (80 if free == "chin" else 10), 30 if holdR else (30 if free == "chin" else 8))
-    k |= fing("L", 45 if holdL else (80 if free == "chin" else 10), 30 if holdL else (30 if free == "chin" else 8))
+    # Рука с картами — кулак (как на референсе Тима .debug/refs/hold_cards_*.webp): низ веера зажат в кисти,
+    # пальцы обхватывают его сзади. Веер ставит игра по G.grip (fit_grip.py), без касаний во всех позах.
+    k |= fing("R", HOLD_CURL if holdR else (80 if free == "chin" else 10), 30 if holdR else (30 if free == "chin" else 8))
+    k |= fing("L", HOLD_CURL if holdL else (80 if free == "chin" else 10), 30 if holdL else (30 if free == "chin" else 8))
     if mirrored:
         m = {"M_torso": k["M_torso"]}
         for j, v in k.items():
@@ -473,8 +478,15 @@ def build_actions(P, SH, G):
     sT = {"M_torso": (30, 0, 0)} | arm("L", SH["strip_L"], *SH.get("strip_L_turn", (-90, 0))) | fing("L", 8, 5)
     make("shuffle_strip", {0: sT | arm("R", SH["strip_R_a"], 90) | fing("R", 30, 20), 7: sT | arm("R", SH["strip_R_b"], 90) | fing("R", 15, 10),
                            9: sT | arm("R", SH["strip_R_b"], 90) | fing("R", 15, 10), 14: sT | arm("R", SH["strip_R_a"], 90) | fing("R", 30, 20)}, 14)
-    dT = {"M_torso": (10, 0, 0)} | arm("L", SH["deal_L"], *SH.get("deal_L_turn", (90, 0))) | fing("L", 30, 20)
-    make("deal", {0: dT | arm("R", SH["deal_R0"], 90) | fing("R", 15, 25), 4: dT | arm("R", SH["deal_R1"], 90, 0, -30) | fing("R", -5, 5),
+    # Раздача. Колода лежит на левой ладони (раскрытый хват: пальцы под колодой, большой палец сбоку —
+    # согнутые пальцы проходили сквозь колоду в 36 карт). Правая берёт верхнюю карту и движется к получателю
+    # с лёгким щелчком запястья (hy -10). deal_R1 подобран в fit_grip.py: кисть поворачивается ≤ 11°/кадр
+    # (было до 26°/кадр — «выворот запястья»), ничего не задевает колоду, тело и стол.
+    dLf = tuple(SH.get("deal_L_fingers", (30, 20)))
+    dT = {"M_torso": (10, 0, 0)} | arm("L", SH["deal_L"], *SH.get("deal_L_turn", (90, 0))) | fing("L", *dLf)
+    r1T = SH.get("deal_R1_turn", (90, 0, -30))
+    make("deal", {0: dT | arm("R", SH["deal_R0"], 90) | fing("R", 15, 25),
+                  int(SH.get("deal_R1_frame", 4)): dT | arm("R", SH["deal_R1"], *r1T) | fing("R", *SH.get("deal_R1_fingers", (-5, 5))),
                   10: dT | arm("R", SH["deal_R0"], 90) | fing("R", 15, 25)}, 10)
 
 

@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { type Card, type Suit, cardLabel, isJoker } from '../engine';
-import { CARD_H, CARD_SIZE, CARD_W, Card3D, type MoveOptions, type Pose, type PoseSource } from './card3d';
+import { CARD_H, CARD_SIZE, CARD_T, CARD_W, Card3D, type MoveOptions, type Pose, type PoseSource } from './card3d';
 import { PALETTE, glow } from './gfx';
 import { THROW_RELEASE } from './character';
 import { GoldBars } from './goldBars';
@@ -75,6 +75,12 @@ const TRUMP_SHOW_SECONDS = 5;
 const ZONE_FROM_CENTER = 3.35;
 const ZONE_SPACING = 0.42;
 /**
+ * Шаг между картами, лежащими стопкой (зона раздачи, собранная взятка): больше толщины карты CARD_T.
+ * Раньше шаг был 0.007 при толщине 0.03 — карты проходили одна сквозь другую и мерцали
+ * («текстуры разрываются»).
+ */
+const STACK_STEP = CARD_T * 1.4;
+/**
  * Вид сверху: моя рука лежит на столе у моего края, лицом вверх (а не висит на камере) —
  * при переключении вида карты сначала ложатся на стол, потом камера поднимается, и они не прыгают.
  */
@@ -99,6 +105,11 @@ export interface DealOptions {
    * колоду на стол. Нет (раздаю я сам) — колода лежит на столе.
    */
   dealerPalm?: () => THREE.Vector3 | null;
+  /**
+   * Карта `index` колоды, лежащей на левой ладони раздающего (хват из Blender: колода на ладони,
+   * пальцы под ней). Нет — колода над ладонью, как раньше.
+   */
+  dealerDeck?: (index: number) => Pose | null;
 }
 /**
  * Карта при броске сидит в руке до этого момента (с), потом летит на стол. Совпадает с моментом
@@ -136,6 +147,8 @@ export class TableView {
   hovered: string | null = null;
   /** Где соперники держат карты (задаётся, когда персонажи рассажены). */
   handAnchor: (seat: number) => HandAnchor | null = () => null;
+  /** Карта веера в кулаке соперника (хват из Blender); null — персонажа нет, тогда прежний веер у кистей. */
+  fanPoseOf: (seat: number, index: number, count: number) => Pose | null = () => null;
   /** Ладонь бросающей руки соперника (карта при броске сначала в ней). */
   throwPalm: (seat: number) => THREE.Vector3 | null = () => null;
   /** Кто только что бросил карту: место → когда (performance.now). */
@@ -271,6 +284,9 @@ export class TableView {
    */
   private opponentPose(seat: number, index: number, count: number): PoseSource {
     return () => {
+      // Хват из Blender: веер зажат в кулаке персонажа (fit_grip.py → grip.json, Character.fanPose).
+      const held = this.fanPoseOf(seat, index, count);
+      if (held) return held;
       const spot = SEATS[seat];
       const length = Math.hypot(spot.x, spot.z);
       const dx = spot.x / length;
@@ -363,7 +379,7 @@ export class TableView {
     const wobble = Math.sin(seat * 12.9898 + index * 78.233) * 43758.5453;
     const noise = wobble - Math.floor(wobble) - 0.5;
     return {
-      position: seatPoint(seat, offset * ZONE_SPACING + noise * 0.04, 0.025 + index * 0.007, ZONE_FROM_CENTER + noise * 0.05),
+      position: seatPoint(seat, offset * ZONE_SPACING + noise * 0.04, 0.025 + index * STACK_STEP, ZONE_FROM_CENTER + noise * 0.05),
       quaternion: lying(SEATS[seat].angle + noise * 0.07, faceUp),
       scale: 1,
     };
@@ -441,11 +457,12 @@ export class TableView {
     const speed0 = Math.max(0.1, options.speed);
     if (palm) {
       const yaw = SEATS[state.dealerSeat].angle + 0.1;
-      const inHand = (index: number): PoseSource => () => ({
-        position: (palm() ?? this.deckSpot.position).clone().add(new THREE.Vector3(0, 0.05 + index * 0.012, 0)),
-        quaternion: lying(yaw, false),
-        scale: 0.85,
-      });
+      const inHand = (index: number): PoseSource => () =>
+        options.dealerDeck?.(index) ?? {
+          position: (palm() ?? this.deckSpot.position).clone().add(new THREE.Vector3(0, 0.05 + index * STACK_STEP, 0)),
+          quaternion: lying(yaw, false),
+          scale: 0.85,
+        };
       for (const [index, card] of deck) void card.moveTo(inHand(index), { duration: 0.3 / speed0, arc: 0.25, delay: index * 0.003 });
       await this.pause(0.35 / speed0);
     }
@@ -742,7 +759,9 @@ export class TableView {
   async collectTrick(winnerSeat: number): Promise<void> {
     const trick = this.cards.filter((card) => this.state?.trick.some((p) => `c:${cardLabel(p.card)}` === card.key));
     const pose = this.pilePose(winnerSeat);
-    await Promise.all(trick.map((card, i) => card.moveTo(pose, { duration: 0.5, delay: i * 0.05 })));
+    // Каждая карта — чуть выше предыдущей (шаг больше толщины карты): в одной плоскости карты мерцали бы.
+    const stacked = (i: number): Pose => ({ ...pose, position: pose.position.clone().setY(pose.position.y + i * STACK_STEP) });
+    await Promise.all(trick.map((card, i) => card.moveTo(stacked(i), { duration: 0.5, delay: i * 0.05 })));
     trick.forEach((card, i) => {
       card.mesh.visible = false;
       card.key = `x:t${i}`;

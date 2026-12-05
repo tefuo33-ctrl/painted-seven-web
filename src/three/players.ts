@@ -1,7 +1,7 @@
 // Персонажи за столом и персонаж в «Гардеробе».
 
 import * as THREE from 'three';
-import { type Activity, Character, type Emotion, type Mood, type Skin } from './character';
+import { type Activity, type CardPose, Character, type Emotion, type Mood, type Skin } from './character';
 export type { ShuffleStyle } from './character';
 import { type Stage } from './stage';
 import { FLOOR_Y, SEATS } from './table';
@@ -100,6 +100,16 @@ export class Players {
     const character = this.characters.get(seat);
     if (!character) return null;
     return character.handAnchor.getWorldPosition(this.anchor).clone();
+  }
+
+  /** Карта веера в кулаке игрока на месте `seat` (хват из Blender); null — персонажа или хвата нет. */
+  fanPose(seat: number, index: number, count: number): CardPose | null {
+    return this.characters.get(seat)?.fanPose(index, count) ?? null;
+  }
+
+  /** Карта колоды на левой ладони раздающего на месте `seat`; null — персонажа или хвата нет. */
+  deckPose(seat: number, index: number): CardPose | null {
+    return this.characters.get(seat)?.deckPose(index) ?? null;
   }
 
   /** Все поворачивают голову к тому, кто ходит (сам ходящий смотрит на стол). */
