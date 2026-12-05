@@ -32,7 +32,11 @@ SCRIPT = r"D:\Dev\painted-seven-web\assets\3d\scripts\characters\blocky_male.py"
 LIFT = 0.024 / 0.85                      # сидящего персонажа игра поднимает на 2.4 см (в метрах модели)
 FELT = 0.819 + LIFT                      # верх сукна (м модели)
 RAIL_TOP = FELT + 0.04 / 0.85            # верх бортика
-TABLE_CENTER_Y = -1.687                  # центр стола (м модели) перед персонажем
+# Стол как в игре (table.ts): TABLE_SCALE = 1.4 × TABLE_GROWTH; кресла отъезжают на столько же, на сколько
+# вырос радиус, поэтому от персонажа до бортика расстояние прежнее, а центр стола дальше.
+TABLE_GROWTH = 1.15
+RAIL_OUT = 1.318 * TABLE_GROWTH          # внешний радиус бортика (м модели)
+TABLE_CENTER_Y = -(1.687 - 1.318) - RAIL_OUT   # центр стола (м модели) перед персонажем
 EYES = (0, -0.06, 1.33)
 LIMIT = 0.012                            # глубже 1.2 см — уже «сквозь»
 JOINTS = ["M_torso"] + [f"M_{p}_{s}" for s in "LR" for p in ("upperarm", "forearm", "hand", "finger1", "finger2", "finger3", "finger4", "thumb")]
@@ -103,8 +107,8 @@ def table_refs(on=True):
         bmesh.ops.recalc_face_normals(b, faces=b.faces)
         b.to_mesh(me)
         b.free()
-    ring("RefTable", 0.0, 1.136, FELT - 0.02, FELT)
-    ring("RefRail", 1.136, 1.318, FELT - 0.02, RAIL_TOP)
+    ring("RefTable", 0.0, 1.136 * TABLE_GROWTH, FELT - 0.02, FELT)
+    ring("RefRail", 1.136 * TABLE_GROWTH, RAIL_OUT, FELT - 0.02, RAIL_TOP)
 
 
 # ---------------------------------------------------------------------------
@@ -145,7 +149,23 @@ def body_pen(side):
 
 
 def table_pen(side):
-    return depth(arm_names(side), ["RefTable", "RefRail"])
+    """Насколько глубоко рука ушла в стол (сукно или бортик). Считается точно по кольцам RefTable/RefRail:
+    проверка лучом по сетке давала ложные касания на стыках сегментов кольца."""
+    bpy.context.view_layer.update()
+    sc = scene()
+    bottom, inner = FELT - 0.02, 1.136 * TABLE_GROWTH
+    worst = 0.0
+    for n in arm_names(side):
+        o = sc.objects[n]
+        m = o.matrix_world
+        for v in o.data.vertices:
+            p = m @ v.co
+            r = math.hypot(p.x, p.y - TABLE_CENTER_Y)
+            if p.z <= bottom or r >= RAIL_OUT:
+                continue
+            top = RAIL_TOP if r > inner else FELT
+            worst = max(worst, min(top - p.z, p.z - bottom, RAIL_OUT - r))
+    return worst
 
 
 def arms_pen():
