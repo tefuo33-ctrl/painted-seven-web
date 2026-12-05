@@ -472,6 +472,8 @@ const THROW_PICK = 11 / 24;
 /** Карта вылетает из руки (секунды от начала броска свободной рукой). */
 export const THROW_RELEASE = 24 / 24;
 const FREE_THROWS = new Set<Throw>(['throwfree_r', 'throwfree_l']);
+/** Во сколько раз быстрее клипа играем бросок: персонаж бросает резко, без долгого замаха. */
+export const THROW_SPEED = 1.8;
 /** Карт на руках не осталось: руки убраны со стола — на бёдрах или сцеплены на животе. */
 type Empty = 'empty_lap' | 'empty_belly';
 const EMPTY_POSES: Empty[] = ['empty_lap', 'empty_belly'];
@@ -772,7 +774,7 @@ export class Character {
     const free: Throw = this.throwHolder === 'L' ? 'throwfree_r' : 'throwfree_l';
     this.throwClip = this.actions.has(free) ? free : this.throwHolder === 'L' ? 'throw_l' : 'throw_r';
     this.throwLeft = THROW_SECONDS[this.throwClip];
-    this.actions.get(this.throwClip)?.reset().play();
+    this.actions.get(this.throwClip)?.reset().setEffectiveTimeScale(THROW_SPEED).play();
   }
 
   /**
@@ -782,11 +784,11 @@ export class Character {
    */
   get throwReleaseIn(): number | null {
     if (!this.throwClip) return null;
-    const left = THROW_RELEASE - this.throwElapsed;
+    const left = (THROW_RELEASE - this.throwElapsed) / THROW_SPEED;
     return left > 0 ? left : null;
   }
 
-  /** Сколько секунд прошло с начала броска. */
+  /** Сколько секунд клипа прошло с начала броска (время клипа, не часов). */
   private get throwElapsed(): number {
     return this.throwClip ? THROW_SECONDS[this.throwClip] - this.throwLeft : 0;
   }
@@ -947,7 +949,7 @@ export class Character {
       if (this.gestureLeft <= 0) this.gestureClip = null;
     }
     if (this.throwClip) {
-      this.throwLeft -= delta;
+      this.throwLeft -= delta * THROW_SPEED;
       if (this.throwLeft <= 0) this.throwClip = null;
     }
     // Задумался — подпирает подбородок (рукой, свободной от карт в этой позе).

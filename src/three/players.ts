@@ -166,12 +166,6 @@ export class Players {
     return this.characters.get(seat)?.throwReleaseIn ?? null;
   }
 
-  /** Идёт ли у кого-нибудь анимация броска (рука ещё не вернулась). */
-  get throwing(): boolean {
-    for (const character of this.characters.values()) if (character.throwingSide !== null) return true;
-    return false;
-  }
-
   /** У кого на руках нет карт (места): они убирают руки со стола. */
   setEmpty(seats: Set<number>): void {
     for (const [seat, character] of this.characters) character.setEmpty(seats.has(seat));
