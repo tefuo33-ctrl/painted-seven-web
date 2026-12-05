@@ -14,6 +14,7 @@
 
 import * as THREE from 'three';
 import { DEAL_TIMING } from '../shared/dealTiming';
+import { TABLE_GROWTH } from './table';
 
 export type CameraMode = 'gameplay' | 'toTop' | 'top' | 'toGameplay';
 export type Easing = 'cubic' | 'sine' | 'quint';
@@ -38,15 +39,15 @@ const DEG = Math.PI / 180;
 /** Набор ракурсов. Все — между местами игроков, чтобы ничьи головы не закрывали карты. */
 export const SHOTS = {
   /** Строго сверху (чуть с наклоном, чтобы не было «плоско»): раздача, весь расклад. */
-  top: { elevation: 85 * DEG, azimuth: 0, frameRadius: 6.6, fov: 42 },
+  top: { elevation: 85 * DEG, azimuth: 0, frameRadius: 6.6 * TABLE_GROWTH, fov: 42 },
   /** Сверху сбоку, из-за моего правого плеча по диагонали. */
-  highSide: { elevation: 55 * DEG, azimuth: 45 * DEG, frameRadius: 5.6, fov: 40 },
+  highSide: { elevation: 55 * DEG, azimuth: 45 * DEG, frameRadius: 5.6 * TABLE_GROWTH, fov: 40 },
   /** Низкий «киношный» ракурс по диагонали с дальней стороны: карты крупно, за ними — игроки. */
-  lowFar: { elevation: 30 * DEG, azimuth: -135 * DEG, frameRadius: 4.9, fov: 36 },
+  lowFar: { elevation: 30 * DEG, azimuth: -135 * DEG, frameRadius: 4.9 * TABLE_GROWTH, fov: 36 },
   /** Средний ракурс слева спереди. */
-  midLeft: { elevation: 42 * DEG, azimuth: -45 * DEG, frameRadius: 5.2, fov: 38 },
+  midLeft: { elevation: 42 * DEG, azimuth: -45 * DEG, frameRadius: 5.2 * TABLE_GROWTH, fov: 38 },
   /** Высокий ракурс справа с дальней стороны. */
-  highFar: { elevation: 62 * DEG, azimuth: 135 * DEG, frameRadius: 5.8, fov: 40 },
+  highFar: { elevation: 62 * DEG, azimuth: 135 * DEG, frameRadius: 5.8 * TABLE_GROWTH, fov: 40 },
 } satisfies Record<string, Shot>;
 export type ShotName = keyof typeof SHOTS;
 

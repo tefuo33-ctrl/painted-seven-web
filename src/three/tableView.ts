@@ -10,7 +10,7 @@ import { THROW_RELEASE } from './character';
 import { GoldBars } from './goldBars';
 import { DEAL_TIMING, dealInterval } from '../shared/dealTiming';
 import type { Stage } from './stage';
-import { SEATS, seatPoint } from './table';
+import { FELT_RADIUS, SEATS, TABLE_GROWTH, seatPoint } from './table';
 
 /**
  * Что видит один игрок. Места считаются от него: 0 — он сам, дальше по часовой стрелке.
@@ -51,16 +51,16 @@ export interface HandAnchor {
  * Как только карты розданы, колода переезжает к следующему раздающему.
  * Открытый козырь лежит рядом с колодой, ближе к центру стола, целиком на виду — его видят все.
  */
-const DECK_RIGHT = 3.6;
-const DECK_FROM_CENTER = 4.8;
+const DECK_RIGHT = 3.6 * TABLE_GROWTH;
+const DECK_FROM_CENTER = 4.8 * TABLE_GROWTH;
 /** Где раздающий тасует: на сукне сразу за бортиком перед ним (туда дотягиваются его руки). */
-const SHUFFLE_FROM_CENTER = 6.75;
+const SHUFFLE_FROM_CENTER = FELT_RADIUS - 0.25;
 /** Насколько ближе к центру стола, чем колода, лежит открытый козырь (колода его не закрывает). */
-const TRUMP_INWARD = 1.75;
+const TRUMP_INWARD = 1.75 * TABLE_GROWTH;
 /** Круг, по которому ложатся карты взятки: центр чуть дальше от меня, чем центр стола. */
-const TRICK_CENTER_Z = -1.1;
+const TRICK_CENTER_Z = -1.1 * TABLE_GROWTH;
 /** Радиус круга взятки: каждая карта — перед тем, кто ею сходил. */
-const TRICK_RADIUS = 2.6;
+const TRICK_RADIUS = 2.6 * TABLE_GROWTH;
 /** Половина вертикального угла обзора (тангенс), при которой веер имеет «родной» размер. */
 const HAND_REFERENCE_TAN = Math.tan(THREE.MathUtils.degToRad(37.8));
 /** На каком расстоянии от глаз держится мой веер (ближе ближней плоскости камеры нельзя). */
@@ -72,7 +72,7 @@ const TRUMP_SHOW_SECONDS = 5;
  * Раздача: зона перед каждым игроком на сукне, куда ложатся его карты рубашкой вверх.
  * Ряд с нахлёстом, выровнен по направлению места. Зоны четырёх мест не пересекаются.
  */
-const ZONE_FROM_CENTER = 3.35;
+const ZONE_FROM_CENTER = 3.35 * TABLE_GROWTH;
 const ZONE_SPACING = 0.42;
 /**
  * Шаг между картами, лежащими стопкой (зона раздачи, собранная взятка): больше толщины карты CARD_T.
@@ -84,7 +84,7 @@ const STACK_STEP = CARD_T * 1.4;
  * Вид сверху: моя рука лежит на столе у моего края, лицом вверх (а не висит на камере) —
  * при переключении вида карты сначала ложатся на стол, потом камера поднимается, и они не прыгают.
  */
-const TABLE_HAND_FROM_CENTER = 5.5;
+const TABLE_HAND_FROM_CENTER = 5.5 * TABLE_GROWTH;
 const TABLE_HAND_SPACING = 0.62;
 const TABLE_HAND_SCALE = 1.15;
 /** Время одной карты при скорости 1 (секунды): отделить от колоды, полёт, пауза после приземления. */
@@ -240,7 +240,7 @@ export class TableView {
     // Слитки заказа: вылетают из кистей игрока (у меня — снизу экрана, из веера).
     this.gold = new GoldBars(stage.scene, (seat) => {
       if (seat === 0) return new THREE.Vector3(0, -1.6, -5).applyMatrix4(this.stage.camera.matrixWorld);
-      return this.handAnchor(seat)?.position.clone() ?? seatPoint(seat, 0, 2, 6.5);
+      return this.handAnchor(seat)?.position.clone() ?? seatPoint(seat, 0, 2, 6.5 * TABLE_GROWTH);
     });
     stage.onFrame((time, delta) => this.update(time, delta));
   }
@@ -379,7 +379,7 @@ export class TableView {
     return {
       // У моего места стопка ближе к центру: на краю стола её закрывал бы мой веер, и карты
       // «улетали» бы за него.
-      position: seat === 0 ? seatPoint(0, -1.2, 0.1, 3.3) : seatPoint(seat, -1.2, 0.1, 5.2),
+      position: seat === 0 ? seatPoint(0, -1.2, 0.1, 3.3 * TABLE_GROWTH) : seatPoint(seat, -1.2, 0.1, 5.2 * TABLE_GROWTH),
       quaternion: lying(SEATS[seat].angle, false),
       scale: 0.8,
     };
@@ -817,7 +817,7 @@ export class TableView {
     const seat = this.deckSeat;
     const yaw = SEATS[seat].angle;
     // Раздаю я — моих рук не видно, а край стола у меня внизу кадра обрезан: тасую ближе к центру.
-    const from = seat === 0 ? 5.6 : SHUFFLE_FROM_CENTER;
+    const from = seat === 0 ? 5.6 * TABLE_GROWTH : SHUFFLE_FROM_CENTER;
     const near = (i: number, side = 0, lift = 0, turn = 0, fromCenter = from): Pose => ({
       position: seatPoint(seat, side, 0.06 + lift + i * 0.036, fromCenter),
       quaternion: lying(yaw + turn, false),

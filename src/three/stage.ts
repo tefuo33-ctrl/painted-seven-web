@@ -10,7 +10,7 @@ import { CameraDirector } from './cameraDirector';
 import { gfx, updateSnap } from './gfx';
 import { buildLocation } from './location';
 import { type Obstacle, type OrbitView, OrbitCamera } from './orbit';
-import { SEATS, buildChairs, buildTable } from './table';
+import { FLOOR_Y, SEATS, SEAT_DISTANCE, buildChairs, buildTable } from './table';
 
 /** Виньетка: края кадра слегка темнеют. */
 const VignetteShader = {
@@ -81,8 +81,16 @@ export interface Stage {
 /** Точка, вокруг которой стоит персонаж в «Гардеробе». */
 /** На сколько окружение повёрнуто вокруг стола (радианы; больше — сильнее на город). */
 /** Вид из-за стола (компьютер): глаза выше и стол наклонён к игроку — карты на столе читаются, веер их не закрывает. */
-const EYE_HEIGHT = 7.0;
-const EYE_DISTANCE = 11.2;
+// Глаза на 10 % ниже прежних (считая от пола), чтобы игрок сидел вровень с соперниками; место
+// отодвинуто вместе с креслами, когда стол стал больше (на столько же, на сколько SEAT_DISTANCE).
+const EYE_DROP = 0.9;
+const eyeHeight = (height: number) => FLOOR_Y + (height - FLOOR_Y) * EYE_DROP;
+const SEAT_SHIFT = SEAT_DISTANCE - 10.34;
+const EYE_HEIGHT = eyeHeight(7.0);
+const EYE_DISTANCE = 11.2 + SEAT_SHIFT;
+/** То же на вертикальном телефоне: дальше и выше, чтобы соседи попадали в кадр. */
+const PHONE_EYE_HEIGHT = eyeHeight(9.6);
+const PHONE_EYE_DISTANCE = 15.0 + SEAT_SHIFT;
 const LOOK_HEIGHT = 0.5;
 /** Выше этой высоты камера оказывается над потолком комнаты (низ потолка — 21 в координатах игры). */
 const CEILING_HIDE_Y = 19;
@@ -181,7 +189,7 @@ export function createStage(container: HTMLElement): Stage {
     // взгляд через стол. В кадре все три соперника: напротив — на 40 % высоты, соседи — у краёв
     // кадра; стол занимает нижнюю половину, ближний край уходит за низ экрана.
     // На вертикальном телефоне садимся дальше и выше, чтобы соседи всё равно попадали в кадр.
-    const eye = new THREE.Vector3(0, THREE.MathUtils.lerp(EYE_HEIGHT, 9.6, narrow), THREE.MathUtils.lerp(EYE_DISTANCE, 15.0, narrow));
+    const eye = new THREE.Vector3(0, THREE.MathUtils.lerp(EYE_HEIGHT, PHONE_EYE_HEIGHT, narrow), THREE.MathUtils.lerp(EYE_DISTANCE, PHONE_EYE_DISTANCE, narrow));
     const look = new THREE.Vector3(0, THREE.MathUtils.lerp(LOOK_HEIGHT, 0.2, narrow), -0.4);
     const pitch = Math.atan2(look.y - eye.y, eye.z - look.z);
     return {
@@ -264,7 +272,7 @@ export function createStage(container: HTMLElement): Stage {
     const aspect = camera.aspect;
     orbit.setView(tableView(aspect), instant);
     orbit.obstacles = tableObstacles;
-    orbit.maxRadius = 12.2; // дальше — балюстрада и колонны
+    orbit.maxRadius = 12.2 + SEAT_SHIFT; // дальше — балюстрада и колонны
     orbit.minHeight = 0.9;
     orbit.maxHeight = 10.5;
     camera.clearViewOffset();

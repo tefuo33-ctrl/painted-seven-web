@@ -5,8 +5,13 @@ import * as THREE from 'three';
 import { createLoader } from './loader';
 import { PALETTE, hex, paintedTexture, smooth } from './gfx';
 
+/**
+ * Во сколько раз стол больше прежнего (1.4): Тим попросил стол на 15 % больше. Вместе со столом
+ * отодвигаются кресла (SEAT_DISTANCE) и растёт раскладка карт и слитков на сукне (умножается на это число).
+ */
+export const TABLE_GROWTH = 1.15;
 /** Во сколько раз стол шире модели в натуральную величину (высота стола прежняя). */
-export const TABLE_SCALE = 1.4;
+export const TABLE_SCALE = 1.4 * TABLE_GROWTH;
 /** Радиус сукна до внутренней стенки борта (что ближе к краю — уже на борту). */
 export const FELT_RADIUS = 5.0 * TABLE_SCALE;
 export const TABLE_RADIUS = 5.85 * TABLE_SCALE;

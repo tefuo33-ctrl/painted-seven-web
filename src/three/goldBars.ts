@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { createLoader } from './loader';
 import { playGoldSound } from '../ui/sound';
-import { METRE, SEATS, seatPoint } from './table';
+import { METRE, SEATS, TABLE_GROWTH, seatPoint } from './table';
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/gold_bar.glb`;
 /** Слиток в 1.2 раза крупнее настоящего (8 см), чтобы его было видно с другого конца стола. */
@@ -20,8 +20,8 @@ const BAR_HEIGHT = 0.024;
 const LAYERS = [4, 3, 2];
 const FLIGHT = 0.6;
 /** Насколько левее игрока и как далеко от центра стола лежит его стопка. */
-const STACK_LEFT = 3.6;
-const STACK_FROM_CENTER = 5.0;
+const STACK_LEFT = 3.6 * TABLE_GROWTH;
+const STACK_FROM_CENTER = 5.0 * TABLE_GROWTH;
 const STAGGER = 0.13;
 
 /**
