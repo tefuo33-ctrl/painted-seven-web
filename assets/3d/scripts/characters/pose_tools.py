@@ -325,21 +325,8 @@ def make(name, keys, frames):
         for f, pz in sorted(keys.items()):
             o.rotation_euler = tuple(math.radians(c) for c in pz.get(j, (0, 0, 0)))
             o.keyframe_insert("rotation_euler", frame=f)
-            if j.startswith("M_thumb_"):
-                # Большой палец держащей руки приподнят над ладонью на толщину веера (ключ «@lift_<сторона>»).
-                o.location = thumb_location(j[-1], pz.get("@lift_" + j[-1], 0))
-                o.keyframe_insert("location", frame=f)
     act.frame_range = (0, frames)
     act.use_frame_range = True
-
-
-THUMB_REST = {"R": (0.06, -0.06, -0.03), "L": (-0.06, -0.06, -0.03)}   # шарнир большого пальца у кисти (м)
-THUMB_LIFT = 0.022   # насколько большой палец держащей руки приподнят над ладонью: под ним веер
-
-
-def thumb_location(side, lift):
-    x, y, z = THUMB_REST[side]
-    return (x + (lift if side == "R" else -lift), y, z)
 
 
 def fing(side, curl, thumb, per=None):
@@ -358,15 +345,7 @@ def mir(t):
     return (t[0], -t[1], -t[2])
 
 
-# Рука с веером (по референсу Тима .debug/refs/hold_cards_*.webp и его просьбе «рука должна держать карты»):
-# карты лежат рубашкой на ладони и прямых пальцах, большой палец прижимает их сверху, по лицу.
-# Было: кулак (85°) — веер стоял перед кулаком и «висел в воздухе».
-HOLD_CURL = 0
-
-
-def hold_hand(side):
-    """Пальцы держащей руки: прямые под веером, большой палец над веером (fit_grip.py → GRIP)."""
-    return fing(side, HOLD_CURL, 0) | {"@lift_" + side: THUMB_LIFT}
+HOLD_CURL = 85     # изгиб пальцев руки с веером: кулак (было 45 — карты висели над пальцами)
 
 
 def keys_of(p, mirrored=False):
@@ -374,18 +353,15 @@ def keys_of(p, mirrored=False):
     holdR = p["holds"] in ("R", "both")
     holdL = p["holds"] in ("L", "both")
     free = p.get("free")
-    # Рука с картами (как на референсе Тима .debug/refs/hold_cards_*.webp): веер лежит на ладони, пальцы
-    # прямые за картами, большой палец прижимает спереди. Веер ставит игра по G.grip (fit_grip.py).
-    k |= hold_hand("R") if holdR else fing("R", 80 if free == "chin" else 10, 30 if free == "chin" else 8)
-    if p["holds"] == "both":
-        k |= fing("L", 85, 30)   # проигрывающий: веер в правой, левая кулаком рядом (прямые пальцы упёрлись бы в стол)
-    else:
-        k |= hold_hand("L") if holdL else fing("L", 80 if free == "chin" else 10, 30 if free == "chin" else 8)
+    # Рука с картами — кулак (как на референсе Тима .debug/refs/hold_cards_*.webp): низ веера зажат в кисти,
+    # пальцы обхватывают его сзади. Веер ставит игра по G.grip (fit_grip.py), без касаний во всех позах.
+    k |= fing("R", HOLD_CURL if holdR else (80 if free == "chin" else 10), 30 if holdR else (30 if free == "chin" else 8))
+    k |= fing("L", HOLD_CURL if holdL else (80 if free == "chin" else 10), 30 if holdL else (30 if free == "chin" else 8))
     if mirrored:
         m = {"M_torso": k["M_torso"]}
         for j, v in k.items():
             if j != "M_torso":
-                m[j[:-1] + ("R" if j.endswith("L") else "L")] = v if isinstance(v, (int, float)) else mir(v)
+                m[j[:-1] + ("R" if j.endswith("L") else "L")] = mir(v)
         k = m
     return k
 
@@ -470,7 +446,7 @@ def build_actions(P, SH, G):
         for name, f, a, c, fingers in (("mid_in", 3, b, k_up, (30, 20)), ("mid_swing", 9, k_up, k_dn, (30, 20)), ("mid_out", 18, k_dn, b, (20, 10))):
             m = TH.get(f"{side}_{name}")
             if m:
-                half = {k: ((a[k] + c.get(k, a[k])) / 2 if isinstance(a[k], (int, float)) else tuple((a[k][i] + c.get(k, a[k])[i]) / 2 for i in range(3))) for k in a}
+                half = {k: tuple((a[k][i] + c.get(k, a[k])[i]) / 2 for i in range(3)) for k in a}
                 keys[f] = half | arm(side, m, m["T"], m["hx"]) | fing(side, *fingers)
         make("throw_" + side.lower(), keys, 24)
 
@@ -484,7 +460,7 @@ def build_actions(P, SH, G):
     # путь кисти — плавная дуга (подъём у корпуса, затем вперёд; возврат над бортиком и вниз у корпуса),
     # пик скорости — в момент броска, как у throw_l/throw_r. Сохранены в pose_data.json → G.throwfree.
     for side, keys in (G.get("throwfree") or {}).items():
-        make("throwfree_" + side.lower(), {int(f): {j: (v if isinstance(v, (int, float)) else tuple(v)) for j, v in k.items()} for f, k in keys.items()}, 40)
+        make("throwfree_" + side.lower(), {int(f): {j: tuple(v) for j, v in k.items()} for f, k in keys.items()}, 40)
 
     def sh(key, T, hx=0, hy=0, cl=15, tl=0, cr=None, tr=None):
         s = SH[key]
@@ -595,8 +571,6 @@ def export(objects):
     for o in sc.objects:
         if o.type == 'EMPTY' and o.name.startswith("M_"):
             o.rotation_euler = (0, 0, 0)
-    for s in "RL":
-        sc.objects[f"M_thumb_{s}"].location = THUMB_REST[s]
     out = os.path.join(bm.ASSETS, "export", "characters", "male_base")
     for objs in objects.values():
         for o in objs:
