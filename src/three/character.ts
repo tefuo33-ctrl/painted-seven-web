@@ -297,14 +297,17 @@ function skinJoints(scene: THREE.Object3D): void {
  */
 interface Grip {
   fan: {
-    base: { R: number[]; L: number[] };
-    eyes: number[];
-    front: number;
+    /** Низ веера на ладони (локально к кисти). */
+    pivot: { R: number[]; L: number[] };
+    /** Нормаль ладони (локально к кисти): лицо веера смотрит туда. */
+    normal: { R: number[]; L: number[] };
     tilt_in: number;
     step: number;
     max_spread: number;
     bury: number;
     gap: number;
+    /** Толщина карты веера, метры модели. */
+    thickness: number;
     cardScale: number;
   };
   deck: { axisX: number[]; axisY: number[]; axisZ: number[]; origin: number[]; step: number[]; cardScale: number };
@@ -554,7 +557,8 @@ export class Character {
   // Временные объекты для fanPose / deckPose: каждый кадр ничего не создаём, кроме результата.
   private scaleTemp = new THREE.Vector3();
   private fanPivot = new THREE.Vector3();
-  private fanEyes = new THREE.Vector3();
+  private fanQuat = new THREE.Quaternion();
+  private deckStep = new THREE.Vector3();
   private fanAxis = new THREE.Vector3();
   private fanNormal = new THREE.Vector3();
   private fanAcross = new THREE.Vector3();
@@ -819,10 +823,11 @@ export class Character {
   }
 
   /**
-   * Карта `index` из `count` в веере у кулака руки, что держит карты (как на фото Тима): лицо веера
-   * смотрит прямо на глаза держащего, веер прижат к кулаку с его стороны, низ уходит в кулак; пальцы
-   * сквозь карты не проходят. Повторяет fit_grip.py → fan_matrices (там проверено без касаний во всех
-   * позах, при 1–9 картах). null — модель или хват ещё не загрузились.
+   * Карта `index` из `count` в веере на ладони руки, что держит карты (как на фото Тима): карты лежат
+   * рубашкой на ладони, пальцы прямые за ними, большой палец прижимает спереди; лицо веера — по нормали
+   * ладони (она повёрнута к глазам держащего). Веер жёстко связан с кистью — в руке, а не в воздухе.
+   * Повторяет fit_grip.py → fan_matrices (там проверено без касаний во всех позах, при 1–9 картах).
+   * null — модель или хват ещё не загрузились.
    */
   fanPose(index: number, count: number): CardPose | null {
     if (!grip || this.joints.size === 0) return null;
@@ -830,12 +835,9 @@ export class Character {
     const side = this.fanSide;
     const hand = this.joint(side === 'L' ? 'M_hand_L' : 'M_hand_R');
     const metre = this.root.getWorldScale(this.scaleTemp).x; // единиц игры в метре модели
-    const base = hand.localToWorld(this.fanPivot.fromArray(g.base[side]));
-    const eyes = this.root.localToWorld(this.fanEyes.fromArray(g.eyes));
-    // Лицом прямо к глазам держащего; точка хвата — у кулака, со стороны глаз.
-    const normal = this.fanNormal.subVectors(eyes, base).normalize();
-    const pivot = base.addScaledVector(normal, g.front * metre);
-    // Веер стоит вертикально в плоскости лица и чуть наклонён к середине тела.
+    const pivot = hand.localToWorld(this.fanPivot.fromArray(g.pivot[side]));
+    const normal = this.fanNormal.fromArray(g.normal[side]).applyQuaternion(hand.getWorldQuaternion(this.fanQuat)).normalize();
+    // Веер стоит «вверх» в плоскости ладони и чуть наклонён к середине тела.
     const axis = this.fanAxis
       .copy(UP)
       .addScaledVector(normal, -UP.dot(normal))
@@ -847,7 +849,8 @@ export class Character {
     const angle = count > 1 ? (-spread / 2 + (spread * index) / (count - 1)) * DEG : 0;
     const quaternion = new THREE.Quaternion().setFromRotationMatrix(basis).multiply(this.fanTwist.setFromAxisAngle(AXIS_Z, angle));
     const height = 1.5 * g.cardScale; // высота карты в единицах игры (CARD_H × размер)
-    const offset = new THREE.Vector3(0, height / 2 - g.bury * metre, (index - (count - 1) / 2) * g.gap * metre).applyQuaternion(quaternion);
+    // Первая карта лежит на ладони, следующие — поверх неё, каждая на gap дальше от ладони.
+    const offset = new THREE.Vector3(0, height / 2 - g.bury * metre, (g.thickness / 2 + index * g.gap) * metre).applyQuaternion(quaternion);
     return { position: offset.add(pivot), quaternion, scale: g.cardScale };
   }
 
@@ -867,7 +870,7 @@ export class Character {
     hand.getWorldQuaternion(this.fanTwist);
     const quaternion = this.fanTwist.clone().multiply(new THREE.Quaternion().setFromRotationMatrix(local));
     const position = hand.localToWorld(
-      this.fanPivot.fromArray(g.origin).addScaledVector(this.fanEyes.fromArray(g.step), index + 0.5),
+      this.fanPivot.fromArray(g.origin).addScaledVector(this.deckStep.fromArray(g.step), index + 0.5),
     ).clone();
     return { position, quaternion, scale: g.cardScale };
   }
