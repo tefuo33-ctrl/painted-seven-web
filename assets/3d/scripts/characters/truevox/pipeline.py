@@ -1,0 +1,196 @@
+"""Вокселизация персонажа целиком: сетка → занятость → цвет → части тела → материалы → суставы → метрики.
+
+Запуск (обычный Python 3 с numpy и scipy, вне Blender):
+    python pipeline.py            # все пресеты
+    python pipeline.py balanced   # один
+Перед этим кэш меша: export_mesh.py в Blender (FBX → npz).
+Результат: data/purple_suit_<пресет>.npz (кубики) и data/purple_suit.json (пивоты, палитра, метрики).
+Каждый пресет считается заново из оригинала.
+"""
+import json
+import os
+import sys
+import time
+import warnings
+
+import numpy as np
+from scipy import ndimage as nd
+from scipy.spatial import cKDTree
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import config as C                       # noqa: E402
+import segment as S                      # noqa: E402
+from voxelize import load_mesh, surface_samples, voxelize   # noqa: E402
+
+warnings.filterwarnings("ignore", category=RuntimeWarning)
+
+
+def srgb_to_lab(c):
+    c = np.asarray(c, float) / 255.0
+    lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    M = np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]])
+    xyz = lin @ M.T / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+
+
+def joint_fill(occ, seg, piv, origin, pitch):
+    """Шар внутри сустава: кубики родителя в шаре вокруг шарнира копируются ребёнку. В покое они целиком
+    внутри тела (не видны); при сгибе закрывают щель. Радиус — расстояние от шарнира до поверхности − ½ кубика."""
+    inside = nd.distance_transform_edt(occ) * pitch
+    out = {}
+    shape = occ.shape
+    xs = origin[0] + (np.arange(shape[0]) + 0.5) * pitch
+    ys = origin[1] + (np.arange(shape[1]) + 0.5) * pitch
+    zs = origin[2] + (np.arange(shape[2]) + 0.5) * pitch
+    for ci, (child, parent) in enumerate(S.SEGMENTS):
+        if parent is None:
+            continue
+        p = np.array(piv[child])
+        ijk = np.clip(((p - np.array(origin)) / pitch).astype(int), 0, np.array(shape) - 1)
+        r = inside[tuple(ijk)] - pitch * 0.5
+        if r < pitch:
+            continue
+        lo = np.maximum(ijk - int(r / pitch) - 1, 0)
+        hi = np.minimum(ijk + int(r / pitch) + 2, shape)
+        sub = np.s_[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]
+        X, Y, Z = np.meshgrid(xs[sub[0]], ys[sub[1]], zs[sub[2]], indexing="ij")
+        ball = ((X - p[0]) ** 2 + (Y - p[1]) ** 2 + (Z - p[2]) ** 2 <= r * r) & occ[sub] & \
+            (seg[sub] == S.SEG_INDEX[parent]) & (inside[sub] >= pitch * 1.5)
+        idx = np.argwhere(ball) + lo
+        if len(idx):
+            out[child] = idx
+    return out
+
+
+def run_preset(name, mesh, samples_cache):
+    V, T, UV, tex = mesh
+    pitch = C.PRESETS[name]
+    og, shape = C.grid(pitch)
+    on, pn = C.to_native(og, pitch)
+    t = time.time()
+    smp = surface_samples(V, T, UV, tex, pn / C.SAMPLE[name])
+    r = voxelize(V, T, UV, tex, on, pn, shape, C.SUB[name], C.FILL, smp)
+    occ, idx = r["occ"], r["idx"]
+    seg, XYZ = S.segment(occ, og, pitch)
+    centers = np.stack([X[occ] for X in XYZ], 1)
+    segv = seg[occ]
+    color = r["color"].copy()
+    exposed = r["exposed"]
+    mat = S.classify(color, centers, segv)
+    # воротник и галстук выше шеи — у туловища (иначе крутились бы вместе с головой)
+    head_i, torso_i = S.SEG_INDEX["head"], S.SEG_INDEX["torso"]
+    move = (segv == head_i) & np.isin(mat, ["shirt", "jacket", "tie"]) & exposed
+    segv[move] = torso_i
+    seg[tuple(idx[move].T)] = torso_i
+    # внутренние кубики: материал и цвет ближайшего наружного той же части тела
+    for si in np.unique(segv):
+        own = segv == si
+        ex = np.flatnonzero(exposed & own)
+        inner = np.flatnonzero(~exposed & own)
+        if len(inner) == 0:
+            continue
+        if len(ex) == 0:
+            ex = np.flatnonzero(exposed)
+        _, nn = cKDTree(idx[ex]).query(idx[inner], workers=-1)
+        mat[inner] = mat[ex[nn]]
+        color[inner] = color[ex[nn]]
+    mat_i = np.array([S.MATERIALS.index(m) for m in mat], np.int16)
+    # ручные поправки
+    mat_grid = np.full(shape, -1, np.int16)
+    mat_grid[occ] = mat_i
+    n_over = S.apply_overrides(os.path.join(C.DATA, C.NAME + "_overrides.json"), seg, mat_grid, XYZ)
+    segv = seg[occ]
+    mat_i = mat_grid[occ]
+    piv = S.pivots(occ, seg, XYZ, pitch)
+    fill = joint_fill(occ, seg, piv, og, pitch)
+    # палитра без усреднения: точные цвета текселей
+    pal, ci = np.unique(color, axis=0, return_inverse=True)
+    metrics = measure(r, smp, og, pitch, on, pn, shape, color)
+    print(f"{name}: {occ.sum()} кубиков ({exposed.sum()} снаружи), цветов {len(pal)}, поправок {n_over}, "
+          f"{time.time() - t:.1f} с", metrics)
+    os.makedirs(C.DATA, exist_ok=True)
+    fill_arr = np.array([(S.SEG_INDEX[k], *v) for k, vs in fill.items() for v in vs], np.int16).reshape(-1, 4)
+    np.savez_compressed(os.path.join(C.DATA, f"{C.NAME}_{name}.npz"),
+                        ijk=idx.astype(np.int16), color=ci.ravel().astype(np.int32), palette=pal.astype(np.uint8),
+                        material=mat_i, segment=segv.astype(np.int16), exposed=exposed,
+                        joint_fill=fill_arr, origin=np.array(og), voxel=np.array(pitch), shape=np.array(shape))
+    return {"voxel_m": pitch, "origin_m": og, "shape": shape, "voxels": int(occ.sum()),
+            "exposed": int(exposed.sum()), "colors": int(len(pal)), "pivots_m": piv, "metrics": metrics,
+            "overrides_applied": n_over,
+            "material_counts": {m: int((mat_i == i).sum()) for i, m in enumerate(S.MATERIALS)},
+            "segment_counts": {n: int((segv == i).sum()) for i, (n, _) in enumerate(S.SEGMENTS)}}
+
+
+def measure(r, smp, og, pitch, on, pn, shape, color):
+    """Метрики против оригинала: IoU силуэтов (5 видов), разница цвета (ΔE), расстояние поверхностей (мм)."""
+    occ = r["occ"]
+    occ_f = r["occ_fine"]
+    sub = round(occ_f.shape[0] / occ.shape[0])
+    up = occ.repeat(sub, 0).repeat(sub, 1).repeat(sub, 2)
+    iou = {}
+    for view, ax in (("front", 1), ("back", 1), ("left", 0), ("right", 0), ("top", 2)):
+        a = occ_f.any(ax)
+        b = up.any(ax)
+        iou[view] = round(float((a & b).sum() / max((a | b).sum(), 1)), 4)
+    iou["volume_3d"] = round(float((occ_f & up).sum() / max((occ_f | up).sum(), 1)), 4)
+    # цвет: каждая точка поверхности оригинала против цвета ближайшего наружного кубика
+    pts, cols = smp
+    pts_g = (pts - np.array(C.CENTER)) * C.SCALE
+    ex_idx = r["idx"][r["exposed"]]
+    ex_c = np.asarray(og) + (ex_idx + 0.5) * pitch
+    tree = cKDTree(ex_c)
+    sel = np.random.default_rng(0).choice(len(pts_g), size=min(400000, len(pts_g)), replace=False)
+    sel = sel[pts_g[sel, 2] >= 0]                # без постамента
+    _, nn = tree.query(pts_g[sel], workers=-1)
+    de = np.linalg.norm(srgb_to_lab(cols[sel]) - srgb_to_lab(color[r["exposed"]][nn]), axis=1)
+    # поверхность кубиков: точки на наружных гранях (3×3 на грань)
+    occp = np.pad(occ, 1)
+    fpts = []
+    g = (np.arange(3) + 0.5) / 3
+    for ax in range(3):
+        for s in (-1, 1):
+            nb = np.roll(occp, -s, ax)[1:-1, 1:-1, 1:-1]
+            f = np.argwhere(occ & ~nb).astype(float) + 0.5
+            f[:, ax] += 0.5 * s
+            u, v = [a for a in range(3) if a != ax]
+            for a in g:
+                for b in g:
+                    q = f.copy()
+                    q[:, u] += a - 0.5
+                    q[:, v] += b - 0.5
+                    fpts.append(q)
+    fpts = np.asarray(og) + np.concatenate(fpts) * pitch
+    # подошвы (z = 0): у оригинала там постамент, отрезанный по полу, — сравнивать не с чем
+    fpts = fpts[fpts[:, 2] > 1e-6]
+    d1, _ = cKDTree(fpts).query(pts_g[sel], workers=-1)          # оригинал → кубики
+    d2, _ = cKDTree(pts_g[pts_g[:, 2] >= -pitch]).query(fpts, workers=-1)   # кубики → оригинал
+    mm = lambda a: round(float(a) * 1000, 1)
+    return {"silhouette_iou": iou,
+            "color_delta_e": {"mean": round(float(de.mean()), 2), "median": round(float(np.median(de)), 2),
+                              "p95": round(float(np.percentile(de, 95)), 2)},
+            "surface_distance_mm": {"orig_to_vox_mean": mm(d1.mean()), "orig_to_vox_p95": mm(np.percentile(d1, 95)),
+                                    "vox_to_orig_mean": mm(d2.mean()), "vox_to_orig_p95": mm(np.percentile(d2, 95)),
+                                    "hausdorff": mm(max(d1.max(), d2.max()))},
+            "odd_parity_columns": int(r["odd_columns"])}
+
+
+def main(names):
+    mesh = load_mesh(C.MESH_NPZ)
+    meta_path = os.path.join(C.DATA, C.NAME + ".json")
+    meta = json.load(open(meta_path, encoding="utf-8")) if os.path.exists(meta_path) else {}
+    meta.update({"name": C.NAME, "source": "assets/3d/tripo-source/purple-suit/tripo_purple_suit.fbx",
+                 "units": "метры игры, стопы на z = 0, лицом к −y, x > 0 — левая сторона персонажа",
+                 "tripo_to_game": {"center": C.CENTER, "scale": C.SCALE},
+                 "segments": [{"name": n, "parent": p} for n, p in S.SEGMENTS],
+                 "modules": S.MODULES, "materials": S.MATERIALS, "accessories": sorted(S.ACCESSORIES),
+                 "landmarks_m": S.LANDMARKS, "default_preset": C.DEFAULT_PRESET})
+    meta.setdefault("presets", {})
+    for n in names:
+        meta["presets"][n] = run_preset(n, mesh, None)
+    with open(meta_path, "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=1)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:] or list(C.PRESETS))
