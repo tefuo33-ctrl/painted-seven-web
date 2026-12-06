@@ -4,8 +4,8 @@
         --python assets/3d/scripts/characters/truevox/export.py
 
 Для каждого пресета: собрать (build.py) → GLB → дописать анимации игры (из male_base.glb: только повороты
-шарниров — у нового персонажа свои точки шарниров) → manifest purple_suit.json в формате male_base.json.
-Затем: node scripts/optimize-models.mjs public/models/characters/purple_suit*.glb
+шарниров — у нового персонажа свои точки шарниров) → manifest <имя>.json в формате male_base.json.
+Персонаж — TV_CHAR (см. config.py). Затем: node scripts/optimize-models.mjs public/models/characters/<имя>*.glb
 """
 import json
 import os
@@ -101,20 +101,29 @@ def manifest(objects_by_preset, meta):
     piv = info["pivots_m"]
     items = []
     for key, objs in objects.items():
-        items.append({"item": key, "objects": [o.name for o in objs], "default": not key.startswith("face_")
-                      or key == "face_neutral", "tint": []})
+        it = {"item": key, "objects": [o.name for o in objs], "default": not key.startswith("face_")
+              or key == "face_neutral", "tint": []}
+        for pose in ("standing", "seated"):            # вариант вещи только для одной позы (юбка девушки)
+            if key.endswith("_" + pose):
+                it["pose"] = pose
+        items.append(it)
     mods = {}
+    by_material = {m for ms in S.MATERIAL_MODULES.values() for m in ms}
     for mod, segs in S.MODULES.items():
         mods[mod] = sorted(o.name for k, objs in objects.items() if not k.startswith("face_") for o in objs
-                           if o.name.split("__")[1] in segs and k.split("_", 1)[1] not in S.ACCESSORIES)
-    mods["accessories"] = sorted(o.name for k, objs in objects.items() for o in objs
-                                 if k.split("_", 1)[1] in S.ACCESSORIES)
+                           if o.name.split("__")[1] in segs and k.split("_", 1)[1] not in by_material and
+                           not any(k.split("_", 1)[1].startswith(m + "_") for m in by_material))
+    for mod, materials in S.MATERIAL_MODULES.items():
+        mods[mod] = sorted(o.name for k, objs in objects.items() for o in objs
+                           if k.split("_", 1)[1] in materials or
+                           any(k.split("_", 1)[1].startswith(m + "_") for m in materials))
     wear = [k for k in objects if not k.startswith("face_")] + ["face_neutral"]
     return {
         "units": "метры, стопы на z = 0 (glTF: y = 0), лицом к -Y (glTF: +Z)",
         "kind": "truevox",
         "voxel_m": info["voxel_m"],
-        "segments": [{"name": n, "parent": p, "pivot_m": list(piv[n])} for n, p in S.SEGMENTS],
+        "segments": [dict({"name": n, "parent": p, "pivot_m": list(piv[n])},
+                          **({"rest_rotation_xyzw": REST[n]} if n in REST else {})) for n, p in S.SEGMENTS],
         "hip_m": piv["thigh_L"][2],
         "items": items,
         "modules": mods,
@@ -125,11 +134,11 @@ def manifest(objects_by_preset, meta):
                         "voxels": meta["presets"][p]["voxels"], "metrics": meta["presets"][p]["metrics"]}
                     for p in FILES if p in meta["presets"]},
         "default_preset": C.DEFAULT_PRESET,
-        "notes": "Настоящие воксели по модели Tripo (assets/3d/scripts/characters/truevox). Цвет — в вершинах, "
-                 "материалы белые, перекраски нет. Вещи не утапливать слоями: это одна сплошная поверхность. "
-                 "Шарниры — те же имена, что у male_base; точки шарниров свои (руки уже, ноги короче): "
-                 "в анимациях только повороты. Глаза за очками не рисуются (у лиц эмоций только брови и рот).",
+        "notes": S.CHAR.NOTES,
     }
+
+
+REST = {}
 
 
 def main():
@@ -142,10 +151,15 @@ def main():
             bpy.data.objects.remove(o, do_unlink=True)
         for me in list(bpy.data.meshes):
             bpy.data.meshes.remove(me)
-        col = bpy.data.collections.get("PurpleSuit") or bpy.data.collections.new("PurpleSuit")
+        col = bpy.data.collections.get(S.CHAR.ROOT_NAME) or bpy.data.collections.new(S.CHAR.ROOT_NAME)
         if col.name not in bpy.context.scene.collection.children:
             bpy.context.scene.collection.children.link(col)
         root, joints, objects = build(preset, col=col)
+        if preset == C.DEFAULT_PRESET:                 # поворот шарниров в покое (glTF: x, y, z, w; y — вверх)
+            for n, e in joints.items():
+                if e.rotation_mode == "QUATERNION":
+                    q = e.rotation_quaternion
+                    REST[n] = [round(q.x, 6), round(q.z, 6), round(-q.y, 6), round(q.w, 6)]
         by_preset[preset] = {k: [type("O", (), {"name": o.name})() for o in v] for k, v in objects.items()}
         bpy.ops.object.select_all(action="DESELECT")
         for o in col.objects:

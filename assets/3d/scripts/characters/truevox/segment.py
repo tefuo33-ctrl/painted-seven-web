@@ -5,10 +5,15 @@
 через суставы; где граница на оригинале не видна (пальцы у кисти-«варежки»), она взята из раскладки пальцев
 скелета и правится вручную в data/<имя>_overrides.json.
 """
+import importlib
 import json
 import os
+import sys
 
 import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import config as C  # noqa: E402
 
 # Шарниры: имя, родитель (как SEGMENTS в blocky_male.py). Порядок = номер части в данных.
 SEGMENTS = [
@@ -32,66 +37,23 @@ MODULES = {
                                                            "finger3", "finger4", "thumb")],
     "lower_body": ["pelvis", "thigh_L", "thigh_R", "shin_L", "shin_R", "foot_L", "foot_R"],
 }
-# Материалы; аксессуары — отдельный модуль (очки, галстук, платок в кармане).
-MATERIALS = ["skin", "hair", "glasses", "jacket", "shirt", "tie", "pocket_square", "trousers", "shoes"]
-ACCESSORIES = {"glasses", "tie", "pocket_square"}
 
-# Ориентиры анатомии модели (метры игры; x > 0 — левая сторона персонажа, лицо к −y).
-LANDMARKS = {
-    "neck_z": 1.20,        # низ шеи: выше — голова (кроме воротника рубашки и пиджака)
-    "armpit_z": 0.97,      # подмышка: ниже руки — отдельные куски
-    "arm_split_x": 0.215,  # выше подмышки рука — всё, что дальше от середины
-    "elbow_z": 0.89,
-    "wrist_z": 0.675,      # верх кисти (ниже — кожа кисти; манжета — у предплечья)
-    "knuckle_z": 0.60,     # костяшки: ниже — пальцы
-    "thumb_inner_x": 0.255,  # большой палец — внутренняя сторона кисти (ближе к телу)
-    "thumb_z": 0.59,
-    "waist_z": 0.70,       # шарнир туловища (поясница)
-    "pelvis_z": 0.60,
-    "crotch_z": 0.49,
-    "hip_z": 0.50,
-    "knee_z": 0.27,
-    "ankle_z": 0.06,
-}
-
-
-def _hex(c):
-    return "#%02x%02x%02x" % tuple(int(v) for v in c)
+# Своё у каждого персонажа (char_<имя>.py): ориентиры, материалы, раскраска, модули по материалу.
+CHAR = importlib.import_module("char_" + C.NAME)
+MATERIALS = CHAR.MATERIALS
+MATERIAL_MODULES = CHAR.MATERIAL_MODULES
+ACCESSORIES = set(CHAR.MATERIAL_MODULES.get("accessories", []))
+LANDMARKS = CHAR.LANDMARKS
 
 
 def classify(color, centers, seg):
     """Материал наружного кубика по цвету и части тела (цвет текстуры sRGB 0…255)."""
-    r, g, b = (color[:, i].astype(float) for i in range(3))
-    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
-    x, y, z = centers.T
-    head = seg == SEG_INDEX["head"]
-    arm = np.isin(seg, [SEG_INDEX[n] for n in MODULES["arms"]])
-    leg = np.isin(seg, [SEG_INDEX[n] for n in ("thigh_L", "thigh_R", "shin_L", "shin_R", "foot_L", "foot_R")])
-    skin = (r > 150) & (g > 95) & (r > b + 50) & (g > b + 20)
-    grey = (np.max(color, 1).astype(float) - np.min(color, 1)) < 30
-    white = ((lum > 150) | ((lum > 105) & grey)) & ~skin        # рубашка и манжеты (в тени — серые)
-    navy = (b > r + 4) & (lum < 120)
-    dark = lum < 45
-    mat = np.full(len(color), "jacket", dtype=object)
-    # голова: кожа / очки / волосы
-    hair = head & ~skin
-    glasses = head & (y < -0.10) & (z > 1.37) & (z < 1.49) & (lum < 110) & ~skin
-    mat[hair] = "hair"
-    mat[glasses] = "glasses"
-    mat[head & skin] = "skin"
-    mat[head & white & (z < 1.25)] = "shirt"       # уголки воротника у шеи
-    # туловище, таз, руки
-    body = ~head & ~leg
-    mat[body & white] = "shirt"
-    mat[body & navy & (np.abs(x) < 0.07)] = "tie"
-    mat[body & skin] = "skin"
-    pocket = body & white & (x > 0.05) & (x < 0.2) & (z > 0.95) & (z < 1.1) & (y < -0.05)
-    mat[pocket] = "pocket_square"
-    # ноги
-    mat[leg] = "trousers"
-    mat[leg & (z < 0.06) & dark] = "shoes"
-    mat[leg & (z < 0.04)] = "shoes"
-    return mat
+    return CHAR.classify(color, centers, seg, SEG_INDEX, MODULES)
+
+
+def fixup(segv, mat, exposed, centers):
+    """Перенос кубиков между частями после раскраски (воротник — к туловищу, манжета — к предплечью и т. п.)."""
+    return CHAR.fixup(segv, mat, exposed, centers, SEG_INDEX)
 
 
 def segment(occ, origin, pitch):
@@ -116,23 +78,23 @@ def segment(occ, origin, pitch):
         from scipy import ndimage as nd
         arm = np.zeros(shape, bool)
         for k in range(shape[2]):
-            if zs[k] >= L["armpit_z"] or zs[k] < L["crotch_z"]:
+            if zs[k] >= L["armpit_z"] or zs[k] < L["arm_min_z"]:
                 continue
             lab, n = nd.label(occ[:, :, k])
-            mid = set(np.unique(lab[np.abs(xs) < 0.05, :][:, :]).tolist()) - {0}
+            mid = set(np.unique(lab[np.abs(xs) < L["mid_half_x"], :][:, :]).tolist()) - {0}
             for l in range(1, n + 1):
                 if l not in mid:
                     arm[:, :, k] |= lab == l
             # кусок, где рука срослась с телом: режем по arm_split_x + 0.02
-            arm[:, :, k] |= (occ[:, :, k] & (np.abs(xs)[:, None] >= L["arm_split_x"] + 0.02)) & (zs[k] > 0.6)
+            arm[:, :, k] |= (occ[:, :, k] & (np.abs(xs)[:, None] >= L["arm_split_x"] + 0.02)) & (zs[k] > L["arm_merge_min_z"])
     except ImportError:
-        arm = (AX >= L["arm_split_x"] + 0.02) & (Z < L["armpit_z"]) & (Z >= L["crotch_z"])
+        arm = (AX >= L["arm_split_x"] + 0.02) & (Z < L["armpit_z"]) & (Z >= L["arm_min_z"])
     arm |= (AX >= L["arm_split_x"]) & (Z >= L["armpit_z"]) & (Z < L["neck_z"])
     arm &= occ
     put(arm & (Z >= L["elbow_z"]), "upperarm_")
     put(arm & (Z < L["elbow_z"]) & (Z >= L["wrist_z"]), "forearm_")
     hand = arm & (Z < L["wrist_z"])
-    thumb = hand & (AX < L["thumb_inner_x"]) & (Z >= L["thumb_z"])
+    thumb = CHAR.thumb_mask(hand, X, Y, Z, AX, L)
     put(thumb, "thumb_")
     fingers = hand & ~thumb & (Z < L["knuckle_z"])
     put(hand & ~thumb & ~fingers, "hand_")
@@ -170,10 +132,12 @@ def pivots(occ, seg, XYZ, pitch):
 
     P = {"pelvis": (0.0, 0.0, L["pelvis_z"]), "torso": (0.0, 0.0, L["waist_z"])}
     hx, hy = center(["head"], L["neck_z"], L["neck_z"] + 0.06)
+    if "head_xy" in L:                       # середина шеи задана (длинные волосы сзади сдвигают середину головы)
+        hx, hy = L["head_xy"]
     P["head"] = (hx, hy, L["neck_z"])
     for s in ("L", "R"):
         ax, ay = center([f"upperarm_{s}"], L["elbow_z"], L["armpit_z"] + 0.06)
-        P[f"upperarm_{s}"] = (ax, ay, 1.10)
+        P[f"upperarm_{s}"] = (ax, ay, L["shoulder_z"])
         ex, ey = center([f"upperarm_{s}", f"forearm_{s}"], L["elbow_z"] - 0.04, L["elbow_z"] + 0.04)
         P[f"forearm_{s}"] = (ex, ey, L["elbow_z"])
         wx, wy = center([f"forearm_{s}", f"hand_{s}"], L["wrist_z"] - 0.03, L["wrist_z"] + 0.03)
@@ -208,3 +172,28 @@ def apply_overrides(path, seg, mat_grid, XYZ):
             mat_grid[m] = MATERIALS.index(rule["material"])
         n += int(m.sum())
     return n
+
+
+def arm_frames(piv):
+    """Наклон рук в покое (char_<имя>.ARM_REST_TILT): поворот, переводящий «рука висит прямо вниз» в руку
+    персонажа (плечо → запястье). Руки записываются выпрямленными в системе плеча, а этот поворот — поворот
+    шарнира плеча в покое. Анимации задают поворот плеча сами (как у male_base) — руки идут как у мужчины."""
+    if not getattr(CHAR, "ARM_REST_TILT", False):
+        return {}
+    out = {}
+    for s in ("L", "R"):
+        d = np.array(piv[f"hand_{s}"]) - np.array(piv[f"upperarm_{s}"])
+        d /= np.linalg.norm(d)
+        down = np.array([0.0, 0.0, -1.0])
+        axis = np.cross(down, d)
+        sn, cs = np.linalg.norm(axis), float(down @ d)
+        if sn < 1e-9:
+            continue
+        k = axis / sn
+        K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+        Rm = np.eye(3) + sn * K + (1 - cs) * K @ K
+        for n, _ in SEGMENTS:
+            if n.endswith("_" + s) and n.split("_")[0] in ("upperarm", "forearm", "hand", "finger1", "finger2",
+                                                         "finger3", "finger4", "thumb"):
+                out[n] = Rm
+    return out

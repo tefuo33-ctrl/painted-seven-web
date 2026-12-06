@@ -1,4 +1,5 @@
-"""Сборка кадров compare.py в картинки assets/3d/previews/characters/purple_suit_compare*.png (с метриками)."""
+"""Сборка кадров compare.py, emotions_sheet.py и seated_render.py в картинки assets/3d/previews/characters/
+<имя>_compare.png, _compare_head.png, _emotions.png, _seated.png (с метриками). Персонаж — TV_CHAR."""
 import json
 import os
 import sys
@@ -9,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import config as C  # noqa: E402
 
-SRC = os.path.join(C.CACHE, "compare")
+SRC = os.path.join(C.CACHE, "compare", C.NAME)
 DST = os.path.join(C.REPO, "assets", "3d", "previews", "characters")
 VIEWS = [("front", "спереди"), ("back", "сзади"), ("left", "слева"), ("right", "справа"),
          ("perspective", "перспектива")]
@@ -21,7 +22,7 @@ meta = json.load(open(os.path.join(C.DATA, C.NAME + ".json"), encoding="utf-8"))
 
 def label(row):
     if row == "original":
-        return "650 тыс. треугольников, текстура 2000²"
+        return f"{C.CHAR.get('triangles', '650 тыс.')} треугольников, текстура 2000²"
     p = meta["presets"][row]
     m = p["metrics"]
     s, dist, de = m["silhouette_iou"], m["surface_distance_mm"], m["color_delta_e"]
@@ -85,6 +86,51 @@ def faces():
     sheet.save(os.path.join(DST, C.NAME + "_compare_head.png"))
 
 
+EMO_RU = {"neutral": "спокойное", "blink": "моргание", "smile": "улыбка", "laugh": "смех", "angry": "злость",
+          "sad": "грусть", "surprised": "удивление", "smirk": "ухмылка", "unimpressed": "скука",
+          "furious": "ярость", "shocked": "испуг", "confident": "уверенность"}
+
+
+def emotions():
+    src = os.path.join(C.CACHE, "emotions", C.NAME)
+    if not os.path.isdir(src):
+        return
+    names = [n for n in EMO_RU if os.path.exists(os.path.join(src, n + ".png"))]
+    t, cols = 300, 6
+    rows = (len(names) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * t, rows * (t + 34) + 50), (40, 40, 44))
+    d = ImageDraw.Draw(sheet)
+    d.text((10, 12), "Эмоции на голове Balanced (2 см). Глаза, веки и рот — части лица; моргание — как в игре",
+           font=font(20), fill=(230, 230, 230))
+    for n, name in enumerate(names):
+        x, y = (n % cols) * t, 50 + (n // cols) * (t + 34)
+        sheet.paste(Image.open(os.path.join(src, name + ".png")).convert("RGB").resize((t, t), Image.LANCZOS), (x, y))
+        d.text((x + t // 2, y + t + 16), EMO_RU[name], font=font(20), fill=(255, 255, 255), anchor="mm")
+    sheet.save(os.path.join(DST, C.NAME + "_emotions.png"))
+
+
+def seated():
+    src = os.path.join(C.CACHE, "seated")
+    shots = [("rest_front", "сидит, спереди"), ("rest_side", "сбоку"), ("rest_back34", "сзади"),
+             ("rest_player", "из-за стола (камера игрока)"), ("look_side", "голова: к картам и вбок, сбоку"),
+             ("look_player", "голова: к картам и вбок")]
+    if not os.path.exists(os.path.join(src, f"{C.NAME}_rest_front.png")):
+        return
+    t = 420
+    sheet = Image.new("RGB", (3 * t, 2 * (t + 34) + 50), (40, 40, 44))
+    d = ImageDraw.Draw(sheet)
+    d.text((10, 12), "На стуле игры (посадка как в игре, Balanced): юбка — вариант «сидя», руки в покое",
+           font=font(20), fill=(230, 230, 230))
+    for n, (key, name) in enumerate(shots):
+        x, y = (n % 3) * t, 50 + (n // 3) * (t + 34)
+        sheet.paste(Image.open(os.path.join(src, f"{C.NAME}_{key}.png")).convert("RGB").resize((t, t), Image.LANCZOS),
+                    (x, y))
+        d.text((x + t // 2, y + t + 16), name, font=font(19), fill=(255, 255, 255), anchor="mm")
+    sheet.save(os.path.join(DST, C.NAME + "_seated.png"))
+
+
 full()
 faces()
+emotions()
+seated()
 print("OK")

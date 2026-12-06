@@ -1,7 +1,7 @@
 """Сравнение «оригинал Tripo ↔ воксели»: спереди, сзади, слева, справа, в перспективе — для всех пресетов.
 
     blender -b --factory-startup --python assets/3d/scripts/characters/truevox/compare.py
-Кадры — в CACHE/compare/<объект>_<вид>.png; сборка в одну картинку — compose_compare.py (обычный Python).
+Персонаж — TV_CHAR (config.py). Кадры — в CACHE/compare/<имя>/<объект>_<вид>.png; сборка в одну картинку — compose_compare.py (обычный Python).
 Одинаковые камера, свет и фон для всех; оригинал — с его текстурами, срезан по полу (без постамента).
 """
 import math
@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 exec(open(os.path.join(HERE, "build.py"), encoding="utf-8").read())
 
-OUT = os.path.join(C.CACHE, "compare")
+OUT = os.path.join(C.CACHE, "compare", C.NAME)
 VIEWS = {"front": (0, -1, 0), "back": (0, 1, 0), "left": (1, 0, 0), "right": (-1, 0, 0),
          "perspective": (0.75, -1, 0.45)}
 
@@ -28,17 +28,28 @@ def original():
     d = os.path.dirname(C.SOURCE_TEX)
     names = {"basecolor": "tex_basecolor.jpg", "normal": "tex_normal.jpg", "roughness": "tex_roughness.jpg",
              "metallic": "tex_metallic.jpg"}
-    for n in o.data.materials[0].node_tree.nodes:
+    nt = o.data.materials[0].node_tree
+    for n in list(nt.nodes):
         if n.type == "TEX_IMAGE" and n.image:
             for k, f in names.items():
                 if k in n.image.name:
-                    n.image.filepath = os.path.join(d, f)
-                    n.image.reload()
+                    if os.path.exists(os.path.join(d, f)):
+                        n.image.filepath = os.path.join(d, f)
+                        n.image.reload()
+                    else:                                  # карты нет в исходниках — без неё (только цвет)
+                        for link in list(n.outputs[0].links) + list(n.outputs[1].links if len(n.outputs) > 1 else []):
+                            nt.links.remove(link)
+    for n in nt.nodes:                                     # прозрачности у оригинала нет
+        if n.type == "BSDF_PRINCIPLED":
+            for link in list(n.inputs["Alpha"].links):
+                nt.links.remove(link)
+            n.inputs["Alpha"].default_value = 1.0
     s = C.SCALE
     o.data.transform(Matrix.Diagonal((s, s, s, 1)) @ Matrix.Translation(tuple(-c for c in C.CENTER)))
     bm = bmesh.new()
     bm.from_mesh(o.data)
-    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, 0),
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:],
+                           plane_co=(0, 0, C.CHAR.get("metric_min_z", 0.0)),
                            plane_no=(0, 0, 1), clear_inner=True)
     bm.to_mesh(o.data)
     bm.free()
@@ -106,17 +117,18 @@ def main():
         root, joints, objects = build(preset, prefix=preset[0] + "_", col=col)
         for k, v in objects.items():
             for o in v:
-                if k.startswith("face_") and k != "face_neutral":
-                    o.hide_render = True
+                if (k.startswith("face_") and k != "face_neutral") or k.endswith("_seated"):
+                    o.hide_render = True                    # вариант «сидя» — только в посадке
         groups[preset] = [o for o in col.objects]
     all_objs = [o for g in groups.values() for o in g]
     for tag, objs in groups.items():
         keep = set(o.name for o in objs)
         for o in all_objs:
             if o.type == "MESH" and not (k := o.name).startswith("x"):
-                o.hide_render = o.name not in keep or ("M_face_" in o.name and "face_neutral" not in o.name)
+                o.hide_render = o.name not in keep or ("M_face_" in o.name and "face_neutral" not in o.name)                     or "_seated__" in o.name
         shoot(sc, camo, objs, tag)
         print("OK", tag)
 
 
-main()
+if __name__ == "__main__":
+    main()

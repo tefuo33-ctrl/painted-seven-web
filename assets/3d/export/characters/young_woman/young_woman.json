@@ -1,0 +1,612 @@
+{
+ "units": "метры, стопы на z = 0 (glTF: y = 0), лицом к -Y (glTF: +Z)",
+ "kind": "truevox",
+ "voxel_m": 0.02,
+ "segments": [
+  {
+   "name": "pelvis",
+   "parent": null,
+   "pivot_m": [
+    0.0,
+    0.0,
+    0.82
+   ]
+  },
+  {
+   "name": "torso",
+   "parent": "pelvis",
+   "pivot_m": [
+    0.0,
+    0.0,
+    0.92
+   ]
+  },
+  {
+   "name": "head",
+   "parent": "torso",
+   "pivot_m": [
+    0.0,
+    0.0,
+    1.27
+   ]
+  },
+  {
+   "name": "upperarm_L",
+   "parent": "torso",
+   "pivot_m": [
+    0.2078,
+    0.0089,
+    1.16
+   ],
+   "rest_rotation_xyzw": [
+    -0.020699,
+    -0.0,
+    0.06461,
+    0.997696
+   ]
+  },
+  {
+   "name": "forearm_L",
+   "parent": "upperarm_L",
+   "pivot_m": [
+    0.2202,
+    0.0024,
+    0.94
+   ]
+  },
+  {
+   "name": "hand_L",
+   "parent": "forearm_L",
+   "pivot_m": [
+    0.2618,
+    -0.0084,
+    0.745
+   ]
+  },
+  {
+   "name": "finger1_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.29,
+    0.03,
+    0.665
+   ]
+  },
+  {
+   "name": "finger2_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.29,
+    0.01,
+    0.665
+   ]
+  },
+  {
+   "name": "finger3_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.2767,
+    -0.02,
+    0.665
+   ]
+  },
+  {
+   "name": "finger4_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.2767,
+    -0.05,
+    0.665
+   ]
+  },
+  {
+   "name": "thumb_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.26,
+    -0.07,
+    0.71
+   ]
+  },
+  {
+   "name": "upperarm_R",
+   "parent": "torso",
+   "pivot_m": [
+    -0.2063,
+    0.0111,
+    1.16
+   ],
+   "rest_rotation_xyzw": [
+    -0.026459,
+    0.0,
+    -0.059143,
+    0.997899
+   ]
+  },
+  {
+   "name": "forearm_R",
+   "parent": "upperarm_R",
+   "pivot_m": [
+    -0.2168,
+    0.0064,
+    0.94
+   ]
+  },
+  {
+   "name": "hand_R",
+   "parent": "forearm_R",
+   "pivot_m": [
+    -0.2557,
+    -0.011,
+    0.745
+   ]
+  },
+  {
+   "name": "finger1_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.29,
+    0.03,
+    0.665
+   ]
+  },
+  {
+   "name": "finger2_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.29,
+    0.01,
+    0.665
+   ]
+  },
+  {
+   "name": "finger3_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.278,
+    -0.022,
+    0.665
+   ]
+  },
+  {
+   "name": "finger4_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.28,
+    -0.05,
+    0.665
+   ]
+  },
+  {
+   "name": "thumb_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.262,
+    -0.07,
+    0.71
+   ]
+  },
+  {
+   "name": "thigh_R",
+   "parent": "pelvis",
+   "pivot_m": [
+    -0.0906,
+    0.002,
+    0.74
+   ]
+  },
+  {
+   "name": "shin_R",
+   "parent": "thigh_R",
+   "pivot_m": [
+    -0.1004,
+    -0.0034,
+    0.4
+   ]
+  },
+  {
+   "name": "foot_R",
+   "parent": "shin_R",
+   "pivot_m": [
+    -0.0921,
+    0.0003,
+    0.1
+   ]
+  },
+  {
+   "name": "thigh_L",
+   "parent": "pelvis",
+   "pivot_m": [
+    0.0914,
+    0.0031,
+    0.74
+   ]
+  },
+  {
+   "name": "shin_L",
+   "parent": "thigh_L",
+   "pivot_m": [
+    0.0996,
+    -0.0034,
+    0.4
+   ]
+  },
+  {
+   "name": "foot_L",
+   "parent": "shin_L",
+   "pivot_m": [
+    0.0956,
+    0.0006,
+    0.1
+   ]
+  }
+ ],
+ "hip_m": 0.74,
+ "items": [
+  {
+   "item": "woman_skirt",
+   "objects": [
+    "M_woman_skirt__pelvis",
+    "M_woman_skirt__torso"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "woman_skin",
+   "objects": [
+    "M_woman_skin__torso",
+    "M_woman_skin__head",
+    "M_woman_skin__forearm_L",
+    "M_woman_skin__hand_L",
+    "M_woman_skin__finger1_L",
+    "M_woman_skin__finger2_L",
+    "M_woman_skin__finger3_L",
+    "M_woman_skin__finger4_L",
+    "M_woman_skin__thumb_L",
+    "M_woman_skin__forearm_R",
+    "M_woman_skin__hand_R",
+    "M_woman_skin__finger1_R",
+    "M_woman_skin__finger2_R",
+    "M_woman_skin__finger3_R",
+    "M_woman_skin__finger4_R",
+    "M_woman_skin__thumb_R",
+    "M_woman_skin__thigh_R",
+    "M_woman_skin__shin_R",
+    "M_woman_skin__thigh_L",
+    "M_woman_skin__shin_L"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "woman_hair",
+   "objects": [
+    "M_woman_hair__torso",
+    "M_woman_hair__head"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "woman_top",
+   "objects": [
+    "M_woman_top__torso",
+    "M_woman_top__head",
+    "M_woman_top__upperarm_L",
+    "M_woman_top__forearm_L",
+    "M_woman_top__hand_L",
+    "M_woman_top__upperarm_R",
+    "M_woman_top__forearm_R"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "woman_skirt_standing",
+   "objects": [
+    "M_woman_skirt_standing__thigh_R",
+    "M_woman_skirt_standing__thigh_L"
+   ],
+   "default": true,
+   "tint": [],
+   "pose": "standing"
+  },
+  {
+   "item": "woman_socks",
+   "objects": [
+    "M_woman_socks__shin_R",
+    "M_woman_socks__foot_R",
+    "M_woman_socks__shin_L",
+    "M_woman_socks__foot_L"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "woman_shoes",
+   "objects": [
+    "M_woman_shoes__foot_R",
+    "M_woman_shoes__foot_L"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "woman_skirt_seated",
+   "objects": [
+    "M_woman_skirt_seated__thigh_L",
+    "M_woman_skirt_seated__thigh_R"
+   ],
+   "default": true,
+   "tint": [],
+   "pose": "seated"
+  },
+  {
+   "item": "face_neutral",
+   "objects": [
+    "M_face_neutral__head"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "face_smile",
+   "objects": [
+    "M_face_smile__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_laugh",
+   "objects": [
+    "M_face_laugh__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_angry",
+   "objects": [
+    "M_face_angry__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_sad",
+   "objects": [
+    "M_face_sad__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_surprised",
+   "objects": [
+    "M_face_surprised__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_smirk",
+   "objects": [
+    "M_face_smirk__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_unimpressed",
+   "objects": [
+    "M_face_unimpressed__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_furious",
+   "objects": [
+    "M_face_furious__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_shocked",
+   "objects": [
+    "M_face_shocked__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_confident",
+   "objects": [
+    "M_face_confident__head"
+   ],
+   "default": false,
+   "tint": []
+  }
+ ],
+ "modules": {
+  "head": [
+   "M_woman_skin__head",
+   "M_woman_top__head"
+  ],
+  "upper_body": [
+   "M_woman_skin__torso",
+   "M_woman_top__torso"
+  ],
+  "arms": [
+   "M_woman_skin__finger1_L",
+   "M_woman_skin__finger1_R",
+   "M_woman_skin__finger2_L",
+   "M_woman_skin__finger2_R",
+   "M_woman_skin__finger3_L",
+   "M_woman_skin__finger3_R",
+   "M_woman_skin__finger4_L",
+   "M_woman_skin__finger4_R",
+   "M_woman_skin__forearm_L",
+   "M_woman_skin__forearm_R",
+   "M_woman_skin__hand_L",
+   "M_woman_skin__hand_R",
+   "M_woman_skin__thumb_L",
+   "M_woman_skin__thumb_R",
+   "M_woman_top__forearm_L",
+   "M_woman_top__forearm_R",
+   "M_woman_top__hand_L",
+   "M_woman_top__upperarm_L",
+   "M_woman_top__upperarm_R"
+  ],
+  "lower_body": [
+   "M_woman_shoes__foot_L",
+   "M_woman_shoes__foot_R",
+   "M_woman_skin__shin_L",
+   "M_woman_skin__shin_R",
+   "M_woman_skin__thigh_L",
+   "M_woman_skin__thigh_R"
+  ],
+  "hair": [
+   "M_woman_hair__head",
+   "M_woman_hair__torso"
+  ],
+  "skirt": [
+   "M_woman_skirt__pelvis",
+   "M_woman_skirt__torso",
+   "M_woman_skirt_seated__thigh_L",
+   "M_woman_skirt_seated__thigh_R",
+   "M_woman_skirt_standing__thigh_L",
+   "M_woman_skirt_standing__thigh_R"
+  ],
+  "socks": [
+   "M_woman_socks__foot_L",
+   "M_woman_socks__foot_R",
+   "M_woman_socks__shin_L",
+   "M_woman_socks__shin_R"
+  ]
+ },
+ "emotions": [
+  "neutral",
+  "smile",
+  "laugh",
+  "angry",
+  "sad",
+  "surprised",
+  "smirk",
+  "unimpressed",
+  "furious",
+  "shocked",
+  "confident"
+ ],
+ "default_colors": {},
+ "characters": {
+  "young_woman": {
+   "items": [
+    "woman_skirt",
+    "woman_skin",
+    "woman_hair",
+    "woman_top",
+    "woman_skirt_standing",
+    "woman_socks",
+    "woman_shoes",
+    "woman_skirt_seated",
+    "face_neutral"
+   ],
+   "colors": {}
+  }
+ },
+ "presets": {
+  "balanced": {
+   "file": "young_woman.glb",
+   "voxel_m": 0.02,
+   "voxels": 13876,
+   "metrics": {
+    "silhouette_iou": {
+     "front": 0.9376,
+     "back": 0.9376,
+     "left": 0.9421,
+     "right": 0.9421,
+     "top": 0.9497,
+     "volume_3d": 0.8919
+    },
+    "color_delta_e": {
+     "mean": 6.96,
+     "median": 1.51,
+     "p95": 40.02
+    },
+    "surface_distance_mm": {
+     "orig_to_vox_mean": 5.6,
+     "orig_to_vox_p95": 10.6,
+     "vox_to_orig_mean": 5.2,
+     "vox_to_orig_p95": 10.7,
+     "hausdorff": 59.5
+    },
+    "odd_parity_columns": 0,
+    "surface_points": 399517
+   }
+  },
+  "high": {
+   "file": "young_woman_high.glb",
+   "voxel_m": 0.01,
+   "voxels": 108942,
+   "metrics": {
+    "silhouette_iou": {
+     "front": 0.9706,
+     "back": 0.9706,
+     "left": 0.9774,
+     "right": 0.9774,
+     "top": 0.9743,
+     "volume_3d": 0.9493
+    },
+    "color_delta_e": {
+     "mean": 4.08,
+     "median": 1.08,
+     "p95": 22.67
+    },
+    "surface_distance_mm": {
+     "orig_to_vox_mean": 2.7,
+     "orig_to_vox_p95": 4.8,
+     "vox_to_orig_mean": 2.9,
+     "vox_to_orig_p95": 5.2,
+     "hausdorff": 49.4
+    },
+    "odd_parity_columns": 0,
+    "surface_points": 399484
+   }
+  },
+  "performance": {
+   "file": "young_woman_performance.glb",
+   "voxel_m": 0.03,
+   "voxels": 4074,
+   "metrics": {
+    "silhouette_iou": {
+     "front": 0.9169,
+     "back": 0.9169,
+     "left": 0.9338,
+     "right": 0.9338,
+     "top": 0.9363,
+     "volume_3d": 0.8678
+    },
+    "color_delta_e": {
+     "mean": 8.72,
+     "median": 1.81,
+     "p95": 46.7
+    },
+    "surface_distance_mm": {
+     "orig_to_vox_mean": 7.9,
+     "orig_to_vox_p95": 15.1,
+     "vox_to_orig_mean": 6.4,
+     "vox_to_orig_p95": 13.8,
+     "hausdorff": 76.8
+    },
+    "odd_parity_columns": 0,
+    "surface_points": 398901
+   }
+  }
+ },
+ "default_preset": "balanced",
+ "notes": "Настоящие воксели по модели Tripo (assets/3d/scripts/characters/truevox). Цвет — в вершинах, материалы белые, перекраски нет. Вещи не утапливать слоями: это одна сплошная поверхность. Шарниры — те же имена, что у male_base; точки шарниров свои: в анимациях только повороты. У M_upperarm_L/R есть поворот в покое (rest_rotation_xyzw): руки девушки в покое отведены от тела, а сами руки записаны выпрямленными — анимации ставят руки так же, как у male_base. Юбка ниже шарнира бедра — у бёдер, длинные волосы ниже плеч — у туловища. Глаза видны: глаза, веки и рот — части лица эмоций (моргание — сжатие глаз), кубики головы под ними — цвета кожи. Брови (под чёлкой их не видно) есть только в эмоциях."
+}

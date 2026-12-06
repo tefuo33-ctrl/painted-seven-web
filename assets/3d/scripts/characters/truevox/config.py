@@ -1,20 +1,33 @@
-"""Настройки переноса модели Tripo «purple-suit» в настоящие воксели (фаза 1 — один персонаж)."""
+"""Настройки переноса моделей Tripo в настоящие воксели. Персонаж выбирается переменной окружения TV_CHAR
+(по умолчанию purple_suit): `TV_CHAR=young_woman python pipeline.py`."""
 import os
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(ROOT, "..", "..", "..", "..", ".."))
-SOURCE_FBX = os.path.join(REPO, "assets", "3d", "tripo-source", "purple-suit", "tripo_purple_suit.fbx")
-SOURCE_TEX = os.path.join(REPO, "assets", "3d", "tripo-source", "purple-suit", "tex_basecolor.jpg")
 CACHE = r"D:/Dev/p7-source/cache"                     # кэш меша (большой, не в репозитории)
-MESH_NPZ = os.path.join(CACHE, "purple_suit_mesh.npz")
 DATA = os.path.join(ROOT, "data")                    # воксельные данные пресетов (в репозитории)
 
-NAME = "purple_suit"
-# Модель Tripo → метры игры: game = (tripo - CENTER) * SCALE.
-# Пол — верх постамента (z 0.094); постамент в персонажа не входит. Рост 1.75 м, как у прежних персонажей.
-FLOOR_Z = 0.094
-CENTER = (0.0, 0.017, FLOOR_Z)
-SCALE = 1.75 / (0.999 - FLOOR_Z)
+# Персонажи. Модель Tripo → метры игры: game = (tripo − center) · scale.
+# floor_z — верх постамента (постамент в персонажа не входит); height — рост в метрах игры (от пола до макушки);
+# metric_min_z — ниже этой высоты поверхность оригинала в метриках не считается (там постамент);
+# color_min_z — ниже этой высоты точки оригинала не дают цвет кубикам (цвет постамента не попадает на подошвы).
+CHARACTERS = {
+    "purple_suit": {"folder": "purple-suit", "fbx": "tripo_purple_suit.fbx", "prefix": "purple",
+                    "floor_z": 0.094, "top_z": 0.999, "center_xy": (0.0, 0.017), "height": 1.75},
+    "young_woman": {"folder": "young-woman", "fbx": "tripo_young_woman.fbx", "prefix": "woman",
+                    "floor_z": 0.053, "top_z": 0.981, "center_xy": (0.0, 0.0), "height": 1.65,
+                    "metric_min_z": 0.006, "color_min_z": 0.006, "triangles": "661 тыс."},   # верх постамента неровный — до 4 мм над полом
+}
+NAME = os.environ.get("TV_CHAR", "purple_suit")
+CHAR = CHARACTERS[NAME]
+SOURCE_FBX = os.path.join(REPO, "assets", "3d", "tripo-source", CHAR["folder"], CHAR["fbx"])
+SOURCE_TEX = os.path.join(REPO, "assets", "3d", "tripo-source", CHAR["folder"], "tex_basecolor.jpg")
+MESH_NPZ = os.path.join(CACHE, NAME + "_mesh.npz")
+PREFIX = CHAR["prefix"]                               # вещи: M_<prefix>_<материал>__<часть>
+if CHAR["floor_z"] is not None:
+    FLOOR_Z = CHAR["floor_z"]
+    CENTER = (CHAR["center_xy"][0], CHAR["center_xy"][1], FLOOR_Z)
+    SCALE = CHAR["height"] / (CHAR["top_z"] - FLOOR_Z)
 
 # Пресеты: сторона кубика в метрах игры. Каждый считается заново из оригинала.
 PRESETS = {"high": 0.01, "balanced": 0.02, "performance": 0.03}

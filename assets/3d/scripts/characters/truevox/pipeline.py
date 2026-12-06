@@ -4,7 +4,8 @@
     python pipeline.py            # все пресеты
     python pipeline.py balanced   # один
 Перед этим кэш меша: export_mesh.py в Blender (FBX → npz).
-Результат: data/purple_suit_<пресет>.npz (кубики) и data/purple_suit.json (пивоты, палитра, метрики).
+Результат: data/<имя>_<пресет>.npz (кубики) и data/<имя>.json (пивоты, палитра, метрики).
+Персонаж — переменная окружения TV_CHAR (см. config.py).
 Каждый пресет считается заново из оригинала.
 """
 import json
@@ -70,6 +71,9 @@ def run_preset(name, mesh, samples_cache):
     on, pn = C.to_native(og, pitch)
     t = time.time()
     smp = surface_samples(V, T, UV, tex, pn / C.SAMPLE[name])
+    if "color_min_z" in C.CHAR:                 # без точек постамента: его цвет иначе попадал на подошвы
+        keep = (smp[0][:, 2] - C.CENTER[2]) * C.SCALE >= C.CHAR["color_min_z"]
+        smp = (smp[0][keep], smp[1][keep])
     r = voxelize(V, T, UV, tex, on, pn, shape, C.SUB[name], C.FILL, smp)
     occ, idx = r["occ"], r["idx"]
     seg, XYZ = S.segment(occ, og, pitch)
@@ -78,17 +82,11 @@ def run_preset(name, mesh, samples_cache):
     color = r["color"].copy()
     exposed = r["exposed"]
     mat = S.classify(color, centers, segv)
-    # воротник и галстук выше шеи — у туловища (иначе крутились бы вместе с головой)
-    head_i, torso_i = S.SEG_INDEX["head"], S.SEG_INDEX["torso"]
-    move = (segv == head_i) & np.isin(mat, ["shirt", "jacket", "tie"]) & exposed
-    segv[move] = torso_i
-    seg[tuple(idx[move].T)] = torso_i
-    # кисть — только кожа: манжета и рукав ниже запястья остаются у предплечья (одинаково у обеих рук)
-    for side in ("L", "R"):
-        hand_parts = [S.SEG_INDEX[f"{n}_{side}"] for n in ("hand", "finger1", "finger2", "finger3", "finger4", "thumb")]
-        cuff = np.isin(segv, hand_parts) & exposed & (mat != "skin")
-        segv[cuff] = S.SEG_INDEX[f"forearm_{side}"]
-        seg[tuple(idx[cuff].T)] = S.SEG_INDEX[f"forearm_{side}"]
+    # перенос между частями (воротник — к туловищу, манжета — к предплечью, …; свои правила у персонажа)
+    before = segv.copy()
+    segv = S.fixup(segv, mat, exposed, centers)
+    moved = segv != before
+    seg[tuple(idx[moved].T)] = segv[moved]
     # внутренние кубики: материал и цвет ближайшего наружного той же части тела
     for si in np.unique(segv):
         own = segv == si
@@ -101,6 +99,9 @@ def run_preset(name, mesh, samples_cache):
         _, nn = cKDTree(idx[ex]).query(idx[inner], workers=-1)
         mat[inner] = mat[ex[nn]]
         color[inner] = color[ex[nn]]
+    face_info = None
+    if hasattr(S.CHAR, "FACE"):
+        face_info = paint_face(samples_cache, og, pitch, shape, occ, seg, idx, segv, color, mat)
     mat_i = np.array([S.MATERIALS.index(m) for m in mat], np.int16)
     # ручные поправки
     mat_grid = np.full(shape, -1, np.int16)
@@ -110,6 +111,12 @@ def run_preset(name, mesh, samples_cache):
     mat_i = mat_grid[occ]
     piv = S.pivots(occ, seg, XYZ, pitch)
     fill = joint_fill(occ, seg, piv, og, pitch)
+    # юбка «сидя» (см. seated_skirt.py)
+    seated = None
+    if getattr(S.CHAR, "SEATED_SKIRT", False):
+        import seated_skirt as SK
+        seated = SK.build(S.SEG_INDEX, color, idx, np.array(S.MATERIALS)[mat_i], segv, og, pitch, shape, piv,
+                          S.LANDMARKS)
     # палитра без усреднения: точные цвета текселей
     pal, ci = np.unique(color, axis=0, return_inverse=True)
     metrics = measure(r, smp, og, pitch, on, pn, shape, color)
@@ -117,15 +124,56 @@ def run_preset(name, mesh, samples_cache):
           f"{time.time() - t:.1f} с", metrics)
     os.makedirs(C.DATA, exist_ok=True)
     fill_arr = np.array([(S.SEG_INDEX[k], *v) for k, vs in fill.items() for v in vs], np.int16).reshape(-1, 4)
+    extra = {}
+    if seated is not None:
+        pal_index = {tuple(c): n for n, c in enumerate(pal.tolist())}
+        extra = {"seated_ijk": seated[0], "seated_segment": seated[2],
+                 "seated_color": np.array([pal_index[tuple(c)] for c in seated[1].tolist()], np.int32)}
+        print(f"  юбка сидя: {len(seated[0])} кубиков")
     np.savez_compressed(os.path.join(C.DATA, f"{C.NAME}_{name}.npz"),
                         ijk=idx.astype(np.int16), color=ci.ravel().astype(np.int32), palette=pal.astype(np.uint8),
                         material=mat_i, segment=segv.astype(np.int16), exposed=exposed,
-                        joint_fill=fill_arr, origin=np.array(og), voxel=np.array(pitch), shape=np.array(shape))
+                        joint_fill=fill_arr, origin=np.array(og), voxel=np.array(pitch), shape=np.array(shape),
+                        **extra)
     return {"voxel_m": pitch, "origin_m": og, "shape": shape, "voxels": int(occ.sum()),
             "exposed": int(exposed.sum()), "colors": int(len(pal)), "pivots_m": piv, "metrics": metrics,
-            "overrides_applied": n_over,
+            "overrides_applied": n_over, "face": face_info,
             "material_counts": {m: int((mat_i == i).sum()) for i, m in enumerate(S.MATERIALS)},
             "segment_counts": {n: int((segv == i).sum()) for i, (n, _) in enumerate(S.SEGMENTS)}}
+
+
+def paint_face(cache, og, pitch, shape, occ, seg, idx, segv, color, mat):
+    """Глаза и рот по текстуре → клетки пресета; кубики головы под ними — цвета кожи (их рисует лицо)."""
+    import face as F
+    img, XX, ZZ, cls = cache["face"]
+    lay = F.layout(img, XX, ZZ, cls, og, pitch, shape, S.CHAR.FACE)
+    head = np.zeros(shape, bool)
+    hv = segv == S.SEG_INDEX["head"]
+    head[tuple(idx[hv].T)] = True
+    front = np.argmax(head, axis=1)
+    where = {tuple(v): n for n, v in enumerate(idx.tolist())}
+    # кожа лица: самый частый цвет передних кубиков кожи в окне лица (точный тексель)
+    x0, x1, z0, z1 = S.CHAR.FACE["window"]
+    skin_cols = []
+    for i in range(shape[0]):
+        for k in range(shape[2]):
+            xc, zc = og[0] + (i + 0.5) * pitch, og[2] + (k + 0.5) * pitch
+            if head[i, :, k].any() and x0 < xc < x1 and z0 < zc < z1:
+                n = where[(i, int(front[i, k]), k)]
+                if mat[n] == "skin":
+                    skin_cols.append(tuple(color[n]))
+    vals, cnt = np.unique(np.array(skin_cols), axis=0, return_counts=True)
+    clean = vals[np.argmax(cnt)]
+    painted = 0
+    for (i, k) in F.painted_cells(lay):
+        if 0 <= i < shape[0] and 0 <= k < shape[2] and head[i, :, k].any():
+            n = where[(i, int(front[i, k]), k)]
+            color[n] = clean
+            mat[n] = "skin"
+            painted += 1
+    lay["colors"]["clean_skin"] = [int(v) for v in clean]
+    lay["painted"] = painted
+    return lay
 
 
 def measure(r, smp, og, pitch, on, pn, shape, color):
@@ -134,6 +182,10 @@ def measure(r, smp, og, pitch, on, pn, shape, color):
     occ_f = r["occ_fine"]
     sub = round(occ_f.shape[0] / occ.shape[0])
     up = occ.repeat(sub, 0).repeat(sub, 1).repeat(sub, 2)
+    n0 = int(np.ceil(C.CHAR.get("metric_min_z", 0.0) / (pitch / sub)))
+    if n0:                                       # бугры постамента над полом — не часть персонажа
+        occ_f = occ_f.copy()
+        occ_f[:, :, :n0] = up[:, :, :n0]
     iou = {}
     for view, ax in (("front", 1), ("back", 1), ("left", 0), ("right", 0), ("top", 2)):
         a = occ_f.any(ax)
@@ -147,7 +199,20 @@ def measure(r, smp, og, pitch, on, pn, shape, color):
     ex_c = np.asarray(og) + (ex_idx + 0.5) * pitch
     tree = cKDTree(ex_c)
     sel = np.random.default_rng(0).choice(len(pts_g), size=min(400000, len(pts_g)), replace=False)
-    sel = sel[pts_g[sel, 2] >= 0]                # без постамента
+    sel = sel[pts_g[sel, 2] >= C.CHAR.get("metric_min_z", 0.0)]      # без постамента
+    # только видимая поверхность: точки глубоко внутри тела (волосы, заходящие под кожу, и т. п.) не в счёт
+    fine = pitch / sub
+    fi = np.floor((pts_g[sel] - np.asarray(og)) / fine).astype(int)
+    inner = np.ones(len(sel), bool)
+    for dx in (-2, 0, 2):
+        for dy in (-2, 0, 2):
+            for dz in (-2, 0, 2):
+                q = fi + (dx, dy, dz)
+                okq = np.all((q >= 0) & (q < np.array(occ_f.shape)), 1)
+                v = np.zeros(len(sel), bool)
+                v[okq] = occ_f[q[okq, 0], q[okq, 1], q[okq, 2]]
+                inner &= v
+    sel = sel[~inner]
     _, nn = tree.query(pts_g[sel], workers=-1)
     de = np.linalg.norm(srgb_to_lab(cols[sel]) - srgb_to_lab(color[r["exposed"]][nn]), axis=1)
     # поверхность кубиков: точки на наружных гранях (3×3 на грань)
@@ -170,7 +235,7 @@ def measure(r, smp, og, pitch, on, pn, shape, color):
     # подошвы (z = 0): у оригинала там постамент, отрезанный по полу, — сравнивать не с чем
     fpts = fpts[fpts[:, 2] > 1e-6]
     d1, _ = cKDTree(fpts).query(pts_g[sel], workers=-1)          # оригинал → кубики
-    d2, _ = cKDTree(pts_g[pts_g[:, 2] >= -pitch]).query(fpts, workers=-1)   # кубики → оригинал
+    d2, _ = cKDTree(pts_g[sel]).query(fpts, workers=-1)          # кубики → видимая поверхность оригинала
     mm = lambda a: round(float(a) * 1000, 1)
     return {"silhouette_iou": iou,
             "color_delta_e": {"mean": round(float(de.mean()), 2), "median": round(float(np.median(de)), 2),
@@ -178,22 +243,28 @@ def measure(r, smp, og, pitch, on, pn, shape, color):
             "surface_distance_mm": {"orig_to_vox_mean": mm(d1.mean()), "orig_to_vox_p95": mm(np.percentile(d1, 95)),
                                     "vox_to_orig_mean": mm(d2.mean()), "vox_to_orig_p95": mm(np.percentile(d2, 95)),
                                     "hausdorff": mm(max(d1.max(), d2.max()))},
-            "odd_parity_columns": int(r["odd_columns"])}
+            "odd_parity_columns": int(r["odd_columns"]), "surface_points": int(len(sel))}
 
 
 def main(names):
     mesh = load_mesh(C.MESH_NPZ)
+    cache = {}
+    if hasattr(S.CHAR, "FACE"):
+        import face as F
+        img, XX, ZZ = F.face_image(*mesh, C.CENTER, C.SCALE, S.CHAR.FACE["window"])
+        cache["face"] = (img, XX, ZZ, S.CHAR.face_classes(img, XX, ZZ))
     meta_path = os.path.join(C.DATA, C.NAME + ".json")
     meta = json.load(open(meta_path, encoding="utf-8")) if os.path.exists(meta_path) else {}
-    meta.update({"name": C.NAME, "source": "assets/3d/tripo-source/purple-suit/tripo_purple_suit.fbx",
+    meta.update({"name": C.NAME, "source": f"assets/3d/tripo-source/{C.CHAR['folder']}/{C.CHAR['fbx']}", "label": S.CHAR.LABEL,
                  "units": "метры игры, стопы на z = 0, лицом к −y, x > 0 — левая сторона персонажа",
                  "tripo_to_game": {"center": C.CENTER, "scale": C.SCALE},
                  "segments": [{"name": n, "parent": p} for n, p in S.SEGMENTS],
-                 "modules": S.MODULES, "materials": S.MATERIALS, "accessories": sorted(S.ACCESSORIES),
+                 "modules": S.MODULES, "material_modules": S.MATERIAL_MODULES, "materials": S.MATERIALS,
+                 "accessories": sorted(S.ACCESSORIES),
                  "landmarks_m": S.LANDMARKS, "default_preset": C.DEFAULT_PRESET})
     meta.setdefault("presets", {})
     for n in names:
-        meta["presets"][n] = run_preset(n, mesh, None)
+        meta["presets"][n] = run_preset(n, mesh, cache)
     with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=1)
 

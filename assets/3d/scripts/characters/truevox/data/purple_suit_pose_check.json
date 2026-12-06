@@ -1,0 +1,164 @@
+{
+ "preset": "balanced",
+ "voxel_m": 0.02,
+ "hip_m": 0.5,
+ "checks": {
+  "seated_vs_chair": {
+   "trousers__thigh_R": {
+    "voxels": 467,
+    "exposed": 172,
+    "max_depth_mm": 70.6
+   },
+   "trousers__shin_R": {
+    "voxels": 140,
+    "exposed": 48,
+    "max_depth_mm": 58.8
+   },
+   "trousers__thigh_L": {
+    "voxels": 490,
+    "exposed": 177,
+    "max_depth_mm": 70.6
+   },
+   "trousers__shin_L": {
+    "voxels": 177,
+    "exposed": 62,
+    "max_depth_mm": 58.8
+   }
+  },
+  "seated_legs_into_trunk": {
+   "trousers__thigh_R": {
+    "voxels": 45,
+    "exposed": 45,
+    "max_depth_mm": 63.2
+   },
+   "trousers__thigh_L": {
+    "voxels": 56,
+    "exposed": 56,
+    "max_depth_mm": 63.2
+   }
+  },
+  "seated_trunk_into_legs": {
+   "jacket__pelvis": {
+    "voxels": 116,
+    "exposed": 116,
+    "max_depth_mm": 44.7
+   }
+  },
+  "head_yaw_+0.6": {
+   "skin__head": {
+    "voxels": 3,
+    "exposed": 3,
+    "max_depth_mm": 20.0
+   },
+   "hair__head": {
+    "voxels": 1,
+    "exposed": 1,
+    "max_depth_mm": 20.0
+   }
+  },
+  "head_yaw_-0.6": {
+   "skin__head": {
+    "voxels": 3,
+    "exposed": 3,
+    "max_depth_mm": 20.0
+   },
+   "hair__head": {
+    "voxels": 3,
+    "exposed": 3,
+    "max_depth_mm": 20.0
+   }
+  },
+  "head_yaw_+1.1": {
+   "skin__head": {
+    "voxels": 2,
+    "exposed": 2,
+    "max_depth_mm": 20.0
+   },
+   "hair__head": {
+    "voxels": 3,
+    "exposed": 3,
+    "max_depth_mm": 20.0
+   }
+  },
+  "head_yaw_-1.1": {
+   "skin__head": {
+    "voxels": 2,
+    "exposed": 2,
+    "max_depth_mm": 20.0
+   },
+   "hair__head": {
+    "voxels": 3,
+    "exposed": 3,
+    "max_depth_mm": 20.0
+   }
+  },
+  "head_down_0.64": {
+   "skin__head": {
+    "voxels": 23,
+    "exposed": 23,
+    "max_depth_mm": 60.0
+   },
+   "hair__head": {
+    "voxels": 34,
+    "exposed": 34,
+    "max_depth_mm": 60.0
+   }
+  },
+  "head_down_0.64_yaw_0.6": {
+   "skin__head": {
+    "voxels": 34,
+    "exposed": 34,
+    "max_depth_mm": 44.7
+   },
+   "hair__head": {
+    "voxels": 43,
+    "exposed": 43,
+    "max_depth_mm": 60.0
+   }
+  },
+  "head_up_0.2": {
+   "hair__head": {
+    "voxels": 38,
+    "exposed": 38,
+    "max_depth_mm": 20.0
+   }
+  },
+  "head_tilt_0.16": {
+   "skin__head": {
+    "voxels": 2,
+    "exposed": 2,
+    "max_depth_mm": 20.0
+   },
+   "hair__head": {
+    "voxels": 41,
+    "exposed": 41,
+    "max_depth_mm": 40.0
+   }
+  },
+  "head_tilt_-0.16": {
+   "skin__head": {
+    "voxels": 2,
+    "exposed": 2,
+    "max_depth_mm": 20.0
+   },
+   "hair__head": {
+    "voxels": 44,
+    "exposed": 44,
+    "max_depth_mm": 40.0
+   }
+  },
+  "head_yaw_1.1_tilt_0.16": {
+   "skin__head": {
+    "voxels": 3,
+    "exposed": 3,
+    "max_depth_mm": 20.0
+   },
+   "hair__head": {
+    "voxels": 13,
+    "exposed": 13,
+    "max_depth_mm": 20.0
+   }
+  }
+ },
+ "chair_odd_columns": 2
+}

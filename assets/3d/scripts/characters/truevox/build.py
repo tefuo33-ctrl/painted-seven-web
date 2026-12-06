@@ -29,7 +29,7 @@ import segment as S                                 # noqa: E402
 for _m in (C, M, S):
     importlib.reload(_m)
 
-CHAR = "purple"                 # приставка вещей персонажа: M_purple_<материал>__<часть>
+CHAR = C.PREFIX                 # приставка вещей персонажа: M_<prefix>_<материал>__<часть>
 FACE_OFFSET = 0.003             # лицо эмоции — на 3 мм перед кожей (игра утапливает его на 1.5 мм)
 
 # Эмоции: узоры бровей и рта прежних персонажей (blocky_male.EMOTIONS), 16 клеток в ширину.
@@ -66,10 +66,14 @@ def vertex_material(name):
     return m
 
 
-def make_mesh(name, verts, quads, colors_lin, material, parent, pivot_world, col, mat_index=None):
-    """material — один материал или список (тогда mat_index — номер материала на каждый квадрат)."""
+def make_mesh(name, verts, quads, colors_lin, material, parent, pivot_world, col, mat_index=None, frame=None):
+    """material — один материал или список (тогда mat_index — номер материала на каждый квадрат).
+    frame — поворот системы шарнира в покое (3×3): вершины записываются в его системе."""
     me = bpy.data.meshes.new(name)
-    me.from_pydata((verts - np.asarray(pivot_world)).tolist(), [], quads.tolist())
+    local = verts - np.asarray(pivot_world)
+    if frame is not None:
+        local = local @ np.asarray(frame)          # R⁻¹·v для каждой строки: v @ R
+    me.from_pydata(local.tolist(), [], quads.tolist())
     ca = me.color_attributes.new("Col", "FLOAT_COLOR", "CORNER")
     rgba = np.c_[np.repeat(colors_lin, 4, axis=0), np.ones(len(quads) * 4)].astype(np.float32)
     ca.data.foreach_set("color", rgba.ravel())
@@ -93,9 +97,10 @@ def build(preset="balanced", prefix="", col=None, location=(0, 0, 0)):
     shape = tuple(int(s) for s in d["shape"])
     piv = info["pivots_m"]
     col = col or bpy.context.scene.collection
-    root = bpy.data.objects.new(prefix + "PurpleSuit", None)
+    root = bpy.data.objects.new(prefix + S.CHAR.ROOT_NAME, None)
     col.objects.link(root)
     root.location = location
+    frames = S.arm_frames(piv)
     joints = {}
     for name, parent in S.SEGMENTS:
         e = bpy.data.objects.new(prefix + "M_" + name, None)
@@ -103,7 +108,15 @@ def build(preset="balanced", prefix="", col=None, location=(0, 0, 0)):
         col.objects.link(e)
         e.parent = root if parent is None else joints[parent]
         p = np.array(piv[name])
-        e.location = tuple(p if parent is None else p - np.array(piv[parent]))
+        if parent is None:
+            e.location = tuple(p)
+        else:
+            Fp = frames.get(parent, np.eye(3))
+            e.location = tuple(Fp.T @ (p - np.array(piv[parent])))
+            Fl = Fp.T @ frames.get(name, np.eye(3))
+            if not np.allclose(Fl, np.eye(3)):
+                e.rotation_mode = "QUATERNION"
+                e.rotation_quaternion = _quat(Fl)
         joints[name] = e
     bpy.context.view_layer.update()
 
@@ -116,6 +129,7 @@ def build(preset="balanced", prefix="", col=None, location=(0, 0, 0)):
     lin_pal = srgb_lin(pal)
     material = vertex_material("TV_Vertex")
     objects = {}
+    seated_skirt = "seated_ijk" in d.files
     for si, (sname, _) in enumerate(S.SEGMENTS):
         own = seg == si
         fsel = fill[fill[:, 0] == si, 1:] if len(fill) else np.zeros((0, 3), int)
@@ -140,12 +154,79 @@ def build(preset="balanced", prefix="", col=None, location=(0, 0, 0)):
             if not len(quads):
                 continue
             item = f"{CHAR}_{mname}"
+            if seated_skirt and mname == "skirt" and sname.startswith("thigh_"):
+                item += "_standing"                    # колокол оригинала — только стоя (см. seated_skirt.py)
             name = f"{prefix}M_{item}__{sname}"
-            ob = make_mesh(name, verts, quads, lin_pal[qc], material, joints[sname], piv[sname], col)
+            ob = make_mesh(name, verts, quads, lin_pal[qc], material, joints[sname], piv[sname], col,
+                           frame=frames.get(sname))
             objects.setdefault(item, []).append(ob)
-    faces = build_faces(d, meta, preset, prefix, joints, piv, col)
+    if seated_skirt:                                    # юбка «сидя»: кубики по сетке позы «сидя», в системе бедра
+        import seated_skirt as SK
+        importlib.reload(SK)
+        R_sit = SK.rot_x(SK.SIT)
+        sij = d["seated_ijk"].astype(int)
+        for side in ("L", "R"):
+            own = d["seated_segment"] == S.SEG_INDEX[f"thigh_{side}"]
+            if not own.any():
+                continue
+            solid = np.zeros(shape, bool)
+            solid[tuple(sij[own].T)] = True
+            cid = np.full(shape, -1, np.int64)
+            cid[tuple(sij[own].T)] = d["seated_color"][own]
+            verts, quads, qc, _ = M.greedy_mesh(solid, cid, solid, og, pitch)
+            item = f"{CHAR}_skirt_seated"
+            ob = make_mesh(f"{prefix}M_{item}__thigh_{side}", verts, quads, lin_pal[qc], material,
+                           joints[f"thigh_{side}"], piv[f"thigh_{side}"], col, frame=R_sit)
+            objects.setdefault(item, []).append(ob)
+    if info.get("face"):
+        faces = build_faces_texture(d, info, prefix, joints, piv, col)
+    else:
+        faces = build_faces(d, meta, preset, prefix, joints, piv, col)
     objects.update(faces)
     return root, joints, objects
+
+
+def _quat(Rm):
+    from mathutils import Matrix
+    return Matrix([list(r) for r in Rm]).to_quaternion()
+
+
+def build_faces_texture(d, info, prefix, joints, piv, col):
+    """Лица эмоций по раскладке face.py (глаза, веки, рот с текстуры; брови — в эмоциях)."""
+    import face as F
+    importlib.reload(F)
+    pitch = float(d["voxel"])
+    og = np.array(d["origin"])
+    shape = tuple(int(s) for s in d["shape"])
+    ijk = d["ijk"].astype(int)
+    head = d["segment"] == S.SEG_INDEX["head"]
+    occ = np.zeros(shape, bool)
+    occ[tuple(ijk[head].T)] = True
+    has = occ.any(1)
+    front = np.argmax(occ, axis=1)
+    out = {}
+    material_of = {}
+    for emo, cells in F.emotion_cells(info["face"]).items():
+        cells = {(i, k): v for (i, k), v in cells.items()
+                 if 0 <= i < shape[0] and 0 <= k < shape[2] and has[i, k]}
+        if not cells:
+            continue
+        names = sorted({m for m, _ in cells.values()})
+        verts, quads, cols, mids = [], [], [], []
+        for (i, k), (mname, c) in sorted(cells.items()):
+            y = og[1] + front[i, k] * pitch - FACE_OFFSET
+            x0, x1 = og[0] + i * pitch, og[0] + (i + 1) * pitch
+            z0, z1 = og[2] + k * pitch, og[2] + (k + 1) * pitch
+            b = len(verts)
+            verts += [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]
+            quads.append((b, b + 1, b + 2, b + 3))
+            cols.append(c)
+            mids.append(names.index(mname))
+        mats = [material_of.setdefault(n, vertex_material(n)) for n in names]
+        ob = make_mesh(f"{prefix}M_face_{emo}__head", np.array(verts, float), np.array(quads),
+                       srgb_lin(np.array(cols)), mats, joints["head"], piv["head"], col, mids)
+        out[f"face_{emo}"] = [ob]
+    return out
 
 
 def _blocky_emotions():
