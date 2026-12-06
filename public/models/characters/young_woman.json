@@ -9,7 +9,7 @@
    "pivot_m": [
     0.0,
     0.0,
-    0.82
+    0.8431
    ]
   },
   {
@@ -18,7 +18,7 @@
    "pivot_m": [
     0.0,
     0.0,
-    0.92
+    0.9815
    ]
   },
   {
@@ -27,22 +27,22 @@
    "pivot_m": [
     0.0,
     0.0,
-    1.27
+    1.37
    ]
   },
   {
    "name": "upperarm_L",
    "parent": "torso",
    "pivot_m": [
-    0.2078,
-    0.0089,
-    1.16
+    0.2066,
+    0.0093,
+    1.26
    ],
    "rest_rotation_xyzw": [
-    -0.020699,
-    -0.0,
-    0.06461,
-    0.997696
+    -0.021171,
+    0.0,
+    0.066025,
+    0.997593
    ]
   },
   {
@@ -51,7 +51,7 @@
    "pivot_m": [
     0.2202,
     0.0024,
-    0.94
+    1.04
    ]
   },
   {
@@ -60,7 +60,7 @@
    "pivot_m": [
     0.2618,
     -0.0084,
-    0.745
+    0.845
    ]
   },
   {
@@ -69,7 +69,7 @@
    "pivot_m": [
     0.29,
     0.03,
-    0.665
+    0.765
    ]
   },
   {
@@ -78,7 +78,7 @@
    "pivot_m": [
     0.29,
     0.01,
-    0.665
+    0.765
    ]
   },
   {
@@ -87,7 +87,7 @@
    "pivot_m": [
     0.2767,
     -0.02,
-    0.665
+    0.765
    ]
   },
   {
@@ -96,7 +96,7 @@
    "pivot_m": [
     0.2767,
     -0.05,
-    0.665
+    0.765
    ]
   },
   {
@@ -105,22 +105,22 @@
    "pivot_m": [
     0.26,
     -0.07,
-    0.71
+    0.81
    ]
   },
   {
    "name": "upperarm_R",
    "parent": "torso",
    "pivot_m": [
-    -0.2063,
-    0.0111,
-    1.16
+    -0.2053,
+    0.0116,
+    1.26
    ],
    "rest_rotation_xyzw": [
-    -0.026459,
+    -0.02705,
     0.0,
-    -0.059143,
-    0.997899
+    -0.060324,
+    0.997812
    ]
   },
   {
@@ -129,7 +129,7 @@
    "pivot_m": [
     -0.2168,
     0.0064,
-    0.94
+    1.04
    ]
   },
   {
@@ -138,7 +138,7 @@
    "pivot_m": [
     -0.2557,
     -0.011,
-    0.745
+    0.845
    ]
   },
   {
@@ -147,7 +147,7 @@
    "pivot_m": [
     -0.29,
     0.03,
-    0.665
+    0.765
    ]
   },
   {
@@ -156,7 +156,7 @@
    "pivot_m": [
     -0.29,
     0.01,
-    0.665
+    0.765
    ]
   },
   {
@@ -165,7 +165,7 @@
    "pivot_m": [
     -0.278,
     -0.022,
-    0.665
+    0.765
    ]
   },
   {
@@ -174,7 +174,7 @@
    "pivot_m": [
     -0.28,
     -0.05,
-    0.665
+    0.765
    ]
   },
   {
@@ -183,7 +183,7 @@
    "pivot_m": [
     -0.262,
     -0.07,
-    0.71
+    0.81
    ]
   },
   {
@@ -522,88 +522,88 @@
   "balanced": {
    "file": "young_woman.glb",
    "voxel_m": 0.02,
-   "voxels": 13876,
+   "voxels": 14660,
    "metrics": {
     "silhouette_iou": {
-     "front": 0.9376,
-     "back": 0.9376,
-     "left": 0.9421,
-     "right": 0.9421,
+     "front": 0.9388,
+     "back": 0.9388,
+     "left": 0.9427,
+     "right": 0.9427,
      "top": 0.9497,
-     "volume_3d": 0.8919
+     "volume_3d": 0.8936
     },
     "color_delta_e": {
-     "mean": 6.96,
-     "median": 1.51,
-     "p95": 40.02
+     "mean": 7.03,
+     "median": 1.54,
+     "p95": 39.75
     },
     "surface_distance_mm": {
-     "orig_to_vox_mean": 5.6,
-     "orig_to_vox_p95": 10.6,
+     "orig_to_vox_mean": 5.7,
+     "orig_to_vox_p95": 10.7,
      "vox_to_orig_mean": 5.2,
      "vox_to_orig_p95": 10.7,
      "hausdorff": 59.5
     },
     "odd_parity_columns": 0,
-    "surface_points": 399517
+    "surface_points": 399550
    }
   },
   "high": {
    "file": "young_woman_high.glb",
    "voxel_m": 0.01,
-   "voxels": 108942,
+   "voxels": 115112,
    "metrics": {
     "silhouette_iou": {
-     "front": 0.9706,
-     "back": 0.9706,
-     "left": 0.9774,
-     "right": 0.9774,
+     "front": 0.9708,
+     "back": 0.9708,
+     "left": 0.9775,
+     "right": 0.9775,
      "top": 0.9743,
-     "volume_3d": 0.9493
+     "volume_3d": 0.9499
     },
     "color_delta_e": {
-     "mean": 4.08,
-     "median": 1.08,
-     "p95": 22.67
+     "mean": 4.26,
+     "median": 1.1,
+     "p95": 23.48
     },
     "surface_distance_mm": {
-     "orig_to_vox_mean": 2.7,
+     "orig_to_vox_mean": 2.8,
      "orig_to_vox_p95": 4.8,
      "vox_to_orig_mean": 2.9,
      "vox_to_orig_p95": 5.2,
      "hausdorff": 49.4
     },
     "odd_parity_columns": 0,
-    "surface_points": 399484
+    "surface_points": 399494
    }
   },
   "performance": {
    "file": "young_woman_performance.glb",
    "voxel_m": 0.03,
-   "voxels": 4074,
+   "voxels": 4280,
    "metrics": {
     "silhouette_iou": {
-     "front": 0.9169,
-     "back": 0.9169,
-     "left": 0.9338,
-     "right": 0.9338,
-     "top": 0.9363,
-     "volume_3d": 0.8678
+     "front": 0.9149,
+     "back": 0.9149,
+     "left": 0.9296,
+     "right": 0.9296,
+     "top": 0.936,
+     "volume_3d": 0.8665
     },
     "color_delta_e": {
-     "mean": 8.72,
-     "median": 1.81,
-     "p95": 46.7
+     "mean": 8.79,
+     "median": 1.83,
+     "p95": 45.19
     },
     "surface_distance_mm": {
-     "orig_to_vox_mean": 7.9,
-     "orig_to_vox_p95": 15.1,
-     "vox_to_orig_mean": 6.4,
-     "vox_to_orig_p95": 13.8,
-     "hausdorff": 76.8
+     "orig_to_vox_mean": 8.1,
+     "orig_to_vox_p95": 15.4,
+     "vox_to_orig_mean": 6.5,
+     "vox_to_orig_p95": 13.7,
+     "hausdorff": 75.8
     },
     "odd_parity_columns": 0,
-    "surface_points": 398901
+    "surface_points": 399108
    }
   }
  },

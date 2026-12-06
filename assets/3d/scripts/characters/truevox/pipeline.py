@@ -246,8 +246,39 @@ def measure(r, smp, og, pitch, on, pn, shape, color):
             "odd_parity_columns": int(r["odd_columns"]), "surface_points": int(len(sel))}
 
 
+def stretch_mesh(mesh):
+    """Удлинение туловища (char_<имя>.STRETCH): разметка частей по оригиналу (Balanced) → вершины рук и головы
+    поднимаются на d, остальные — по stretch_z. Сдвиг вершин (единицы Tripo) — CACHE/<имя>_stretch_dz.npy:
+    им же compare.py удлиняет оригинал на сравнении."""
+    V, T, UV, tex = mesh
+    ch = S.CHAR
+    ch.set_stretched(False)
+    pitch = C.PRESETS["balanced"]
+    og, shape = C.grid(pitch)
+    on, pn = C.to_native(og, pitch)
+    smp = surface_samples(V, T, UV, tex, pn / C.SAMPLE["balanced"])
+    r = voxelize(V, T, UV, tex, on, pn, shape, C.SUB["balanced"], C.FILL, smp)
+    seg, XYZ = S.segment(r["occ"], og, pitch)
+    centers = np.stack([X[r["occ"]] for X in XYZ], 1)
+    segv = seg[r["occ"]]
+    segv = S.fixup(segv, S.classify(r["color"], centers, segv), r["exposed"], centers)
+    rigid_i = [S.SEG_INDEX[n] for n, _ in S.SEGMENTS if n.split("_")[0].rstrip("1234") in ch.RIGID]
+    Vg = (V - np.array(C.CENTER)) * C.SCALE
+    _, nn = cKDTree(centers).query(Vg)
+    rigid = np.isin(segv[nn], rigid_i)
+    z_new = np.where(rigid, Vg[:, 2] + ch.STRETCH["d"], ch.stretch_z(Vg[:, 2]))
+    V2 = V.copy()
+    V2[:, 2] = z_new / C.SCALE + C.CENTER[2]
+    np.save(os.path.join(C.CACHE, C.NAME + "_stretch_dz.npy"), (V2[:, 2] - V[:, 2]).astype(np.float32))
+    ch.set_stretched(True)
+    print("удлинение туловища:", ch.STRETCH, "вершин рук и головы:", int(rigid.sum()), "из", len(V))
+    return V2, T, UV, tex
+
+
 def main(names):
     mesh = load_mesh(C.MESH_NPZ)
+    if hasattr(S.CHAR, "STRETCH"):
+        mesh = stretch_mesh(mesh)
     cache = {}
     if hasattr(S.CHAR, "FACE"):
         import face as F
@@ -261,7 +292,8 @@ def main(names):
                  "segments": [{"name": n, "parent": p} for n, p in S.SEGMENTS],
                  "modules": S.MODULES, "material_modules": S.MATERIAL_MODULES, "materials": S.MATERIALS,
                  "accessories": sorted(S.ACCESSORIES),
-                 "landmarks_m": S.LANDMARKS, "default_preset": C.DEFAULT_PRESET})
+                 "landmarks_m": S.LANDMARKS, "default_preset": C.DEFAULT_PRESET,
+                 "stretch": getattr(S.CHAR, "STRETCH", None)})
     meta.setdefault("presets", {})
     for n in names:
         meta["presets"][n] = run_preset(n, mesh, cache)

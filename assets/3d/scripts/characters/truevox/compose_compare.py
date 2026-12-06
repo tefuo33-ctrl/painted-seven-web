@@ -18,6 +18,8 @@ ROWS = [("original", "Оригинал Tripo"), ("high", "High Detail · 1 см"
         ("performance", "Performance · 3 см")]
 font = lambda s: ImageFont.truetype("C:/Windows/Fonts/arial.ttf", s)
 meta = json.load(open(os.path.join(C.DATA, C.NAME + ".json"), encoding="utf-8"))
+if meta.get("stretch"):                    # оригинал на сравнении — с тем же удлинением туловища
+    ROWS[0] = ("original", "Оригинал Tripo\n(туловище +%d см)" % round(meta["stretch"]["d"] * 100))
 
 
 def label(row):

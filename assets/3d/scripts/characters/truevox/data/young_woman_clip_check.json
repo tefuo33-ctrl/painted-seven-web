@@ -15,6 +15,11 @@
     "max_cm": 2.8,
     "frames": 55,
     "of": 79
+   },
+   "forearm_L→torso": {
+    "max_cm": 2.0,
+    "frames": 2,
+    "of": 79
    }
   },
   "pose_l_chin": {
@@ -43,26 +48,48 @@
     "of": 97
    }
   },
-  "pose_r_thigh": {},
+  "pose_r_thigh": {
+   "forearm_L→torso": {
+    "max_cm": 2.0,
+    "frames": 97,
+    "of": 97
+   }
+  },
   "shuffle_overhand": {
    "forearm_R→torso": {
     "max_cm": 2.0,
     "frames": 13,
     "of": 13
-   },
-   "hand_L→table": {
-    "max_cm": 1.8,
-    "frames": 13,
-    "of": 13
    }
   },
   "shuffle_riffle": {},
-  "shuffle_strip": {},
+  "shuffle_strip": {
+   "hand_L→table": {
+    "max_cm": 11.7,
+    "frames": 15,
+    "of": 15
+   },
+   "thumb_L→table": {
+    "max_cm": 8.9,
+    "frames": 15,
+    "of": 15
+   },
+   "forearm_L→table": {
+    "max_cm": 6.1,
+    "frames": 15,
+    "of": 15
+   }
+  },
   "throw_l": {},
   "throw_r": {
+   "forearm_L→torso": {
+    "max_cm": 2.0,
+    "frames": 25,
+    "of": 25
+   },
    "forearm_R→torso": {
     "max_cm": 2.0,
-    "frames": 3,
+    "frames": 4,
     "of": 25
    }
   },
@@ -74,12 +101,7 @@
    },
    "forearm_L→torso": {
     "max_cm": 2.0,
-    "frames": 1,
-    "of": 41
-   },
-   "hand_R→table": {
-    "max_cm": 1.7,
-    "frames": 6,
+    "frames": 3,
     "of": 41
    }
   },
@@ -87,11 +109,6 @@
    "forearm_R→torso": {
     "max_cm": 2.8,
     "frames": 6,
-    "of": 41
-   },
-   "hand_L→table": {
-    "max_cm": 1.8,
-    "frames": 9,
     "of": 41
    }
   }

@@ -44,6 +44,17 @@ def original():
             for link in list(n.inputs["Alpha"].links):
                 nt.links.remove(link)
             n.inputs["Alpha"].default_value = 1.0
+    dz_path = os.path.join(C.CACHE, C.NAME + "_stretch_dz.npy")
+    if os.path.exists(dz_path):                            # удлинённое туловище (pipeline.stretch_mesh)
+        import numpy as np
+        dz = np.load(dz_path)
+        co = np.empty(len(o.data.vertices) * 3, np.float32)
+        o.data.vertices.foreach_get("co", co)
+        assert len(dz) * 3 == len(co), "порядок вершин FBX не совпал с кэшем меша"
+        co = co.reshape(-1, 3)
+        co[:, 2] += dz
+        o.data.vertices.foreach_set("co", co.ravel())
+        o.data.update()
     s = C.SCALE
     o.data.transform(Matrix.Diagonal((s, s, s, 1)) @ Matrix.Translation(tuple(-c for c in C.CENTER)))
     bm = bmesh.new()

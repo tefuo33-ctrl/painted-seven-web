@@ -7,7 +7,11 @@
     наклоне головы они не проходят сквозь плечи и грудь;
   * юбка выше шарнира бедра — у таза; ниже — у бёдер, в двух вариантах: «стоя» (колокол оригинала) и
     «сидя» (лежит на коленях, seated_skirt.py) — игра показывает вариант по позе;
-  * глаза видны: они рисуются частью лица (моргание и эмоции), а кубики головы под ними — цвета кожи.
+  * глаза видны: они рисуются частью лица (моргание и эмоции), а кубики головы под ними — цвета кожи;
+  * туловище длиннее, чем у оригинала, на 10 см (STRETCH, по слову Тима): сидя за столом у неё короткое
+    туловище и длинные ноги, плечи были на 15 см ниже соседей, а руки в анимациях уходили в стол. Полоса
+    0.76…1.02 м (верх юбки, живот, низ кофты) растянута, всё выше неё, а также руки целиком и голова, поднято
+    на 10 см (pipeline.stretch_mesh). Ориентиры ниже — по оригиналу; LANDMARKS и FACE пересчитываются.
 Новых шарниров нет: скелет тот же, что у всех персонажей.
 """
 import numpy as np
@@ -26,7 +30,30 @@ NOTES = ("Настоящие воксели по модели Tripo (assets/3d/s
          "кубики головы под ними — цвета кожи. Брови (под чёлкой их не видно) есть только в эмоциях.")
 LABEL = "Девушка"
 
-LANDMARKS = {
+# Удлинение туловища: полоса z0…z1 растягивается на d, выше — сдвиг на d; руки (с кистями) и голова — сдвиг на d.
+STRETCH = {"z0": 0.76, "z1": 1.02, "d": 0.10}
+RIGID = ("upperarm", "forearm", "hand", "finger", "thumb", "head")
+_ARM_KEYS = ("arm_min_z", "elbow_z", "wrist_z", "knuckle_z", "thumb_z")
+
+
+def stretch_z(z):
+    """Высота точки туловища после удлинения (метры игры)."""
+    z0, z1, d = STRETCH["z0"], STRETCH["z1"], STRETCH["d"]
+    z = np.asarray(z, float)
+    out = np.where(z <= z0, z, np.where(z >= z1, z + d, z0 + (z - z0) * (z1 - z0 + d) / (z1 - z0)))
+    return float(out) if out.ndim == 0 else out
+
+
+_stretched = True
+
+
+def Z(z):
+    """Высота из оригинала → в текущей (удлинённой) модели."""
+    return stretch_z(z) if _stretched else z
+
+
+# ориентиры по оригиналу Tripo (до удлинения)
+LANDMARKS_SOURCE = {
     "neck_z": 1.27,        # низ подбородка: выше — голова
     "head_xy": (0.0, 0.0),  # шарнир головы — середина шеи
     "hair_cut_z": 1.26,    # волосы ниже — у туловища (не задевают плечи при повороте головы)
@@ -52,6 +79,16 @@ LANDMARKS = {
     "skirt_hem_z": 0.565,
     "socks_top_z": 0.355,
 }
+
+
+def _landmarks(on):
+    if not on:
+        return dict(LANDMARKS_SOURCE)
+    return {k: (v + STRETCH["d"] if k in _ARM_KEYS else stretch_z(v)) if k.endswith("_z") else v
+            for k, v in LANDMARKS_SOURCE.items()}
+
+
+LANDMARKS = _landmarks(True)
 ARM_REST_TILT = True
 SEATED_SKIRT = True        # нижняя часть юбки: вариант «стоя» (оригинал) и «сидя» (на коленях), seated_skirt.py
 
@@ -80,7 +117,7 @@ def classify(color, centers, seg, SEG_INDEX, MODULES):
     # туловище и руки: кофта; кожа — живот, шея, кисти; волосы — пряди и длинные волосы
     body = ~head & (z >= L["waist_z"] - 0.01)
     mat[(body | arm) & skin] = "skin"
-    mat[(body | arm) & hair & (z > 1.0)] = "hair"
+    mat[(body | arm) & hair & (z > Z(1.0))] = "hair"
     # юбка: всё между подолом и верхом юбки, кроме рук и кожи бёдер
     skirt_zone = ~head & ~arm & (z >= L["skirt_hem_z"]) & (z < L["waist_z"] - 0.01)
     mat[skirt_zone] = "skirt"
@@ -116,12 +153,35 @@ def fixup(segv, mat, exposed, centers, SEG_INDEX):
 
 
 # Лицо: черты берутся с текстуры (картинка лица 1 мм) и рисуются частью лица для эмоций.
-FACE = {
-    "window": (-0.13, 0.12, 1.32, 1.50),   # x0, x1, z0, z1 (метры игры)
+FACE_SOURCE = {
+    "window": (-0.13, 0.12, 1.32, 1.50),   # x0, x1, z0, z1 (метры игры, по оригиналу)
     "center_x": -0.005,                    # середина лица (между глазами и по рту)
     "lid_z": 1.459,                        # середина тёмного верхнего века
     "brow_color": "#6b3f17",
 }
+
+
+def _face(on):
+    f = dict(FACE_SOURCE)
+    if on:
+        x0, x1, z0, z1 = f["window"]
+        f["window"] = (x0, x1, stretch_z(z0), stretch_z(z1))
+        f["lid_z"] = stretch_z(f["lid_z"])
+    return f
+
+
+FACE = _face(True)
+
+
+def set_stretched(on):
+    """Ориентиры и лицо — по оригиналу (False: разметка частей до удлинения) или по удлинённой модели (True).
+    Словари меняются на месте: segment.LANDMARKS — тот же объект."""
+    global _stretched
+    _stretched = on
+    LANDMARKS.clear()
+    LANDMARKS.update(_landmarks(on))
+    FACE.clear()
+    FACE.update(_face(on))
 
 
 def face_classes(img, XX, ZZ):
@@ -133,13 +193,13 @@ def face_classes(img, XX, ZZ):
     hair = (r > 150) & (g > 100) & (r - b > 90) & (g - b > 50) & (lum < 175)
     skin = (r > 200) & (g > 130) & (r - g > 30) & (r - b > 60) & ~hair
     cls[skin] = "s"
-    eyezone = (ZZ > 1.405) & (ZZ < 1.47) & (np.abs(XX + 0.005) > 0.02) & (np.abs(XX + 0.005) < 0.1)
+    eyezone = (ZZ > Z(1.405)) & (ZZ < Z(1.47)) & (np.abs(XX + 0.005) > 0.02) & (np.abs(XX + 0.005) < 0.1)
     white = eyezone & (lum > 200) & ((r - b) < 45)
     dark = eyezone & (lum < 75) & (r >= g)
-    lid = dark & (ZZ >= 1.451)
+    lid = dark & (ZZ >= Z(1.451))
     pupil = dark & ~lid
     iris = eyezone & ~dark & ~white & ~skin & ~hair
-    mouth = (ZZ > 1.347) & (ZZ < 1.365) & (np.abs(XX) < 0.06) & (r - g > 60) & (r > 170)
+    mouth = (ZZ > Z(1.347)) & (ZZ < Z(1.365)) & (np.abs(XX) < 0.06) & (r - g > 60) & (r > 170)
     cls[white] = "W"
     cls[iris] = "P"
     cls[pupil] = "D"

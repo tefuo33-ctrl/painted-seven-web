@@ -4,41 +4,6 @@
  "hip_m": 0.74,
  "checks": {
   "seated_vs_chair": {
-   "skin__hand_L": {
-    "voxels": 3,
-    "exposed": 3,
-    "max_depth_mm": 11.8
-   },
-   "skin__finger3_L": {
-    "voxels": 2,
-    "exposed": 2,
-    "max_depth_mm": 23.5
-   },
-   "skin__finger4_L": {
-    "voxels": 1,
-    "exposed": 1,
-    "max_depth_mm": 23.5
-   },
-   "skin__thumb_L": {
-    "voxels": 2,
-    "exposed": 2,
-    "max_depth_mm": 11.8
-   },
-   "skin__hand_R": {
-    "voxels": 3,
-    "exposed": 3,
-    "max_depth_mm": 11.8
-   },
-   "skin__finger3_R": {
-    "voxels": 2,
-    "exposed": 2,
-    "max_depth_mm": 23.5
-   },
-   "skin__thumb_R": {
-    "voxels": 2,
-    "exposed": 2,
-    "max_depth_mm": 11.8
-   },
    "skin__thigh_R": {
     "voxels": 210,
     "exposed": 84,
@@ -76,15 +41,15 @@
    }
   },
   "skirt_seated_into_body": {
-   "voxels": 142,
+   "voxels": 145,
    "of": 264,
    "max_depth_mm": 100.0
   },
   "seated_legs_into_trunk": {},
   "seated_trunk_into_legs": {
    "skirt__pelvis": {
-    "voxels": 112,
-    "exposed": 112,
+    "voxels": 113,
+    "exposed": 113,
     "max_depth_mm": 63.2
    }
   },
@@ -168,8 +133,8 @@
     "max_depth_mm": 20.0
    },
    "hair__head": {
-    "voxels": 5,
-    "exposed": 5,
+    "voxels": 4,
+    "exposed": 4,
     "max_depth_mm": 20.0
    }
   }
