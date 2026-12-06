@@ -53,12 +53,23 @@
     "max_depth_mm": 63.2
    }
   },
-  "head_yaw_+0.6": {},
+  "head_yaw_+0.6": {
+   "hair__head": {
+    "voxels": 71,
+    "exposed": 71,
+    "max_depth_mm": 60.0
+   }
+  },
   "head_yaw_-0.6": {
    "skin__head": {
     "voxels": 1,
     "exposed": 1,
     "max_depth_mm": 20.0
+   },
+   "hair__head": {
+    "voxels": 76,
+    "exposed": 76,
+    "max_depth_mm": 63.2
    }
   },
   "head_yaw_+1.1": {
@@ -66,6 +77,11 @@
     "voxels": 1,
     "exposed": 1,
     "max_depth_mm": 20.0
+   },
+   "hair__head": {
+    "voxels": 109,
+    "exposed": 109,
+    "max_depth_mm": 80.0
    }
   },
   "head_yaw_-1.1": {
@@ -73,37 +89,53 @@
     "voxels": 1,
     "exposed": 1,
     "max_depth_mm": 20.0
+   },
+   "hair__head": {
+    "voxels": 107,
+    "exposed": 107,
+    "max_depth_mm": 84.9
    }
   },
-  "head_down_0.42": {},
-  "head_down_0.64": {
+  "head_down_0.42": {
    "hair__head": {
-    "voxels": 1,
-    "exposed": 1,
+    "voxels": 37,
+    "exposed": 37,
+    "max_depth_mm": 60.0
+   }
+  },
+  "head_down_0.64": {
+   "skin__head": {
+    "voxels": 4,
+    "exposed": 4,
     "max_depth_mm": 20.0
+   },
+   "hair__head": {
+    "voxels": 58,
+    "exposed": 58,
+    "max_depth_mm": 74.8
    }
   },
   "head_down_0.64_yaw_0.6": {
+   "skin__head": {
+    "voxels": 9,
+    "exposed": 9,
+    "max_depth_mm": 20.0
+   },
+   "hair__head": {
+    "voxels": 53,
+    "exposed": 53,
+    "max_depth_mm": 84.9
+   }
+  },
+  "head_up_0.2": {
    "skin__head": {
     "voxels": 5,
     "exposed": 5,
     "max_depth_mm": 20.0
    },
    "hair__head": {
-    "voxels": 1,
-    "exposed": 1,
-    "max_depth_mm": 20.0
-   }
-  },
-  "head_up_0.2": {
-   "skin__head": {
-    "voxels": 6,
-    "exposed": 6,
-    "max_depth_mm": 20.0
-   },
-   "hair__head": {
-    "voxels": 6,
-    "exposed": 6,
+    "voxels": 50,
+    "exposed": 50,
     "max_depth_mm": 20.0
    }
   },
@@ -114,15 +146,15 @@
     "max_depth_mm": 20.0
    },
    "hair__head": {
-    "voxels": 3,
-    "exposed": 3,
+    "voxels": 12,
+    "exposed": 12,
     "max_depth_mm": 20.0
    }
   },
   "head_tilt_-0.16": {
    "hair__head": {
-    "voxels": 4,
-    "exposed": 4,
+    "voxels": 12,
+    "exposed": 12,
     "max_depth_mm": 20.0
    }
   },
@@ -133,9 +165,9 @@
     "max_depth_mm": 20.0
    },
    "hair__head": {
-    "voxels": 4,
-    "exposed": 4,
-    "max_depth_mm": 20.0
+    "voxels": 98,
+    "exposed": 98,
+    "max_depth_mm": 80.0
    }
   }
  },

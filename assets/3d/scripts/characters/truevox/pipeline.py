@@ -75,6 +75,8 @@ def run_preset(name, mesh, samples_cache):
         keep = (smp[0][:, 2] - C.CENTER[2]) * C.SCALE >= C.CHAR["color_min_z"]
         smp = (smp[0][keep], smp[1][keep])
     r = voxelize(V, T, UV, tex, on, pn, shape, C.SUB[name], C.FILL, smp)
+    if hasattr(S.CHAR, "FACE"):
+        flatten_face(r, samples_cache, og, pitch, shape)
     occ, idx = r["occ"], r["idx"]
     seg, XYZ = S.segment(occ, og, pitch)
     centers = np.stack([X[occ] for X in XYZ], 1)
@@ -140,6 +142,51 @@ def run_preset(name, mesh, samples_cache):
             "overrides_applied": n_over, "face": face_info,
             "material_counts": {m: int((mat_i == i).sum()) for i, m in enumerate(S.MATERIALS)},
             "segment_counts": {n: int((segv == i).sum()) for i, (n, _) in enumerate(S.SEGMENTS)}}
+
+
+def flatten_face(r, cache, og, pitch, shape):
+    """Лицо ровное (кроме носа): ямки под глазами и ртом оригинала (у правого глаза Tripo — углубление под
+    зрачком) заполняются кубиками кожи до плоскости лица. Иначе черта лица, лежащая на переднем кубике
+    столбца, уходит в ямку и выглядит иначе, чем на другом глазу. Выступы (нос, чёлка) не трогаются."""
+    import face as F
+    img, XX, ZZ, cls = cache["face"]
+    lay = F.layout(img, XX, ZZ, cls, og, pitch, shape, S.CHAR.FACE)
+    cells = {c for emo in F.emotion_cells(lay).values() for c in emo} | {tuple(c) for c in lay["clear"]}
+    ii = [i for i, _ in cells]
+    kk = [k for _, k in cells]
+    i0, i1 = max(min(ii) - 1, 0), min(max(ii) + 1, shape[0] - 1)
+    k0, k1 = max(min(kk) - 1, 0), min(max(kk) + 1, shape[2] - 1)
+    occ = r["occ"]
+    has = occ.any(1)
+    front = np.argmax(occ, axis=1)
+    box = np.zeros(has.shape, bool)
+    box[i0:i1 + 1, k0:k1 + 1] = True
+    box &= has
+    vals, cnt = np.unique(front[box], return_counts=True)
+    plane = int(vals[np.argmax(cnt)])                      # плоскость лица: самая частая глубина
+    where = {tuple(v): n for n, v in enumerate(r["idx"].tolist())}
+    at_plane = [where[(i, plane, k)] for i, k in np.argwhere(box & (front == plane))]
+    cv, cc = np.unique(r["color"][at_plane], axis=0, return_counts=True)
+    skin = cv[np.argmax(cc)]
+    new = np.zeros_like(occ)
+    for i, k in np.argwhere(box & (front > plane)):
+        new[i, plane:front[i, k], k] = True
+    if not new.any():
+        return 0
+    occ2 = occ | new
+    idx2 = np.argwhere(occ2)
+    color2 = np.empty((len(idx2), 3), r["color"].dtype)
+    is_new = new[tuple(idx2.T)]
+    color2[~is_new] = r["color"]                           # argwhere — тот же порядок для старых кубиков
+    color2[is_new] = skin
+    pad = np.pad(occ2, 1)
+    exposed = np.zeros_like(occ2)
+    for ax in range(3):
+        for sgn in (-1, 1):
+            exposed |= ~np.roll(pad, sgn, ax)[1:-1, 1:-1, 1:-1]
+    r.update(occ=occ2, idx=idx2, color=color2, exposed=(exposed & occ2)[occ2])
+    print(f"  лицо: плоскость y={plane}, добавлено кубиков {int(new.sum())}")
+    return int(new.sum())
 
 
 def paint_face(cache, og, pitch, shape, occ, seg, idx, segv, color, mat):

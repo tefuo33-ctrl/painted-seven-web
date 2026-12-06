@@ -211,9 +211,9 @@
     40,
     92
    ],
-   "voxels": 14660,
-   "exposed": 4961,
-   "colors": 2154,
+   "voxels": 14851,
+   "exposed": 4960,
+   "colors": 2075,
    "pivots_m": {
     "pelvis": [
      0.0,
@@ -348,18 +348,18 @@
      "left": 0.9427,
      "right": 0.9427,
      "top": 0.9497,
-     "volume_3d": 0.8936
+     "volume_3d": 0.8855
     },
     "color_delta_e": {
-     "mean": 7.03,
-     "median": 1.54,
-     "p95": 39.75
+     "mean": 7.34,
+     "median": 1.6,
+     "p95": 39.81
     },
     "surface_distance_mm": {
-     "orig_to_vox_mean": 5.7,
-     "orig_to_vox_p95": 10.7,
-     "vox_to_orig_mean": 5.2,
-     "vox_to_orig_p95": 10.7,
+     "orig_to_vox_mean": 6.2,
+     "orig_to_vox_p95": 12.7,
+     "vox_to_orig_mean": 5.4,
+     "vox_to_orig_p95": 10.9,
      "hausdorff": 59.5
     },
     "odd_parity_columns": 0,
@@ -596,17 +596,17 @@
     "painted": 36
    },
    "material_counts": {
-    "skin": 2146,
-    "hair": 3066,
-    "top": 3659,
+    "skin": 2332,
+    "hair": 3055,
+    "top": 3675,
     "skirt": 4548,
     "socks": 661,
     "shoes": 580
    },
    "segment_counts": {
     "pelvis": 2194,
-    "torso": 3284,
-    "head": 3460,
+    "torso": 2849,
+    "head": 4086,
     "upperarm_L": 372,
     "forearm_L": 255,
     "hand_L": 47,
@@ -643,9 +643,9 @@
     80,
     184
    ],
-   "voxels": 115112,
-   "exposed": 22343,
-   "colors": 6202,
+   "voxels": 115578,
+   "exposed": 22393,
+   "colors": 6114,
    "pivots_m": {
     "pelvis": [
      0.0,
@@ -780,18 +780,18 @@
      "left": 0.9775,
      "right": 0.9775,
      "top": 0.9743,
-     "volume_3d": 0.9499
+     "volume_3d": 0.9468
     },
     "color_delta_e": {
-     "mean": 4.26,
-     "median": 1.1,
-     "p95": 23.48
+     "mean": 4.36,
+     "median": 1.12,
+     "p95": 24.28
     },
     "surface_distance_mm": {
-     "orig_to_vox_mean": 2.8,
-     "orig_to_vox_p95": 4.8,
-     "vox_to_orig_mean": 2.9,
-     "vox_to_orig_p95": 5.2,
+     "orig_to_vox_mean": 2.9,
+     "orig_to_vox_p95": 5.1,
+     "vox_to_orig_mean": 3.0,
+     "vox_to_orig_p95": 5.3,
      "hausdorff": 49.4
     },
     "odd_parity_columns": 0,
@@ -1347,18 +1347,18 @@
     "painted": 112
    },
    "material_counts": {
-    "skin": 17070,
-    "hair": 23805,
-    "top": 28929,
+    "skin": 17657,
+    "hair": 23496,
+    "top": 29117,
     "skirt": 35877,
     "socks": 4796,
     "shoes": 4635
    },
    "segment_counts": {
     "pelvis": 17140,
-    "torso": 25725,
-    "head": 26747,
-    "upperarm_L": 3254,
+    "torso": 22179,
+    "head": 30770,
+    "upperarm_L": 3248,
     "forearm_L": 1946,
     "hand_L": 344,
     "finger1_L": 16,
@@ -1366,7 +1366,7 @@
     "finger3_L": 28,
     "finger4_L": 28,
     "thumb_L": 20,
-    "upperarm_R": 3071,
+    "upperarm_R": 3066,
     "forearm_R": 1833,
     "hand_R": 358,
     "finger1_R": 24,
@@ -1394,9 +1394,9 @@
     28,
     62
    ],
-   "voxels": 4280,
-   "exposed": 2019,
-   "colors": 1076,
+   "voxels": 4344,
+   "exposed": 2026,
+   "colors": 1054,
    "pivots_m": {
     "pelvis": [
      0.0,
@@ -1531,18 +1531,18 @@
      "left": 0.9296,
      "right": 0.9296,
      "top": 0.936,
-     "volume_3d": 0.8665
+     "volume_3d": 0.8586
     },
     "color_delta_e": {
-     "mean": 8.79,
-     "median": 1.83,
-     "p95": 45.19
+     "mean": 9.16,
+     "median": 1.92,
+     "p95": 45.2
     },
     "surface_distance_mm": {
-     "orig_to_vox_mean": 8.1,
-     "orig_to_vox_p95": 15.4,
-     "vox_to_orig_mean": 6.5,
-     "vox_to_orig_p95": 13.7,
+     "orig_to_vox_mean": 8.6,
+     "orig_to_vox_p95": 19.0,
+     "vox_to_orig_mean": 6.7,
+     "vox_to_orig_p95": 14.2,
      "hausdorff": 75.8
     },
     "odd_parity_columns": 0,
@@ -1699,17 +1699,17 @@
     "painted": 20
    },
    "material_counts": {
-    "skin": 625,
+    "skin": 688,
     "hair": 884,
-    "top": 1106,
+    "top": 1107,
     "skirt": 1309,
     "socks": 195,
     "shoes": 161
    },
    "segment_counts": {
     "pelvis": 597,
-    "torso": 1045,
-    "head": 985,
+    "torso": 915,
+    "head": 1179,
     "upperarm_L": 91,
     "forearm_L": 78,
     "hand_L": 14,
