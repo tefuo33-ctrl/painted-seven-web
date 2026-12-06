@@ -464,6 +464,59 @@ def make_shirt(G, P):
     return t, sl, s
 
 
+def make_shirt_open(G, P):
+    """Рубашка без пиджака (персонаж из Tripo): ворот расстёгнут — вырез до груди, уголки воротника лежат
+    по краям выреза; рукава закатаны чуть ниже локтя (валик), ниже — голое предплечье."""
+    torso_core = P["torso"] | (P["neck"] & (G.Z < 56)) | P["pelvis"]
+    Z, AX, Y, X = G.Z, G.AX, G.Y, G.X
+    t = Item("shirt", "open", G)
+    # Без пиджака рубашка закрывает и верх плеч (у рубашки под пиджаком верх плеч — под пиджаком).
+    s = dil(torso_core) & (Z >= WAIST_Z) & (Z < 56) & ~(shoulder_cut(G, 1) & (AX >= 6))
+    s |= G.box(-6, 6, -7, 5, 52, 56) & ~G.box(-5, 5, -6, 4, 52, 56) | G.box(-5, 5, -6, 4, 52, 56)   # ворот-полоса
+    vw = 1 + np.clip(Z - 47, 0, None) * 0.4
+    opening = (Y <= -5) & (AX < vw) & (Z >= 47)
+    s &= ~(opening | ((Y <= -6) & (AX < 4) & (Z >= 52)))                      # спереди ворот не сходится
+    s &= ~P["neck"]
+    t.put(s, 1, tint("shirt"))
+    t.tint(s & (Z >= 54), +1)                                               # ворот сзади светлее
+    t.tint(s & (X == -1) & (Y <= -6) & (Z < 46), -1)                        # планка
+    for z in (43, 39):
+        t.tint(s & (X == 0) & (Y <= -6) & (Z == z), +1)                     # пуговицы
+    # Уголки воротника — 2-й слой вдоль краёв выреза, лежат на груди.
+    o = dil(s) & ~s & (Y <= -7) & ~P["neck"]
+    collar = o & (Z >= 49) & (Z < 56) & (AX >= np.floor(vw)) & (AX < np.floor(vw) + 3) & (AX < 8)
+    t.put(collar, 1, tint("shirt"))
+    t.tint(collar, +1)
+    t.tint(collar & (AX >= np.floor(vw) + 2), -1)                           # наружный край уголка
+    # Рукава до валика; валик — на кубик толще, три ряда.
+    sl = Item("shirt", "rolled", G)
+    arm = P["upper"] | P["fore"]
+    sleeve = dil(arm) & ~s & ~P["hand"] & ~shoulder_cut(G, 1) & (Z >= 40)
+    roll = dilbox(dil(arm)) & ~arm & ~P["hand"] & (Z >= 37) & (Z < 40) & (AX >= 11)
+    sl.put(sleeve | roll, 1, tint("shirt"))
+    sl.arm_mask = sleeve | roll
+    sl.tint(roll, +1)
+    sl.tint(roll & (Z == 37), -1)                                            # нижний край валика в тени
+    sl.tint(sleeve & (Z == 40), -1)                                          # тень над валиком
+    return t, sl, s
+
+
+WATCH_BAND = Palette("BlockWatchBand", ["#4a4a50", "#62626a", "#7c7c84", "#96969e"], base=2, roughness=0.35)
+WATCH_FACE = Palette("BlockWatchFace", ["#9a9aa2", "#c4c4ca", "#e2e2e6", "#f4f4f6"], base=2, roughness=0.25)
+
+
+def make_watch(G, P):
+    """Часы на левом запястье (как у персонажа из Tripo): браслет в 2 ряда и квадратный циферблат снаружи."""
+    t = Item("watch", "", G)
+    fore_l = P["fore"] & (G.X >= 0)
+    band = dil(fore_l) & ~fore_l & ~P["hand"] & (G.Z >= 32) & (G.Z < 34)
+    face = (G.X == 20) & (G.Y >= -2) & (G.Y < 2) & (G.Z >= 31) & (G.Z < 35)   # на кубик над браслетом
+    t.put(band, 1, WATCH_BAND)
+    t.put(face, 2, WATCH_FACE)
+    t.tint(face & ((G.Y == -2) | (G.Y == 1) | (G.Z == 31) | (G.Z == 34)), -1)   # ободок темнее
+    return t
+
+
 def make_jacket(G, P, shirt_torso, double=True, striped=False):
     """Пиджак в три слоя (см. описание сверху)."""
     j = Item("jacket", ("double" if double else "single") + ("_stripe" if striped else ""), G)
@@ -771,6 +824,29 @@ def make_hair_long(G, P):
 HAIR_MAKERS = [make_hair_crop, make_hair_swept]
 
 
+def make_hair_from(G, P, name):
+    """Причёска, снятая по кубикам с модели Tripo (tripo_transfer.py → data/<name>.json)."""
+    with open(os.path.join(HERE, "data", name + ".json"), encoding="utf-8") as f:
+        data = json.load(f)
+    t = Item("hair", name, G)
+    ox, oy = -int(round(G.X.min())), -int(round(G.Y.min()))      # индекс кубика в сетке
+    hair, shade = G.empty(), np.zeros(G.X.shape, dtype=np.int16)
+    for x, y, z, s in data["voxels"]:
+        hair[x + ox, y + oy, z] = True
+        shade[x + ox, y + oy, z] = s
+    H = P["head"]
+    hair &= ~H
+    # Лицо открыто: пряди на лоб — не ниже z 75 (брови эмоций поднимаются до z 74), ниже — ни кубика перед лицом.
+    hair &= ~((G.Y <= -8) & (G.AX < 9) & (G.Z < 75))
+    t.put(hair, 1, tint("hair"))
+    t.shade[hair] += shade[hair]
+    return t
+
+
+def make_hair_tripo1(G, P):
+    return make_hair_from(G, P, "tripo1")
+
+
 def make_glasses(G, P):
     """Очки как на референсе: планка во всю ширину (2 ряда), линзы по 4 ряда, между ними — нос; блик диагональю."""
     t = Item("glasses", "sunglasses", G)
@@ -948,6 +1024,19 @@ def joint_balls(G, P):
 DEFAULT = {"body", "shirt_body", "collar", "jacket_double", "tie", "trousers_plain", "shoes_oxford", "hair_curly",
            "glasses_sunglasses", "face_neutral"}
 
+# Готовые персонажи (одно тело и одни анимации — разные вещи и цвета). «skin» — цвет кожи для перекраски
+# материалов кожи в игре (как SKIN_TONES), остальное — цвета Tint_*.
+CHARACTERS = {
+    "gentleman": {"items": sorted(DEFAULT), "colors": dict(COLORS), "skin": "#cc8048"},
+    # Персонаж из Tripo (painted-seven-model-1): белая рубашка с открытым воротом и закатанными рукавами,
+    # чёрные брюки и туфли, часы на левой руке, лохматые чёрные волосы. Цвета — с его текстуры
+    # (data/tripo1.json), рубашка чуть светлее: на текстуре в ней запечена тень.
+    "tripo1": {"items": ["body", "shirt_open", "shirt_rolled", "trousers_plain", "shoes_oxford", "hair_tripo1",
+                         "watch", "glasses_sunglasses", "face_neutral"],
+               "colors": {"shirt": "#ebe7e1", "trousers": "#18171a", "shoes": "#151311", "hair": "#1f1d1c"},
+               "skin": "#e3a473"},
+}
+
 
 def build(col, location=(0, 0, 0)):
     G = VoxGrid()
@@ -980,6 +1069,8 @@ def build(col, location=(0, 0, 0)):
              make_tie(G, P, shirt_torso), make_trousers(G, P), make_shoes(G, P), make_hair_curly(G, P),
              make_glasses(G, P)]
     items += [make(G, P) for make in HAIR_MAKERS]
+    shirt_open, rolled, _ = make_shirt_open(G, P)
+    items += [shirt_open, rolled, make_watch(G, P), make_hair_tripo1(G, P)]
     items += [make_face(G, n, rows) for n, rows in EMOTIONS.items()]
     objects = {}
     # Причёски целиком на голове (длинные волосы и хвост ниже подбородка — тоже), иначе при повороте
@@ -1005,7 +1096,7 @@ def build(col, location=(0, 0, 0)):
         else:
             item_seg = seg
         # Суставы: рукав (пиджака или рубашки) и тело заполняют шар вокруг точки поворота своей части.
-        if it.slot in ("jacket", "body") or (it.slot == "shirt" and it.variant == "sleeves"):
+        if it.slot in ("jacket", "body") or (it.slot == "shirt" and it.variant in ("sleeves", "rolled")):
             main = 1
             pal = it.pals.get(main)
             for ball, owner in balls:
@@ -1034,6 +1125,7 @@ def manifest(objects):
                               if m.name.startswith("Vox_Tint_")})} for k, objs in objects.items()]
     return {"units": "метры, стопы на z = 0 (glTF: y = 0), лицом к -Y (glTF: +Z)", "voxel_m": V,
             "segments": segs, "items": items, "emotions": list(EMOTIONS), "default_colors": COLORS,
+            "characters": CHARACTERS,
             "notes": "Рукава рубашки (shirt_sleeves) и рукава пиджака не носятся вместе: с пиджаком прячь "
                      "shirt_sleeves. Пальцы: finger1..4_R/L и thumb_R/L — шарниры на костяшках, сгибать по x."}
 
