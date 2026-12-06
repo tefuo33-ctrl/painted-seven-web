@@ -30,6 +30,8 @@ interface Template {
   clips: THREE.AnimationClip[];
   /** Средний цвет кожи в самой модели (линейный): от него пересчитывается выбранный цвет кожи. */
   skinBase: THREE.Color;
+  /** Готовые персонажи из male_base.json: какие вещи надеты, цвета вещей и кожи. */
+  characters: Record<string, CharacterPreset>;
 }
 
 /** Перекраска материала модели: `tint` заменяет его цвет, `scale` умножает цвета вершин. */
@@ -326,6 +328,13 @@ const UP = new THREE.Vector3(0, 1, 0);
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
 const DEG = Math.PI / 180;
 
+/** Готовый персонаж (male_base.json → characters): вещи, цвета по материалам Vox_Tint_<ключ>, кожа. */
+interface CharacterPreset {
+  items: string[];
+  colors?: Record<string, string>;
+  skin?: string;
+}
+
 let template: Promise<Template | null> | null = null;
 
 /** Загрузить модель один раз: скрыть вещи, которые не надеты по умолчанию (другие пиджаки, эмоции…). */
@@ -333,7 +342,7 @@ function loadTemplate(): Promise<Template | null> {
   if (!template) {
     template = Promise.all([
       createLoader().loadAsync(`${BASE}.glb`),
-      fetch(`${BASE}.json`).then((response) => response.json() as Promise<{ items: { objects: string[]; default: boolean }[] }>),
+      fetch(`${BASE}.json`).then((response) => response.json() as Promise<{ items: { objects: string[]; default: boolean }[]; characters?: Record<string, CharacterPreset> }>),
     ])
       .then(([gltf, info]) => {
         const hidden = new Set<string>();
@@ -367,7 +376,7 @@ function loadTemplate(): Promise<Template | null> {
           }
         });
         const skinBase = count > 0 ? sum.multiplyScalar(1 / count) : new THREE.Color(0.7, 0.45, 0.3);
-        return { scene: gltf.scene, skinBase, clips: gltf.animations };
+        return { scene: gltf.scene, skinBase, clips: gltf.animations, characters: info.characters ?? {} };
       })
       .catch((error) => {
         console.warn('Персонаж не загрузился — за столом никого не будет', error);
@@ -385,11 +394,13 @@ function outfitModel(loaded: Template, skin: Skin): THREE.Object3D {
   const key = skinKey(skin);
   const ready = outfits.get(key);
   if (ready) return ready;
+  const preset = skin.character ? loaded.characters[skin.character] : undefined;
   const outfit = OUTFITS_MALE[skin.suit] ?? OUTFITS_MALE[0];
   const hair = `hair_${(HAIRS[skin.hair] ?? HAIRS[0]).item}`;
-  const wear = new Set(['body', 'shirt_body', 'collar', outfit.jacket, 'trousers_plain', 'shoes_oxford', hair]);
-  if (outfit.tie !== null) wear.add('tie');
-  if (skin.glasses) wear.add('glasses_sunglasses');
+  // Готовый персонаж надевает ровно свои вещи (например, рубашку без пиджака); иначе — костюм.
+  const wear = new Set(preset ? preset.items : ['body', 'shirt_body', 'collar', outfit.jacket, 'trousers_plain', 'shoes_oxford', hair]);
+  if (!preset && outfit.tie !== null) wear.add('tie');
+  if (!preset && skin.glasses) wear.add('glasses_sunglasses');
   const scene = loaded.scene.clone(true);
   scene.traverse((object) => {
     // Вещи называются M_<вещь>__<часть>; лица (эмоции) переключаются отдельно.
@@ -397,13 +408,17 @@ function outfitModel(loaded: Template, skin: Skin): THREE.Object3D {
     object.visible = wear.has(object.name.slice(2, object.name.indexOf('__')));
   });
   const paint: Paint = new Map();
-  const suit = new THREE.Color(outfit.color);
-  paint.set('Vox_Tint_jacket', { tint: suit });
-  paint.set('Vox_Tint_trousers', { tint: suit });
-  paint.set('Vox_Tint_shirt', { tint: new THREE.Color(outfit.shirt) });
-  paint.set('Vox_Tint_shoes', { tint: new THREE.Color(outfit.shoes) });
-  if (outfit.tie !== null) paint.set('Vox_Tint_tie', { tint: new THREE.Color(outfit.tie) });
-  const tone = SKIN_TONES[skin.tone]?.color;
+  if (preset) {
+    for (const [name, color] of Object.entries(preset.colors ?? {})) paint.set(`Vox_Tint_${name}`, { tint: new THREE.Color(color) });
+  } else {
+    const suit = new THREE.Color(outfit.color);
+    paint.set('Vox_Tint_jacket', { tint: suit });
+    paint.set('Vox_Tint_trousers', { tint: suit });
+    paint.set('Vox_Tint_shirt', { tint: new THREE.Color(outfit.shirt) });
+    paint.set('Vox_Tint_shoes', { tint: new THREE.Color(outfit.shoes) });
+    if (outfit.tie !== null) paint.set('Vox_Tint_tie', { tint: new THREE.Color(outfit.tie) });
+  }
+  const tone = preset?.skin ?? SKIN_TONES[skin.tone]?.color;
   if (tone !== undefined) {
     const target = new THREE.Color(tone);
     const scale = new THREE.Color(target.r / loaded.skinBase.r, target.g / loaded.skinBase.g, target.b / loaded.skinBase.b);

@@ -73,6 +73,8 @@ const SETTINGS_KEY = 'painted-seven-settings-v3';
 
 // Паузы, чтобы человек успевал следить за игрой (в миллисекундах).
 const BOT_DELAY = 800;
+/** Какой по счёту бот (0 — игрок 1) получает готового персонажа из модели (tripo1): игрок 2 сидит напротив меня. */
+const CHARACTER_BOT = 1;
 const TRICK_DELAY = 1500;
 
 function load<T>(key: string): T | null {
@@ -1090,9 +1092,12 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         // Игрока кидает на случайное место за столом: от него зависит, куда он смотрит в комнате.
         const mySeat = Math.floor(Math.random() * 4);
         const layout = [0, 1, 2, 3].map((i) => (mySeat + i) % 4);
+        const botSkins = genders.map((gender) => randomSkin(gender));
+        // Готовые персонажи из модели: сажаем напротив меня (игрок 2), там его лучше всего видно.
+        botSkins[CHARACTER_BOT] = { ...botSkins[CHARACTER_BOT], glasses: false, character: 'tripo1' };
         startGame(createGame({ settings: ui.settings, playerNames: [ui.profile.name.trim(), ...names], layout }), [
           ui.profile.skin,
-          ...genders.map((gender) => randomSkin(gender)),
+          ...botSkins,
         ]);
         break;
       }
