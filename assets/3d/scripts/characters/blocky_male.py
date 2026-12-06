@@ -1093,6 +1093,8 @@ def build(col, location=(0, 0, 0)):
             item_seg = np.where(it.arm_mask, arm_seg, trunk_seg)
         elif it.slot in ("trousers", "shoes"):
             item_seg = leg_seg
+        elif it.slot == "watch":
+            item_seg = arm_seg                   # часы целиком на предплечье (иначе циферблат доставался тазу)
         else:
             item_seg = seg
         # Суставы: рукав (пиджака или рубашки) и тело заполняют шар вокруг точки поворота своей части.
