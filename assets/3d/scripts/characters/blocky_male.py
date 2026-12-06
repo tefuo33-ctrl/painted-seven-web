@@ -1032,7 +1032,7 @@ CHARACTERS = {
     # чёрные брюки и туфли, часы на левой руке, лохматые чёрные волосы. Цвета — с его текстуры
     # (data/tripo1.json), рубашка чуть светлее: на текстуре в ней запечена тень.
     "tripo1": {"items": ["body", "shirt_open", "shirt_rolled", "trousers_plain", "shoes_oxford", "hair_tripo1",
-                         "watch", "glasses_sunglasses", "face_neutral"],
+                         "watch", "face_neutral"],                  # без очков (Тим, 6 декабря)
                "colors": {"shirt": "#ebe7e1", "trousers": "#18171a", "shoes": "#151311", "hair": "#1f1d1c"},
                "skin": "#e3a473"},
 }
