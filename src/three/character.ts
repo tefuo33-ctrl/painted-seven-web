@@ -14,11 +14,23 @@ import { Behavior, type BehaviorOutput, type CharacterEvent, type FaceSet, type 
 export * from '../shared/skin';
 import { type Skin, DEFAULT_SKIN, HAIRS, OUTFITS_MALE, SKIN_TONES, skinKey } from '../shared/skin';
 
-const BASE = `${import.meta.env.BASE_URL}models/characters/male_base`;
+/**
+ * Какая модель за столом. По умолчанию — purple_suit (настоящие воксели из модели Tripo, фаза 1:
+ * один персонаж на всех). Прежняя модель открывается адресом с «?model=male_base» — для сравнения.
+ */
+const MODEL = (() => {
+  try {
+    const wanted = new URLSearchParams(window.location.search).get('model');
+    return wanted && /^[a-z0-9_]+$/.test(wanted) ? wanted : 'purple_suit';
+  } catch {
+    return 'purple_suit';
+  }
+})();
+const BASE = `${import.meta.env.BASE_URL}models/characters/${MODEL}`;
 
 /** Высота бёдер над полом, когда персонаж сидит (м): на сиденье стула с небольшим утоплением. */
 const HIP_HEIGHT = 0.5;
-/** Высота шарнира бёдер у стоящего персонажа (м). */
+/** Высота шарнира бёдер у стоящего персонажа (м), если в описании модели нет hip_m. */
 const STANDING_HIP = 0.56;
 /** Персонаж чуть меньше натуральной величины: за столом шириной 2.2 м четверо в полный рост тесны. */
 const SCALE = 0.85;
@@ -32,6 +44,15 @@ interface Template {
   skinBase: THREE.Color;
   /** Готовые персонажи из male_base.json: какие вещи надеты, цвета вещей и кожи. */
   characters: Record<string, CharacterPreset>;
+  /**
+   * Персонаж для всех, у кого свой не задан: в модели «настоящих вокселей» нет общего тела и костюмов,
+   * только готовые персонажи. null — собирать из костюма, кожи и причёски (male_base).
+   */
+  defaultCharacter: string | null;
+  /** Высота шарнира бёдер у стоящего персонажа (м). */
+  hip: number;
+  /** Вещи — одна сплошная поверхность (настоящие воксели): слои не утапливаем, иначе щели на стыках. */
+  solid: boolean;
 }
 
 /** Перекраска материала модели: `tint` заменяет его цвет, `scale` умножает цвета вершин. */
@@ -197,7 +218,7 @@ function mergeParts(parts: THREE.BufferGeometry[], name: string): THREE.Mesh | n
  * (каждая пуговица, палец, кусок пиджака), с тремя персонажами игра заметно тормозила. Ненадетые вещи
  * удаляются; каждое лицо (эмоция) склеивается в свой меш — их переключаем.
  */
-function mergeJoints(scene: THREE.Object3D, paint: Paint): void {
+function mergeJoints(scene: THREE.Object3D, paint: Paint, solid = false): void {
   // Шарниры — «пустышки» M_<часть>; вещи на них называются M_<вещь>__<часть>.
   const joints: THREE.Object3D[] = [];
   scene.traverse((object) => {
@@ -240,7 +261,7 @@ function mergeJoints(scene: THREE.Object3D, paint: Paint): void {
       const item = node.name.slice(2, node.name.indexOf('__'));
       const layer = item.startsWith('jacket') || item.startsWith('hair') ? OUTER_LAYER : LAYERS[item] ?? 1;
       for (const { mesh, matrix } of itemMeshes(node)) {
-        parts.push(bakePart(mesh, (OUTER_LAYER - layer) * LAYER_GAP, paint).applyMatrix4(matrix));
+        parts.push(bakePart(mesh, solid ? 0 : (OUTER_LAYER - layer) * LAYER_GAP, paint).applyMatrix4(matrix));
       }
     }
     const merged = mergeParts(parts, `${joint.name}__merged`);
@@ -335,6 +356,14 @@ interface CharacterPreset {
   skin?: string;
 }
 
+/** Описание модели (<модель>.json рядом с .glb). */
+interface ModelInfo {
+  kind?: string;
+  hip_m?: number;
+  items: { item: string; objects: string[]; default: boolean }[];
+  characters?: Record<string, CharacterPreset>;
+}
+
 let template: Promise<Template | null> | null = null;
 
 /** Загрузить модель один раз: скрыть вещи, которые не надеты по умолчанию (другие пиджаки, эмоции…). */
@@ -342,7 +371,7 @@ function loadTemplate(): Promise<Template | null> {
   if (!template) {
     template = Promise.all([
       createLoader().loadAsync(`${BASE}.glb`),
-      fetch(`${BASE}.json`).then((response) => response.json() as Promise<{ items: { objects: string[]; default: boolean }[]; characters?: Record<string, CharacterPreset> }>),
+      fetch(`${BASE}.json`).then((response) => response.json() as Promise<ModelInfo>),
     ])
       .then(([gltf, info]) => {
         const hidden = new Set<string>();
@@ -376,7 +405,17 @@ function loadTemplate(): Promise<Template | null> {
           }
         });
         const skinBase = count > 0 ? sum.multiplyScalar(1 / count) : new THREE.Color(0.7, 0.45, 0.3);
-        return { scene: gltf.scene, skinBase, clips: gltf.animations, characters: info.characters ?? {} };
+        const characters = info.characters ?? {};
+        const hasBody = info.items.some((item) => item.item === 'body');
+        return {
+          scene: gltf.scene,
+          skinBase,
+          clips: gltf.animations,
+          characters,
+          defaultCharacter: hasBody ? null : Object.keys(characters)[0] ?? null,
+          hip: typeof info.hip_m === 'number' ? info.hip_m : STANDING_HIP,
+          solid: info.kind === 'truevox',
+        };
       })
       .catch((error) => {
         console.warn('Персонаж не загрузился — за столом никого не будет', error);
@@ -394,7 +433,9 @@ function outfitModel(loaded: Template, skin: Skin): THREE.Object3D {
   const key = skinKey(skin);
   const ready = outfits.get(key);
   if (ready) return ready;
-  const preset = skin.character ? loaded.characters[skin.character] : undefined;
+  const preset =
+    (skin.character ? loaded.characters[skin.character] : undefined) ??
+    (loaded.defaultCharacter ? loaded.characters[loaded.defaultCharacter] : undefined);
   const outfit = OUTFITS_MALE[skin.suit] ?? OUTFITS_MALE[0];
   const hair = `hair_${(HAIRS[skin.hair] ?? HAIRS[0]).item}`;
   // Готовый персонаж надевает ровно свои вещи (например, рубашку без пиджака); иначе — костюм.
@@ -418,13 +459,14 @@ function outfitModel(loaded: Template, skin: Skin): THREE.Object3D {
     paint.set('Vox_Tint_shoes', { tint: new THREE.Color(outfit.shoes) });
     if (outfit.tie !== null) paint.set('Vox_Tint_tie', { tint: new THREE.Color(outfit.tie) });
   }
-  const tone = preset?.skin ?? SKIN_TONES[skin.tone]?.color;
+  // У готового персонажа кожа своя (или уже в цветах вершин) — цвет кожи игрока не применяем.
+  const tone = preset ? preset.skin : SKIN_TONES[skin.tone]?.color;
   if (tone !== undefined) {
     const target = new THREE.Color(tone);
     const scale = new THREE.Color(target.r / loaded.skinBase.r, target.g / loaded.skinBase.g, target.b / loaded.skinBase.b);
     for (const name of SKIN_MATERIALS) paint.set(name, { scale });
   }
-  mergeJoints(scene, paint);
+  mergeJoints(scene, paint, loaded.solid);
   skinJoints(scene);
   outfits.set(key, scene);
   return scene;
@@ -627,6 +669,8 @@ export class Character {
       if (!loaded || skin !== this.skin) return; // пока грузилось, внешность уже сменили
       const previous = this.model;
       if (previous) this.root.remove(previous);
+      // Высота бёдер у каждой модели своя: иначе персонаж тонул бы в стуле или висел над ним.
+      if (this.seated) this.root.position.y = (HIP_HEIGHT - loaded.hip * SCALE) * METRE;
       // Клон со своим скелетом: кости нового персонажа — его собственные шарниры.
       const model = cloneSkinned(outfitModel(loaded, skin));
       this.model = model;
