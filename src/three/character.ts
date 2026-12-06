@@ -333,7 +333,10 @@ interface Grip {
   deck: { axisX: number[]; axisY: number[]; axisZ: number[]; origin: number[]; step: number[]; cardScale: number };
 }
 let grip: Grip | null = null;
-void fetch(`${import.meta.env.BASE_URL}models/characters/grip.json`)
+// Свой хват у модели (<модель>_grip.json: глаза и ладонь у персонажей разные), иначе общий grip.json.
+// Нет файла — сервер разработки отдаёт index.html с кодом 200, поэтому смотрим и на тип ответа.
+void fetch(`${BASE}_grip.json`)
+  .then((response) => (response.ok && response.headers.get('content-type')?.includes('json') ? response : fetch(`${import.meta.env.BASE_URL}models/characters/grip.json`)))
   .then((response) => (response.ok ? (response.json() as Promise<Grip>) : null))
   .then((data) => (grip = data))
   .catch(() => undefined);
