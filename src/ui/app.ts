@@ -73,8 +73,12 @@ const SETTINGS_KEY = 'painted-seven-settings-v3';
 
 // Паузы, чтобы человек успевал следить за игрой (в миллисекундах).
 const BOT_DELAY = 800;
-/** Какой по счёту бот (0 — игрок 1) получает готового персонажа из модели (tripo1): игрок 2 сидит напротив меня. */
-const CHARACTER_BOT = 1;
+/**
+ * Модели ботов по порядку (игроки 1, 2, 3): игрок 2 сидит напротив меня — там новую модель лучше всего
+ * видно. undefined — модель по умолчанию (purple_suit). Женской модели — женское имя.
+ */
+const BOT_MODELS: (string | undefined)[] = [undefined, 'young_woman', undefined];
+const FEMALE_MODELS = new Set(['young_woman']);
 const TRICK_DELAY = 1500;
 
 function load<T>(key: string): T | null {
@@ -1086,15 +1090,16 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     switch (action) {
       case 'start': {
         // С каждой новой игрой у ботов новые имена и внешность; имя соответствует полу персонажа.
-        const genders = [randomGender(), randomGender(), randomGender()];
+        const genders = BOT_MODELS.map((model) => (model && FEMALE_MODELS.has(model) ? 'female' : randomGender()));
         const myName = displayName(ui.profile);
         const names = pickBotNames(genders, [myName]);
         // Игрока кидает на случайное место за столом: от него зависит, куда он смотрит в комнате.
         const mySeat = Math.floor(Math.random() * 4);
         const layout = [0, 1, 2, 3].map((i) => (mySeat + i) % 4);
-        const botSkins = genders.map((gender) => randomSkin(gender));
-        // Готовые персонажи из модели: сажаем напротив меня (игрок 2), там его лучше всего видно.
-        botSkins[CHARACTER_BOT] = { ...botSkins[CHARACTER_BOT], glasses: false, character: 'tripo1' };
+        const botSkins = genders.map((gender, i) => {
+          const model = BOT_MODELS[i];
+          return model ? { ...randomSkin(gender), gender, model } : randomSkin(gender);
+        });
         startGame(createGame({ settings: ui.settings, playerNames: [ui.profile.name.trim(), ...names], layout }), [
           ui.profile.skin,
           ...botSkins,

@@ -20,6 +20,8 @@ export interface Skin {
    * его вещи, цвета и кожа вместо костюма, причёски, кожи и очков выше. Нет — собирается из полей выше.
    */
   character?: string;
+  /** Модель персонажа (public/models/characters/<модель>.glb), например 'young_woman'. Нет — модель по умолчанию. */
+  model?: string;
 }
 
 export interface Outfit {
@@ -61,7 +63,7 @@ export const DEFAULT_SKIN: Skin = { gender: 'male', suit: 0, tone: 1, glasses: t
 
 /** Ключ внешности: персонажи с одинаковым ключом выглядят одинаково (модель собирается один раз). */
 export function skinKey(skin: Skin): string {
-  return `${skin.suit}:${skin.tone}:${skin.glasses ? 1 : 0}:${skin.hair}${skin.character ? `:${skin.character}` : ''}`;
+  return `${skin.suit}:${skin.tone}:${skin.glasses ? 1 : 0}:${skin.hair}${skin.character ? `:${skin.character}` : ''}${skin.model ? `@${skin.model}` : ''}`;
 }
 
 export function randomGender(_random: () => number = Math.random): Gender {
@@ -91,5 +93,6 @@ export function sanitizeSkin(value: unknown): Skin {
     glasses: typeof raw.glasses === 'boolean' ? raw.glasses : DEFAULT_SKIN.glasses,
     hair: index(raw.hair, HAIRS.length, DEFAULT_SKIN.hair),
     ...(typeof raw.character === 'string' && /^[a-z0-9_]{1,32}$/.test(raw.character) ? { character: raw.character } : {}),
+    ...(typeof raw.model === 'string' && /^[a-z0-9_]{1,32}$/.test(raw.model) ? { model: raw.model } : {}),
   };
 }

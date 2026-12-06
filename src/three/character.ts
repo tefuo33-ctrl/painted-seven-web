@@ -15,18 +15,23 @@ export * from '../shared/skin';
 import { type Skin, DEFAULT_SKIN, HAIRS, OUTFITS_MALE, SKIN_TONES, skinKey } from '../shared/skin';
 
 /**
- * Какая модель за столом. По умолчанию — purple_suit (настоящие воксели из модели Tripo, фаза 1:
- * один персонаж на всех). Прежняя модель открывается адресом с «?model=male_base» — для сравнения.
+ * Модели персонажей (public/models/characters/<модель>.glb + .json): у каждого персонажа за столом
+ * своя (Skin.model). Без неё — DEFAULT_MODEL. Адрес с «?model=male_base» сажает всех в одну модель —
+ * для сравнения.
  */
-const MODEL = (() => {
+const DEFAULT_MODEL = 'purple_suit';
+const FORCED_MODEL = (() => {
   try {
     const wanted = new URLSearchParams(window.location.search).get('model');
-    return wanted && /^[a-z0-9_]+$/.test(wanted) ? wanted : 'purple_suit';
+    return wanted && /^[a-z0-9_]+$/.test(wanted) ? wanted : null;
   } catch {
-    return 'purple_suit';
+    return null;
   }
 })();
-const BASE = `${import.meta.env.BASE_URL}models/characters/${MODEL}`;
+const modelBase = (model: string) => `${import.meta.env.BASE_URL}models/characters/${model}`;
+function modelOf(skin: Skin): string {
+  return FORCED_MODEL ?? (skin.model && /^[a-z0-9_]+$/.test(skin.model) ? skin.model : DEFAULT_MODEL);
+}
 
 /** Высота бёдер над полом, когда персонаж сидит (м): на сиденье стула с небольшим утоплением. */
 const HIP_HEIGHT = 0.5;
@@ -53,6 +58,11 @@ interface Template {
   hip: number;
   /** Вещи — одна сплошная поверхность (настоящие воксели): слои не утапливаем, иначе щели на стыках. */
   solid: boolean;
+  /** Вещи только для одной позы (вещь → 'standing' | 'seated'). */
+  posed: Record<string, 'standing' | 'seated'>;
+  /** Хват карт этой модели (null — не загрузился). */
+  grip: Grip | null;
+  model: string;
 }
 
 /** Перекраска материала модели: `tint` заменяет его цвет, `scale` умножает цвета вершин. */
@@ -332,14 +342,16 @@ interface Grip {
   };
   deck: { axisX: number[]; axisY: number[]; axisZ: number[]; origin: number[]; step: number[]; cardScale: number };
 }
-let grip: Grip | null = null;
-// Свой хват у модели (<модель>_grip.json: глаза и ладонь у персонажей разные), иначе общий grip.json.
-// Нет файла — сервер разработки отдаёт index.html с кодом 200, поэтому смотрим и на тип ответа.
-void fetch(`${BASE}_grip.json`)
-  .then((response) => (response.ok && response.headers.get('content-type')?.includes('json') ? response : fetch(`${import.meta.env.BASE_URL}models/characters/grip.json`)))
-  .then((response) => (response.ok ? (response.json() as Promise<Grip>) : null))
-  .then((data) => (grip = data))
-  .catch(() => undefined);
+/**
+ * Свой хват у модели (<модель>_grip.json: глаза и ладонь у персонажей разные), иначе общий grip.json.
+ * Нет файла — сервер разработки отдаёт index.html с кодом 200, поэтому смотрим и на тип ответа.
+ */
+function loadGrip(model: string): Promise<Grip | null> {
+  return fetch(`${modelBase(model)}_grip.json`)
+    .then((response) => (response.ok && response.headers.get('content-type')?.includes('json') ? response : fetch(`${import.meta.env.BASE_URL}models/characters/grip.json`)))
+    .then((response) => (response.ok ? (response.json() as Promise<Grip>) : null))
+    .catch(() => null);
+}
 
 /** Поза карты в мире (как Pose в card3d.ts). */
 export interface CardPose {
@@ -363,20 +375,24 @@ interface CharacterPreset {
 interface ModelInfo {
   kind?: string;
   hip_m?: number;
-  items: { item: string; objects: string[]; default: boolean }[];
+  /** pose — вещь только для этой позы (юбка стоя и сидя): за столом — seated, в гардеробе — standing. */
+  items: { item: string; objects: string[]; default: boolean; pose?: 'standing' | 'seated' }[];
   characters?: Record<string, CharacterPreset>;
 }
 
-let template: Promise<Template | null> | null = null;
+const templates = new Map<string, Promise<Template | null>>();
 
 /** Загрузить модель один раз: скрыть вещи, которые не надеты по умолчанию (другие пиджаки, эмоции…). */
-function loadTemplate(): Promise<Template | null> {
+function loadTemplate(model: string): Promise<Template | null> {
+  let template = templates.get(model);
   if (!template) {
+    const base = modelBase(model);
     template = Promise.all([
-      createLoader().loadAsync(`${BASE}.glb`),
-      fetch(`${BASE}.json`).then((response) => response.json() as Promise<ModelInfo>),
+      createLoader().loadAsync(`${base}.glb`),
+      fetch(`${base}.json`).then((response) => response.json() as Promise<ModelInfo>),
+      loadGrip(model),
     ])
-      .then(([gltf, info]) => {
+      .then(([gltf, info, grip]) => {
         const hidden = new Set<string>();
         for (const item of info.items) if (!item.default) for (const name of item.objects) hidden.add(name);
         gltf.scene.traverse((object) => {
@@ -418,12 +434,16 @@ function loadTemplate(): Promise<Template | null> {
           defaultCharacter: hasBody ? null : Object.keys(characters)[0] ?? null,
           hip: typeof info.hip_m === 'number' ? info.hip_m : STANDING_HIP,
           solid: info.kind === 'truevox',
+          posed: Object.fromEntries(info.items.flatMap((item) => (item.pose ? [[item.item, item.pose]] : []))),
+          grip,
+          model,
         };
       })
       .catch((error) => {
         console.warn('Персонаж не загрузился — за столом никого не будет', error);
         return null;
       });
+    templates.set(model, template);
   }
   return template;
 }
@@ -432,8 +452,8 @@ function loadTemplate(): Promise<Template | null> {
 const outfits = new Map<string, THREE.Object3D>();
 
 /** Модель в нужном костюме, с нужным цветом кожи и с очками или без: детали склеены по шарнирам. */
-function outfitModel(loaded: Template, skin: Skin): THREE.Object3D {
-  const key = skinKey(skin);
+function outfitModel(loaded: Template, skin: Skin, seated: boolean): THREE.Object3D {
+  const key = `${loaded.model}:${seated ? 's' : 'u'}:${skinKey(skin)}`;
   const ready = outfits.get(key);
   if (ready) return ready;
   const preset =
@@ -443,6 +463,8 @@ function outfitModel(loaded: Template, skin: Skin): THREE.Object3D {
   const hair = `hair_${(HAIRS[skin.hair] ?? HAIRS[0]).item}`;
   // Готовый персонаж надевает ровно свои вещи (например, рубашку без пиджака); иначе — костюм.
   const wear = new Set(preset ? preset.items : ['body', 'shirt_body', 'collar', outfit.jacket, 'trousers_plain', 'shoes_oxford', hair]);
+  // Вещи для другой позы снимаем (за столом — юбка «сидя», в гардеробе — «стоя»).
+  for (const [item, pose] of Object.entries(loaded.posed)) if (pose !== (seated ? 'seated' : 'standing')) wear.delete(item);
   if (!preset && outfit.tie !== null) wear.add('tie');
   if (!preset && skin.glasses) wear.add('glasses_sunglasses');
   const scene = loaded.scene.clone(true);
@@ -648,6 +670,8 @@ export class Character {
   private seated: boolean;
   private skin: Skin;
   private model: THREE.Object3D | null = null;
+  /** Хват карт модели этого персонажа. */
+  private grip: Grip | null = null;
 
   /** `skin` — костюм, цвет кожи и очки; `seated` — сидит за столом (иначе стоит, как в гардеробе). */
   constructor(skin: Skin = DEFAULT_SKIN, seated = true, personality: Personality = PERSONALITIES[0]) {
@@ -668,14 +692,15 @@ export class Character {
   /** Поставить модель с текущей внешностью (после загрузки или смены костюма). */
   private mount(): void {
     const skin = this.skin;
-    void loadTemplate().then((loaded) => {
+    void loadTemplate(modelOf(skin)).then((loaded) => {
       if (!loaded || skin !== this.skin) return; // пока грузилось, внешность уже сменили
       const previous = this.model;
       if (previous) this.root.remove(previous);
       // Высота бёдер у каждой модели своя: иначе персонаж тонул бы в стуле или висел над ним.
       if (this.seated) this.root.position.y = (HIP_HEIGHT - loaded.hip * SCALE) * METRE;
       // Клон со своим скелетом: кости нового персонажа — его собственные шарниры.
-      const model = cloneSkinned(outfitModel(loaded, skin));
+      const model = cloneSkinned(outfitModel(loaded, skin, this.seated));
+      this.grip = loaded.grip;
       this.model = model;
       this.joints.clear();
       this.faces.clear();
@@ -889,6 +914,7 @@ export class Character {
    * позах, при 1–9 картах). null — модель или хват ещё не загрузились.
    */
   fanPose(index: number, count: number): CardPose | null {
+    const grip = this.grip;
     if (!grip || this.joints.size === 0) return null;
     const g = grip.fan;
     const side = this.fanSide;
@@ -920,6 +946,7 @@ export class Character {
    * пальцы под колодой, большой палец сбоку). Из fit_grip.py → deck_local. null — не загружено.
    */
   deckPose(index: number): CardPose | null {
+    const grip = this.grip;
     if (!grip || this.joints.size === 0) return null;
     const g = grip.deck;
     const hand = this.joint('M_hand_L');
