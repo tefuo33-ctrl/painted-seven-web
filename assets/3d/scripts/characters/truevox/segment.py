@@ -68,7 +68,8 @@ def classify(color, centers, seg):
     arm = np.isin(seg, [SEG_INDEX[n] for n in MODULES["arms"]])
     leg = np.isin(seg, [SEG_INDEX[n] for n in ("thigh_L", "thigh_R", "shin_L", "shin_R", "foot_L", "foot_R")])
     skin = (r > 150) & (g > 95) & (r > b + 50) & (g > b + 20)
-    white = (lum > 150) & ~skin
+    grey = (np.max(color, 1).astype(float) - np.min(color, 1)) < 30
+    white = ((lum > 150) | ((lum > 105) & grey)) & ~skin        # рубашка и манжеты (в тени — серые)
     navy = (b > r + 4) & (lum < 120)
     dark = lum < 45
     mat = np.full(len(color), "jacket", dtype=object)

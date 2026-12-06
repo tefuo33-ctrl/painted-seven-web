@@ -25,8 +25,8 @@
    "name": "head",
    "parent": "torso",
    "pivot_m": [
-    -0.0083,
-    -0.0093,
+    -0.0085,
+    -0.0091,
     1.2
    ]
   },
@@ -241,7 +241,6 @@
     "M_purple_jacket__forearm_L",
     "M_purple_jacket__upperarm_R",
     "M_purple_jacket__forearm_R",
-    "M_purple_jacket__hand_R",
     "M_purple_jacket__thigh_R",
     "M_purple_jacket__thigh_L"
    ],
@@ -437,7 +436,6 @@
   "arms": [
    "M_purple_jacket__forearm_L",
    "M_purple_jacket__forearm_R",
-   "M_purple_jacket__hand_R",
    "M_purple_jacket__upperarm_L",
    "M_purple_jacket__upperarm_R",
    "M_purple_shirt__forearm_R",

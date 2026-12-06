@@ -83,6 +83,12 @@ def run_preset(name, mesh, samples_cache):
     move = (segv == head_i) & np.isin(mat, ["shirt", "jacket", "tie"]) & exposed
     segv[move] = torso_i
     seg[tuple(idx[move].T)] = torso_i
+    # кисть — только кожа: манжета и рукав ниже запястья остаются у предплечья (одинаково у обеих рук)
+    for side in ("L", "R"):
+        hand_parts = [S.SEG_INDEX[f"{n}_{side}"] for n in ("hand", "finger1", "finger2", "finger3", "finger4", "thumb")]
+        cuff = np.isin(segv, hand_parts) & exposed & (mat != "skin")
+        segv[cuff] = S.SEG_INDEX[f"forearm_{side}"]
+        seg[tuple(idx[cuff].T)] = S.SEG_INDEX[f"forearm_{side}"]
     # внутренние кубики: материал и цвет ближайшего наружного той же части тела
     for si in np.unique(segv):
         own = segv == si
