@@ -1,0 +1,1030 @@
+// Персонаж за столом: кубическая модель
+// public/models/characters/male_base.glb (метры, рост ≈ 1.75 м, смотрит на +Z; описание частей и вещей —
+// male_base.json рядом). Части тела — «пустышки»-шарниры M_pelvis, M_torso, M_head, M_thigh_R … :
+// чтобы посадить персонажа, бёдра поворачиваются вперёд, голени — вниз. Лицо — один из наборов
+// деталей M_face_<эмоция>__head: переключаем их, и персонаж улыбается, хмурится, удивляется.
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { createLoader } from './loader';
+import { METRE } from './table';
+import { Behavior, type BehaviorOutput, type CharacterEvent, type FaceSet, type Feeling, type Gaze, type Personality, PERSONALITIES, Priority } from './behavior';
+
+export * from '../shared/skin';
+import { type Skin, DEFAULT_SKIN, HAIRS, OUTFITS_MALE, SKIN_TONES, skinKey } from '../shared/skin';
+
+const BASE = `${import.meta.env.BASE_URL}models/characters/male_base`;
+
+/** Высота бёдер над полом, когда персонаж сидит (м): на сиденье стула с небольшим утоплением. */
+const HIP_HEIGHT = 0.5;
+/** Высота шарнира бёдер у стоящего персонажа (м). */
+const STANDING_HIP = 0.56;
+/** Персонаж чуть меньше натуральной величины: за столом шириной 2.2 м четверо в полный рост тесны. */
+const SCALE = 0.85;
+
+interface Template {
+  /** Модель как есть (детали не склеены): из неё собирается персонаж в нужном костюме. */
+  scene: THREE.Object3D;
+  /** Анимации рук (сделаны в Blender): hold, think, shuffle, deal. */
+  clips: THREE.AnimationClip[];
+  /** Средний цвет кожи в самой модели (линейный): от него пересчитывается выбранный цвет кожи. */
+  skinBase: THREE.Color;
+  /** Готовые персонажи из male_base.json: какие вещи надеты, цвета вещей и кожи. */
+  characters: Record<string, CharacterPreset>;
+}
+
+/** Перекраска материала модели: `tint` заменяет его цвет, `scale` умножает цвета вершин. */
+type Paint = Map<string, { tint?: THREE.Color; scale?: THREE.Color }>;
+
+/** Материалы кожи: само тело, веки и ямочки на лице. */
+const SKIN_MATERIALS = ['Vox_BlockSkin', 'Vox_BlockLid', 'Vox_BlockDimple'];
+
+/**
+ * Слои одежды: чем больше число, тем «снаружи» вещь. Внутренние слои чуть утапливаются внутрь,
+ * иначе совпадающие грани тела, рубашки и пиджака мерцали, просвечивая друг через друга.
+ */
+const LAYERS: Record<string, number> = {
+  body: 0,
+  shirt_body: 1,
+  shirt_sleeves: 1,
+  trousers_plain: 1,
+  shoes_oxford: 1,
+  hair_curly: 3,
+  collar: 2,
+  tie: 2,
+  glasses_sunglasses: 3,
+};
+const OUTER_LAYER = 3;
+/** На сколько метров утапливается каждый слой под следующим. */
+const LAYER_GAP = 0.0015;
+/** Части тела, целиком закрытые одеждой: их не рисуем (меньше работы и нет мерцания). */
+const COVERED_BODY = /^M_body__(torso|pelvis|upperarm_[LR]|forearm_[LR]|thigh_[LR]|shin_[LR]|foot_[LR])$/;
+
+/** Части лица по материалу деталей: их можно показывать из разных эмоций. */
+type FaceFeature = 'brow' | 'eyes' | 'mouth';
+const FEATURE_OF: Record<string, FaceFeature> = {
+  Vox_BlockBrow: 'brow',
+  Vox_BlockLid: 'eyes',
+  Vox_BlockEyeWhite: 'eyes',
+  Vox_BlockPupil: 'eyes',
+  Vox_BlockMouth: 'mouth',
+  Vox_BlockMouthIn: 'mouth',
+  Vox_BlockTeeth: 'mouth',
+  Vox_BlockDimple: 'mouth',
+};
+
+/** Один материал на всё тело: цвет каждой детали записан в её вершины. */
+// Совсем матовый: с бликами (roughness < 1) под лампой персонажи блестели, будто стеклянные.
+const BODY_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+// Тень от персонажа считаем по задним граням: иначе на его же лице и волосах появлялись полосы («тень на себе»).
+BODY_MATERIAL.shadowSide = THREE.BackSide;
+/**
+ * Самая большая яркость персонажа (0…1). Белый костюм и лицо под лампой и фонарями становились ярче
+ * порога свечения картинки (bloom 0.9) и «горели» белым пятном. Яркость ограничиваем, сохраняя оттенок:
+ * слишком яркий цвет целиком уменьшается до потолка, а не обрезается по каналам.
+ */
+const BODY_MAX_LIGHT = 0.82;
+BODY_MATERIAL.onBeforeCompile = (shader) => {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <opaque_fragment>',
+    `{
+      float peak = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);
+      if (peak > ${BODY_MAX_LIGHT.toFixed(2)}) outgoingLight *= ${BODY_MAX_LIGHT.toFixed(2)} / peak;
+    }
+    #include <opaque_fragment>`,
+  );
+};
+BODY_MATERIAL.customProgramCacheKey = () => 'character-matte';
+
+/** Геометрия детали в координатах её шарнира, с цветом в вершинах (цвет вершин × цвет материала). */
+export function bakePart(mesh: THREE.Mesh, inset: number, paint: Paint = new Map()): THREE.BufferGeometry {
+  const source = mesh.geometry;
+  const position = source.getAttribute('position');
+  const normal = source.getAttribute('normal');
+  const color = source.getAttribute('color');
+  const material = mesh.material as THREE.MeshStandardMaterial;
+  const recolor = paint.get(material.name);
+  const tint = (recolor?.tint ?? material.color ?? new THREE.Color(1, 1, 1)).clone();
+  if (recolor?.scale) tint.multiply(recolor.scale);
+  const count = position.count;
+  const positions = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  // Утапливаем вершины не вдоль нормали своей грани, а вдоль средней нормали всех граней в этой
+  // точке: иначе на каждом ребре кубика соседние грани расходились и в щель было видно насквозь.
+  const shift = new Map<string, THREE.Vector3>();
+  const keyOf = (i: number) => `${Math.round(position.getX(i) * 2000)},${Math.round(position.getY(i) * 2000)},${Math.round(position.getZ(i) * 2000)}`;
+  if (inset > 0 && normal) {
+    for (let i = 0; i < count; i++) {
+      const key = keyOf(i);
+      const sum = shift.get(key) ?? new THREE.Vector3();
+      sum.x += normal.getX(i);
+      sum.y += normal.getY(i);
+      sum.z += normal.getZ(i);
+      shift.set(key, sum);
+    }
+    for (const sum of shift.values()) {
+      const length = sum.length();
+      if (length < 1e-6) sum.set(0, 0, 0);
+      else sum.divideScalar(length);
+    }
+    // Длина сдвига в точке — одна для всех её граней (иначе снова щель): такая, чтобы грань,
+    // повёрнутая к средней нормали сильнее всех вбок, ушла внутрь на inset (у угла кубика — ×√3).
+    const facing = new Map<string, number>();
+    for (let i = 0; i < count; i++) {
+      const key = keyOf(i);
+      const along = shift.get(key)!;
+      const dot = along.x * normal.getX(i) + along.y * normal.getY(i) + along.z * normal.getZ(i);
+      facing.set(key, Math.min(facing.get(key) ?? 1, dot));
+    }
+    for (const [key, along] of shift) along.divideScalar(Math.max(0.5, facing.get(key) ?? 1));
+  }
+  for (let i = 0; i < count; i++) {
+    // Значения читаем через getX…: в сжатых моделях они хранятся целыми числами.
+    const nx = normal ? normal.getX(i) : 0;
+    const ny = normal ? normal.getY(i) : 1;
+    const nz = normal ? normal.getZ(i) : 0;
+    const along = shift.get(keyOf(i));
+    const dx = along ? along.x : nx;
+    const dy = along ? along.y : ny;
+    const dz = along ? along.z : nz;
+    positions[i * 3] = position.getX(i) - dx * inset;
+    positions[i * 3 + 1] = position.getY(i) - dy * inset;
+    positions[i * 3 + 2] = position.getZ(i) - dz * inset;
+    normals[i * 3] = nx;
+    normals[i * 3 + 1] = ny;
+    normals[i * 3 + 2] = nz;
+    colors[i * 3] = (color ? color.getX(i) : 1) * tint.r;
+    colors[i * 3 + 1] = (color ? color.getY(i) : 1) * tint.g;
+    colors[i * 3 + 2] = (color ? color.getZ(i) : 1) * tint.b;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  if (source.index) geometry.setIndex(Array.from(source.index.array as ArrayLike<number>));
+  return geometry;
+}
+
+/** Меши вещи (деталь бывает одним мешем или группой из нескольких — по материалу на каждый). */
+function itemMeshes(node: THREE.Object3D): { mesh: THREE.Mesh; matrix: THREE.Matrix4 }[] {
+  node.updateMatrix();
+  if ((node as THREE.Mesh).isMesh) return [{ mesh: node as THREE.Mesh, matrix: node.matrix.clone() }];
+  return node.children.flatMap((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return [];
+    mesh.updateMatrix();
+    return [{ mesh, matrix: node.matrix.clone().multiply(mesh.matrix) }];
+  });
+}
+
+/** Склеить детали в один меш с общим материалом. */
+function mergeParts(parts: THREE.BufferGeometry[], name: string): THREE.Mesh | null {
+  if (parts.length === 0) return null;
+  const geometry = parts.length === 1 ? parts[0] : mergeGeometries(parts, false);
+  if (!geometry) return null;
+  const merged = new THREE.Mesh(geometry, BODY_MATERIAL);
+  merged.name = name;
+  merged.castShadow = true;
+  // Свои тени на персонаже не нужны: на мелких кубиках лица они давали полосы.
+  merged.receiveShadow = false;
+  return merged;
+}
+
+/**
+ * Все надетые детали у каждого шарнира — в один меш: было ~120 отдельных отрисовок на персонажа
+ * (каждая пуговица, палец, кусок пиджака), с тремя персонажами игра заметно тормозила. Ненадетые вещи
+ * удаляются; каждое лицо (эмоция) склеивается в свой меш — их переключаем.
+ */
+function mergeJoints(scene: THREE.Object3D, paint: Paint): void {
+  // Шарниры — «пустышки» M_<часть>; вещи на них называются M_<вещь>__<часть>.
+  const joints: THREE.Object3D[] = [];
+  scene.traverse((object) => {
+    if (object.name.startsWith('M_') && !object.name.includes('__') && !(object as THREE.Mesh).isMesh) joints.push(object);
+  });
+  for (const joint of joints) {
+    const parts: THREE.BufferGeometry[] = [];
+    for (const node of [...joint.children]) {
+      if (!node.name.includes('__')) continue; // вложенный шарнир
+      if (node.name.startsWith('M_face_')) {
+        // Лицо: детали раскладываем на брови, глаза и рот — их можно брать из разных эмоций
+        // (так 11 нарисованных лиц дают все выражения), моргать и поднимать брови.
+        // Черты лица — чуть под очками и волосами (иначе они просвечивали сквозь них).
+        const features = new Map<FaceFeature, THREE.BufferGeometry[]>();
+        for (const { mesh, matrix } of itemMeshes(node)) {
+          const feature = FEATURE_OF[(mesh.material as THREE.Material).name] ?? 'mouth';
+          const list = features.get(feature) ?? [];
+          list.push(bakePart(mesh, LAYER_GAP, paint).applyMatrix4(matrix));
+          features.set(feature, list);
+        }
+        joint.remove(node);
+        const group = new THREE.Group();
+        group.name = node.name;
+        for (const [feature, parts] of features) {
+          const part = mergeParts(parts, `${node.name}__${feature}`);
+          if (!part) continue;
+          // Геометрия — вокруг своей середины: так глаза моргают и брови поднимаются на месте.
+          part.geometry.computeBoundingBox();
+          const center = part.geometry.boundingBox!.getCenter(new THREE.Vector3());
+          part.geometry.translate(-center.x, -center.y, -center.z);
+          part.position.copy(center);
+          part.visible = false;
+          group.add(part);
+        }
+        joint.add(group);
+        continue;
+      }
+      joint.remove(node);
+      if (!node.visible || COVERED_BODY.test(node.name)) continue;
+      const item = node.name.slice(2, node.name.indexOf('__'));
+      const layer = item.startsWith('jacket') || item.startsWith('hair') ? OUTER_LAYER : LAYERS[item] ?? 1;
+      for (const { mesh, matrix } of itemMeshes(node)) {
+        parts.push(bakePart(mesh, (OUTER_LAYER - layer) * LAYER_GAP, paint).applyMatrix4(matrix));
+      }
+    }
+    const merged = mergeParts(parts, `${joint.name}__merged`);
+    if (merged) joint.add(merged);
+  }
+}
+
+/**
+ * Склеенные куски тела у всех шарниров — в один SkinnedMesh, где каждая вершина целиком «пришита»
+ * к своему шарниру (шарниры и есть кости скелета). Было ~26 отрисовок на персонажа (и ещё столько же
+ * в проходе теней), стала одна. Лица остаются отдельными мешами — их видимость переключает эмоции.
+ */
+function skinJoints(scene: THREE.Object3D): void {
+  scene.updateMatrixWorld(true);
+  const toScene = scene.matrixWorld.clone().invert();
+  const bones: THREE.Object3D[] = [];
+  const parts: THREE.BufferGeometry[] = [];
+  const merged: THREE.Mesh[] = [];
+  scene.traverse((object) => {
+    if (object.name.endsWith('__merged') && !object.name.startsWith('M_face_') && (object as THREE.Mesh).isMesh) merged.push(object as THREE.Mesh);
+  });
+  for (const mesh of merged) {
+    const joint = mesh.parent!;
+    let bone = bones.indexOf(joint);
+    if (bone < 0) bone = bones.push(joint) - 1;
+    const geometry = mesh.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(toScene, mesh.matrixWorld));
+    const count = geometry.getAttribute('position').count;
+    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(count * 4).map((_, i) => (i % 4 === 0 ? bone : 0)), 4));
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(count * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4));
+    parts.push(geometry);
+  }
+  if (parts.length === 0) return;
+  // Склеивать можно только одинаково устроенные геометрии: либо все с индексами, либо все без.
+  const indexed = parts.every((geometry) => geometry.index);
+  const geometry = mergeGeometries(indexed ? parts : parts.map((part) => (part.index ? part.toNonIndexed() : part)), false);
+  if (!geometry) return;
+  for (const mesh of merged) {
+    mesh.removeFromParent();
+    mesh.geometry.dispose();
+  }
+  const body = new THREE.SkinnedMesh(geometry, BODY_MATERIAL);
+  body.name = 'M_body__skinned';
+  body.castShadow = true;
+  body.receiveShadow = false;
+  // Руки двигаются далеко от позы, в которой посчитана рамка меша: не отсекаем по ней.
+  body.frustumCulled = false;
+  scene.add(body);
+  body.updateMatrixWorld(true);
+  // Кости — шарниры модели; обратные матрицы считаются из их нынешнего (исходного) положения.
+  body.bind(new THREE.Skeleton(bones as THREE.Bone[]), body.matrixWorld);
+}
+
+/**
+ * Хват карт из Blender (assets/3d/scripts/characters/fit_grip.py → grip.json): как веер сидит в кулаке
+ * и как колода лежит на левой ладони при раздаче. Координаты — glTF, локально к кисти, метры модели.
+ */
+interface Grip {
+  fan: {
+    base: { R: number[]; L: number[] };
+    eyes: number[];
+    front: number;
+    tilt_in: number;
+    step: number;
+    max_spread: number;
+    bury: number;
+    gap: number;
+    cardScale: number;
+  };
+  deck: { axisX: number[]; axisY: number[]; axisZ: number[]; origin: number[]; step: number[]; cardScale: number };
+}
+let grip: Grip | null = null;
+void fetch(`${import.meta.env.BASE_URL}models/characters/grip.json`)
+  .then((response) => (response.ok ? (response.json() as Promise<Grip>) : null))
+  .then((data) => (grip = data))
+  .catch(() => undefined);
+
+/** Поза карты в мире (как Pose в card3d.ts). */
+export interface CardPose {
+  position: THREE.Vector3;
+  quaternion: THREE.Quaternion;
+  scale: number;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const AXIS_Z = new THREE.Vector3(0, 0, 1);
+const DEG = Math.PI / 180;
+
+/** Готовый персонаж (male_base.json → characters): вещи, цвета по материалам Vox_Tint_<ключ>, кожа. */
+interface CharacterPreset {
+  items: string[];
+  colors?: Record<string, string>;
+  skin?: string;
+}
+
+let template: Promise<Template | null> | null = null;
+
+/** Загрузить модель один раз: скрыть вещи, которые не надеты по умолчанию (другие пиджаки, эмоции…). */
+function loadTemplate(): Promise<Template | null> {
+  if (!template) {
+    template = Promise.all([
+      createLoader().loadAsync(`${BASE}.glb`),
+      fetch(`${BASE}.json`).then((response) => response.json() as Promise<{ items: { objects: string[]; default: boolean }[]; characters?: Record<string, CharacterPreset> }>),
+    ])
+      .then(([gltf, info]) => {
+        const hidden = new Set<string>();
+        for (const item of info.items) if (!item.default) for (const name of item.objects) hidden.add(name);
+        gltf.scene.traverse((object) => {
+          if (hidden.has(object.name)) object.visible = false;
+          const mesh = object as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          const material = mesh.material as THREE.MeshStandardMaterial;
+          // Матовые материалы: полированные давали бы слепящие блики от лампы над столом.
+          if (material.isMeshStandardMaterial) {
+            material.roughness = Math.max(material.roughness, 0.7);
+            material.metalness = 0;
+          }
+        });
+        // Средний цвет кожи модели — чтобы перекрашивать её в выбранный оттенок.
+        const sum = new THREE.Color(0, 0, 0);
+        let count = 0;
+        gltf.scene.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (!mesh.isMesh || (mesh.material as THREE.Material).name !== 'Vox_BlockSkin') return;
+          const color = mesh.geometry.getAttribute('color');
+          if (!color) return;
+          for (let i = 0; i < color.count; i++) {
+            sum.r += color.getX(i);
+            sum.g += color.getY(i);
+            sum.b += color.getZ(i);
+            count++;
+          }
+        });
+        const skinBase = count > 0 ? sum.multiplyScalar(1 / count) : new THREE.Color(0.7, 0.45, 0.3);
+        return { scene: gltf.scene, skinBase, clips: gltf.animations, characters: info.characters ?? {} };
+      })
+      .catch((error) => {
+        console.warn('Персонаж не загрузился — за столом никого не будет', error);
+        return null;
+      });
+  }
+  return template;
+}
+
+/** Собранные модели по внешности (ключ — skinKey): одинаково одетые персонажи делят геометрию. */
+const outfits = new Map<string, THREE.Object3D>();
+
+/** Модель в нужном костюме, с нужным цветом кожи и с очками или без: детали склеены по шарнирам. */
+function outfitModel(loaded: Template, skin: Skin): THREE.Object3D {
+  const key = skinKey(skin);
+  const ready = outfits.get(key);
+  if (ready) return ready;
+  const preset = skin.character ? loaded.characters[skin.character] : undefined;
+  const outfit = OUTFITS_MALE[skin.suit] ?? OUTFITS_MALE[0];
+  const hair = `hair_${(HAIRS[skin.hair] ?? HAIRS[0]).item}`;
+  // Готовый персонаж надевает ровно свои вещи (например, рубашку без пиджака); иначе — костюм.
+  const wear = new Set(preset ? preset.items : ['body', 'shirt_body', 'collar', outfit.jacket, 'trousers_plain', 'shoes_oxford', hair]);
+  if (!preset && outfit.tie !== null) wear.add('tie');
+  if (!preset && skin.glasses) wear.add('glasses_sunglasses');
+  const scene = loaded.scene.clone(true);
+  scene.traverse((object) => {
+    // Вещи называются M_<вещь>__<часть>; лица (эмоции) переключаются отдельно.
+    if (!object.name.startsWith('M_') || !object.name.includes('__') || object.name.startsWith('M_face_')) return;
+    object.visible = wear.has(object.name.slice(2, object.name.indexOf('__')));
+  });
+  const paint: Paint = new Map();
+  if (preset) {
+    for (const [name, color] of Object.entries(preset.colors ?? {})) paint.set(`Vox_Tint_${name}`, { tint: new THREE.Color(color) });
+  } else {
+    const suit = new THREE.Color(outfit.color);
+    paint.set('Vox_Tint_jacket', { tint: suit });
+    paint.set('Vox_Tint_trousers', { tint: suit });
+    paint.set('Vox_Tint_shirt', { tint: new THREE.Color(outfit.shirt) });
+    paint.set('Vox_Tint_shoes', { tint: new THREE.Color(outfit.shoes) });
+    if (outfit.tie !== null) paint.set('Vox_Tint_tie', { tint: new THREE.Color(outfit.tie) });
+  }
+  const tone = preset?.skin ?? SKIN_TONES[skin.tone]?.color;
+  if (tone !== undefined) {
+    const target = new THREE.Color(tone);
+    const scale = new THREE.Color(target.r / loaded.skinBase.r, target.g / loaded.skinBase.g, target.b / loaded.skinBase.b);
+    for (const name of SKIN_MATERIALS) paint.set(name, { scale });
+  }
+  mergeJoints(scene, paint);
+  skinJoints(scene);
+  outfits.set(key, scene);
+  return scene;
+}
+
+/** Выражения лица, нарисованные в модели (наборы деталей M_face_<имя>__head). */
+export type Emotion = FaceSet;
+export type { CharacterEvent, Feeling, Gaze, Personality } from './behavior';
+
+/** Чем заняты руки: тасует колоду, раздаёт или ничего особенного. */
+/** Как тасует: рифл на столе, «из руки в руку» на весу или пачками на стол (strip). */
+export type ShuffleStyle = 'riffle' | 'overhand' | 'strip';
+export type Activity = `shuffle_${ShuffleStyle}` | 'deal' | null;
+
+/** Анимации рук из модели: держит карты, задумался (рука у подбородка), тасует, раздаёт. */
+type Clip = SitPose | Gesture | Throw | Empty | Exclude<Activity, null>;
+
+/**
+ * Как персонаж сидит (анимации pose_* из Blender) и в какой руке держит карты. Каждый сидит
+ * по-своему и время от времени меняет позу; задумавшись — подпирает подбородок кулаком.
+ */
+type SitPose =
+  | 'pose_r_thigh'
+  | 'pose_r_rail'
+  | 'pose_r_chin'
+  | 'pose_r_slouch'
+  | 'pose_r_drum'
+  | 'pose_l_thigh'
+  | 'pose_l_rail'
+  | 'pose_l_chin'
+  | 'pose_loser';
+/** В какой руке карты. Свободная рука — на бедре, на бортике стола, под подбородком или на колене. */
+const SIT_POSES: Record<SitPose, 'both' | 'L' | 'R'> = {
+  pose_r_thigh: 'R', // карты в правой, левая лежит на бедре
+  pose_r_rail: 'R', // карты в правой, левая на бортике стола
+  pose_r_chin: 'R', // карты в правой, левым кулаком подпирает подбородок
+  pose_r_slouch: 'R', // развалился: карты в правой, левая на колене
+  pose_r_drum: 'R', // карты в правой, пальцами левой стучит по бортику
+  pose_l_thigh: 'L',
+  pose_l_rail: 'L',
+  pose_l_chin: 'L',
+  pose_loser: 'both', // проигрывает: обеими руками держит карты перед собой, локти согнуты
+};
+/** Обычные позы (по очереди меняются); «проигрывает» — только у того, у кого меньше всех очков. */
+const POSE_NAMES = (Object.keys(SIT_POSES) as SitPose[]).filter((name) => name !== 'pose_loser');
+/** Жест на пару секунд: почесать затылок левой рукой (карты в правой). */
+type Gesture = 'gesture_scratch';
+const GESTURE_SECONDS = 3.25;
+/**
+ * Бросок карты сверху вниз.
+ * throwfree_l / throwfree_r (основные) — свободной рукой: веер остаётся в держащей руке, свободная
+ * тянется к нему, берёт карту пальцами за верх веера (THROW_PICK), вытягивает, замахивается и бросает
+ * (THROW_RELEASE), потом возвращается. Клип 40 кадров при 24 к/с; позы проверены в Blender без касаний.
+ * throw_l / throw_r — прежний бросок той же рукой, что держит веер (если в модели нет новых клипов).
+ */
+type Throw = 'throw_r' | 'throw_l' | 'throwfree_r' | 'throwfree_l';
+const THROW_SECONDS: Record<Throw, number> = { throw_r: 1, throw_l: 1, throwfree_r: 40 / 24, throwfree_l: 40 / 24 };
+/** Свободная рука взяла карту из веера (с этого момента карта у неё в пальцах), секунды от начала клипа. */
+const THROW_PICK = 11 / 24;
+/** Карта вылетает из руки (секунды от начала броска свободной рукой). */
+export const THROW_RELEASE = 24 / 24;
+const FREE_THROWS = new Set<Throw>(['throwfree_r', 'throwfree_l']);
+/** Во сколько раз быстрее клипа играем бросок: персонаж бросает резко, без долгого замаха. */
+export const THROW_SPEED = 1.8;
+/** Карт на руках не осталось: руки убраны со стола — на бёдрах или сцеплены на животе. */
+type Empty = 'empty_lap' | 'empty_belly';
+const EMPTY_POSES: Empty[] = ['empty_lap', 'empty_belly'];
+/** Разовые движения: играются один раз и держат последний кадр, пока гаснут. */
+const ONE_SHOT = new Set<Clip>(['throw_r', 'throw_l', 'throwfree_r', 'throwfree_l', 'gesture_scratch']);
+/** Клипы шаблона, у которых уже убраны лишние ключи (шаблон один на всех персонажей). */
+const OPTIMIZED = new WeakSet<THREE.AnimationClip>();
+/**
+ * Скорость смены веса клипа (1/с, для плавного затухания): чем больше, тем быстрее переход.
+ * ≈ 3 / длительность перехода. Человек меняет позу на стуле не спеша (~0.9 с), за дело берётся
+ * быстрее (~0.35 с), а бросок — резкое движение (вход ~0.15 с, выход ~0.25 с).
+ */
+const FADE_RATE = { pose: 3.3, empty: 5, activity: 8.5, gesture: 8.5, throwIn: 20, throwOut: 12 };
+const CLIPS: Clip[] = [...POSE_NAMES, 'pose_loser', 'gesture_scratch', 'throw_r', 'throw_l', 'throwfree_r', 'throwfree_l', ...EMPTY_POSES, 'shuffle_riffle', 'shuffle_overhand', 'shuffle_strip', 'deal'];
+/** Голова за делом опускается — смотрит на руки (рад). */
+/**
+ * Середина ладони в координатах кисти (метры модели, ось y модели — вверх): чуть ниже запястья
+ * и на 2 см перед ладонью — там лежат карты. Ладонь правой смотрит на +x, левой — на −x.
+ */
+const PALM_R = new THREE.Vector3(0.02, -0.045, 0.01);
+const PALM_L = new THREE.Vector3(-0.02, -0.045, 0.01);
+
+const WORK_HEAD: Record<Exclude<Activity, null>, number> = {
+  shuffle_riffle: 0.3,
+  shuffle_overhand: 0.2,
+  shuffle_strip: 0.3,
+  deal: 0.15,
+};
+
+const EMOTIONS: Emotion[] = [
+  'neutral',
+  'smile',
+  'laugh',
+  'angry',
+  'sad',
+  'surprised',
+  'smirk',
+  'unimpressed',
+  'furious',
+  'shocked',
+  'confident',
+];
+
+export class Character {
+  readonly group = new THREE.Group();
+  /** Точка у кистей: отсюда расходится веер карт. */
+  readonly handAnchor = new THREE.Object3D();
+  /** Модель в метрах → в единицах игры; развёрнута лицом к столу. */
+  private root = new THREE.Group();
+  private joints = new Map<string, THREE.Object3D>();
+  /** Части лица каждой нарисованной эмоции: брови, глаза, рот (показываются независимо). */
+  private faces = new Map<Emotion, Partial<Record<FaceFeature, THREE.Mesh>>>();
+  /** Какие части лица видны сейчас и их исходное место (брови поднимаются, глаза моргают от него). */
+  private shownFace: Partial<Record<FaceFeature, THREE.Mesh>> = {};
+  private faceHome = new Map<THREE.Mesh, THREE.Vector3>();
+  /** Лицо меняется не всё разом: брови, через мгновение глаза, потом рот. */
+  private faceSince = 0;
+  private faceFeeling: Feeling | null = null;
+  private browLift = 0;
+  /** Характер, эмоции, взгляд, моргание — решает Behavior, модель только показывает. */
+  behavior: Behavior;
+  /** Что поведение решило на этот кадр. */
+  private mind: BehaviorOutput | null = null;
+  private rest = new Map<string, THREE.Euler>();
+  private torsoY = 0;
+  private targetYaw = 0;
+  private phase = Math.random() * 10;
+  private anchorTemp = new THREE.Vector3();
+  /** Чем заняты руки. */
+  private activity: Activity = null;
+  /** Анимации рук и их вес (0…1): между ними плавный переход. */
+  private mixer: THREE.AnimationMixer | null = null;
+  private actions = new Map<Clip, THREE.AnimationAction>();
+  private weights = new Map<Clip, number>();
+  /** Наклоны корпуса и головы сейчас (плавно догоняют нужные). */
+  private lean = { torso: 0, head: 0, tilt: 0 };
+  private anchorTemp2 = new THREE.Vector3();
+  /** В каком кулаке веер сейчас (считается в update). */
+  private fanSide: 'L' | 'R' = 'R';
+  // Временные объекты для fanPose / deckPose: каждый кадр ничего не создаём, кроме результата.
+  private scaleTemp = new THREE.Vector3();
+  private fanPivot = new THREE.Vector3();
+  private fanEyes = new THREE.Vector3();
+  private fanAxis = new THREE.Vector3();
+  private fanNormal = new THREE.Vector3();
+  private fanAcross = new THREE.Vector3();
+  private fanBasis = new THREE.Matrix4();
+  private fanTwist = new THREE.Quaternion();
+  /**
+   * Поворот суставов, к которым код добавляет движение поверх анимации, — каким его сделала анимация.
+   * three.js переписывает сустав, только когда значение анимации меняется; без возврата к нему наши
+   * добавки копились бы кадр за кадром (корпус уезжал вбок и назад, персонаж «сползал» под стол).
+   */
+  private animated = new Map<string, THREE.Quaternion>();
+  /** Как сидит сейчас и через сколько секунд сменит позу. */
+  private sitPose: SitPose = POSE_NAMES[Math.floor(Math.random() * POSE_NAMES.length)];
+  /** Проигрывает (меньше всех очков) — сидит, держа карты обеими руками перед собой. */
+  private losing = false;
+  /** Идёт жест (почесать затылок) и сколько секунд ему осталось. */
+  private gestureClip: Gesture | null = null;
+  private gestureLeft = 0;
+  /** Идёт бросок карты (какой рукой) и сколько секунд ему осталось. */
+  private throwClip: Throw | null = null;
+  private throwLeft = 0;
+  /** В какой руке веер во время броска (при броске свободной рукой он там и остаётся). */
+  private throwHolder: 'L' | 'R' = 'R';
+  /** Карт на руках нет — сидит без них, в своей позе «без карт». */
+  private empty = false;
+  private emptyPose: Empty = EMPTY_POSES[Math.floor(Math.random() * EMPTY_POSES.length)];
+  private poseLeft = 18 + Math.random() * 22;
+
+  private seated: boolean;
+  private skin: Skin;
+  private model: THREE.Object3D | null = null;
+
+  /** `skin` — костюм, цвет кожи и очки; `seated` — сидит за столом (иначе стоит, как в гардеробе). */
+  constructor(skin: Skin = DEFAULT_SKIN, seated = true, personality: Personality = PERSONALITIES[0]) {
+    this.behavior = new Behavior(personality);
+    this.seated = seated;
+    this.skin = skin;
+    this.root.scale.setScalar(METRE * SCALE);
+    // Модель смотрит на +Z, а за столом «вперёд» — это -Z.
+    this.root.rotation.y = Math.PI;
+    this.root.position.y = seated ? (HIP_HEIGHT - STANDING_HIP * SCALE) * METRE : 0;
+    this.group.add(this.root);
+    // Веер — перед грудью, у кистей (в метрах модели).
+    this.handAnchor.position.set(-0.12, 0.8, 0.34);
+    this.root.add(this.handAnchor);
+    this.mount();
+  }
+
+  /** Поставить модель с текущей внешностью (после загрузки или смены костюма). */
+  private mount(): void {
+    const skin = this.skin;
+    void loadTemplate().then((loaded) => {
+      if (!loaded || skin !== this.skin) return; // пока грузилось, внешность уже сменили
+      const previous = this.model;
+      if (previous) this.root.remove(previous);
+      // Клон со своим скелетом: кости нового персонажа — его собственные шарниры.
+      const model = cloneSkinned(outfitModel(loaded, skin));
+      this.model = model;
+      this.joints.clear();
+      this.faces.clear();
+      this.rest.clear();
+      this.root.add(model);
+      model.traverse((object) => {
+        if (object.name.startsWith('M_') && !object.name.includes('__') && !(object as THREE.Mesh).isMesh) this.joints.set(object.name, object);
+        for (const emotion of EMOTIONS) {
+          if (object.name !== `M_face_${emotion}__head`) continue;
+          object.visible = true; // видимость — у частей лица
+          const parts: Partial<Record<FaceFeature, THREE.Mesh>> = {};
+          for (const child of object.children) {
+            const feature = child.name.slice(child.name.lastIndexOf('__') + 2) as FaceFeature;
+            parts[feature] = child as THREE.Mesh;
+            child.visible = false;
+            this.faceHome.set(child as THREE.Mesh, child.position.clone());
+          }
+          this.faces.set(emotion, parts);
+        }
+      });
+      if (this.seated) {
+        this.joint('M_thigh_L').rotation.x = -1.3;
+        this.joint('M_thigh_R').rotation.x = -1.3;
+        this.joint('M_shin_L').rotation.x = 1.22;
+        this.joint('M_shin_R').rotation.x = 1.22;
+      }
+      // Исходная поза каждого шарнира: от неё отсчитываются все движения.
+      for (const [name, joint] of this.joints) this.rest.set(name, joint.rotation.clone());
+      // Анимации рук: все играют всё время, видна та, у которой вес 1 (переходы — плавной сменой весов).
+      // Прежняя модель (до смены костюма) больше не анимируется — освобождаем её кэш в mixer.
+      if (this.mixer) {
+        this.mixer.stopAllAction();
+        if (previous) this.mixer.uncacheRoot(previous);
+      }
+      this.mixer = new THREE.AnimationMixer(model);
+      this.animated.clear();
+      this.actions.clear();
+      for (const clip of loaded.clips) {
+        const name = clip.name as Clip;
+        if (!CLIPS.includes(name)) continue;
+        // Лишние ключи (одинаковые подряд) убираем один раз на весь шаблон: меньше работы каждый кадр.
+        if (!OPTIMIZED.has(clip)) {
+          clip.optimize();
+          OPTIMIZED.add(clip);
+        }
+        const action = this.mixer.clipAction(clip);
+        if (ONE_SHOT.has(name)) {
+          // Бросок и жест — один раз и замереть в конце: пока клип плавно гаснет, рука не начинает
+          // движение заново (раньше после броска она ещё раз дёргалась вверх).
+          action.setLoop(THREE.LoopOnce, 1);
+          action.clampWhenFinished = true;
+        } else {
+          action.setLoop(THREE.LoopRepeat, Infinity);
+        }
+        action.play();
+        const weight = this.weights.get(name) ?? (name === this.sitPose ? 1 : 0);
+        this.weights.set(name, weight);
+        action.setEffectiveWeight(weight);
+        if (name.startsWith('pose_') || name.startsWith('empty_')) {
+          // У разных персонажей «дыхание» рук не синхронно: своя фаза и чуть свой темп.
+          action.time = Math.random() * clip.duration;
+          action.setEffectiveTimeScale(0.9 + Math.random() * 0.2);
+        }
+        this.actions.set(name, action);
+      }
+      this.torsoY = this.joint('M_torso').position.y;
+      this.shownFace = {};
+      this.faceFeeling = null;
+    });
+  }
+
+  /** Отмечает, что игрок сейчас проигрывает (у него меньше всех очков). */
+  setLosing(losing: boolean): void {
+    this.losing = losing;
+  }
+
+  /** Короткий жест: почесать затылок (если руки не заняты делом). */
+  gesture(): void {
+    if (this.activity || this.gestureClip) return;
+    this.gestureClip = 'gesture_scratch';
+    this.gestureLeft = GESTURE_SECONDS;
+    this.actions.get(this.gestureClip)?.reset().play();
+  }
+
+  /** Руки берутся за дело: тасовать, раздавать — или возвращаются к обычной позе (null). */
+  setActivity(activity: Activity): void {
+    if (activity === this.activity) return;
+    this.activity = activity;
+    // Тасовка и раздача начинаются с начала цикла (деление колоды, первый бросок).
+    if (activity) this.actions.get(activity)?.reset().play();
+  }
+
+  /** Сменить костюм, цвет кожи или очки (гардероб). */
+  setSkin(skin: Skin): void {
+    if (skinKey(skin) === skinKey(this.skin)) return;
+    this.skin = skin;
+    this.mount();
+  }
+
+  /** Запасной «шарнир», пока модель грузится: с ним можно работать, он ни на что не влияет. */
+  private dummy = new THREE.Object3D();
+
+  private joint(name: string): THREE.Object3D {
+    return this.joints.get(name) ?? this.dummy;
+  }
+
+  /** Показать часть лица `feature` из нарисованной эмоции `from` (если её там нет — из спокойного лица). */
+  private showFeature(feature: FaceFeature, from: Emotion): THREE.Mesh | undefined {
+    const part = this.faces.get(from)?.[feature] ?? this.faces.get('neutral')?.[feature];
+    const shown = this.shownFace[feature];
+    if (part === shown) return part;
+    if (shown) {
+      shown.visible = false;
+      shown.position.copy(this.faceHome.get(shown)!);
+      shown.scale.set(1, 1, 1);
+    }
+    if (part) part.visible = true;
+    this.shownFace[feature] = part;
+    return part;
+  }
+
+  /**
+   * Лицо по решению поведения: брови, глаза и рот — из своих нарисованных эмоций; брови чуть выше
+   * или ниже, глаза щурятся и моргают. При смене эмоции части меняются не разом (брови → глаза → рот),
+   * как у живого лица.
+   */
+  private updateFace(mind: BehaviorOutput, delta: number): void {
+    if (this.faces.size === 0) return;
+    const look = mind.look;
+    if (mind.feeling !== this.faceFeeling) {
+      this.faceFeeling = mind.feeling;
+      this.faceSince = 0;
+    } else this.faceSince += delta;
+    const brow = this.faceSince >= 0 ? this.showFeature('brow', look.brow) : this.shownFace.brow;
+    const eyes = this.faceSince >= 0.07 ? this.showFeature('eyes', look.eyes) : this.shownFace.eyes;
+    if (this.faceSince >= 0.14) this.showFeature('mouth', look.mouth);
+    // Брови: сдвиг вверх-вниз до 1 см (модель в метрах), плавно.
+    this.browLift += (look.browRaise - this.browLift) * (1 - Math.exp(-10 * delta));
+    if (brow) brow.position.y = this.faceHome.get(brow)!.y + this.browLift * 0.01;
+    // Глаза: прищур и моргание — сжимаем по высоте вокруг середины глаз.
+    if (eyes) eyes.scale.y = 1 - 0.85 * Math.max(mind.blink, look.squint * 0.6);
+  }
+
+  /** Повернуть голову к точке (в координатах сцены). */
+  lookAt(point: THREE.Vector3): void {
+    const local = this.group.worldToLocal(point.clone());
+    this.targetYaw = THREE.MathUtils.clamp(Math.atan2(-local.x, -local.z), -1.1, 1.1);
+  }
+
+  /**
+   * Бросок карты сверху вниз — свободной рукой: веер остаётся в руке, что его держит (если веер в обеих —
+   * его держит правая), свободная берёт из него карту и бросает. Нет нового клипа в модели — прежний
+   * бросок рукой с веером.
+   */
+  throwCard(): void {
+    const holds = SIT_POSES[this.losing ? 'pose_loser' : this.sitPose];
+    this.throwHolder = holds === 'L' ? 'L' : 'R';
+    const free: Throw = this.throwHolder === 'L' ? 'throwfree_r' : 'throwfree_l';
+    this.throwClip = this.actions.has(free) ? free : this.throwHolder === 'L' ? 'throw_l' : 'throw_r';
+    this.throwLeft = THROW_SECONDS[this.throwClip];
+    this.actions.get(this.throwClip)?.reset().setEffectiveTimeScale(THROW_SPEED).play();
+  }
+
+  /**
+   * Через сколько секунд (по времени анимации, а не по часам) карта вылетит из руки; null — не бросает
+   * или уже бросил. По нему стол держит карту в руке: на телефоне кадров меньше, анимация отстаёт от
+   * часов, и по часам карта улетала раньше замаха.
+   */
+  get throwReleaseIn(): number | null {
+    if (!this.throwClip) return null;
+    const left = (THROW_RELEASE - this.throwElapsed) / THROW_SPEED;
+    return left > 0 ? left : null;
+  }
+
+  /** Сколько секунд клипа прошло с начала броска (время клипа, не часов). */
+  private get throwElapsed(): number {
+    return this.throwClip ? THROW_SECONDS[this.throwClip] - this.throwLeft : 0;
+  }
+
+  /** Карт на руках не осталось (или ещё нет): руки убираются со стола. */
+  setEmpty(empty: boolean): void {
+    if (empty && !this.empty) this.emptyPose = EMPTY_POSES[Math.floor(Math.random() * EMPTY_POSES.length)];
+    this.empty = empty;
+  }
+
+  /** Середина ладони (правой или левой) в координатах сцены: там карта при броске, колода при раздаче. */
+  palm(side: 'L' | 'R', target: THREE.Vector3): THREE.Vector3 {
+    return this.joint(side === 'L' ? 'M_hand_L' : 'M_hand_R').localToWorld(target.copy(side === 'L' ? PALM_L : PALM_R));
+  }
+
+  /** Рука, которая бросает (или null — не бросают). */
+  private get throwHand(): 'L' | 'R' | null {
+    if (!this.throwClip) return null;
+    return this.throwClip.endsWith('_l') ? 'L' : 'R';
+  }
+
+  /**
+   * Рука, в которой сейчас бросаемая карта (или null — не бросают): при броске свободной рукой карта
+   * сначала в веере (в держащей руке), а взяв её (THROW_PICK) — в пальцах бросающей.
+   */
+  get throwingSide(): 'L' | 'R' | null {
+    if (!this.throwClip) return null;
+    if (FREE_THROWS.has(this.throwClip) && this.throwElapsed < THROW_PICK) return this.throwHolder;
+    return this.throwHand;
+  }
+
+  /**
+   * Карта `index` из `count` в веере у кулака руки, что держит карты (как на фото Тима): лицо веера
+   * смотрит прямо на глаза держащего, веер прижат к кулаку с его стороны, низ уходит в кулак; пальцы
+   * сквозь карты не проходят. Повторяет fit_grip.py → fan_matrices (там проверено без касаний во всех
+   * позах, при 1–9 картах). null — модель или хват ещё не загрузились.
+   */
+  fanPose(index: number, count: number): CardPose | null {
+    if (!grip || this.joints.size === 0) return null;
+    const g = grip.fan;
+    const side = this.fanSide;
+    const hand = this.joint(side === 'L' ? 'M_hand_L' : 'M_hand_R');
+    const metre = this.root.getWorldScale(this.scaleTemp).x; // единиц игры в метре модели
+    const base = hand.localToWorld(this.fanPivot.fromArray(g.base[side]));
+    const eyes = this.root.localToWorld(this.fanEyes.fromArray(g.eyes));
+    // Лицом прямо к глазам держащего; точка хвата — у кулака, со стороны глаз.
+    const normal = this.fanNormal.subVectors(eyes, base).normalize();
+    const pivot = base.addScaledVector(normal, g.front * metre);
+    // Веер стоит вертикально в плоскости лица и чуть наклонён к середине тела.
+    const axis = this.fanAxis
+      .copy(UP)
+      .addScaledVector(normal, -UP.dot(normal))
+      .normalize()
+      .applyAxisAngle(normal, g.tilt_in * DEG * (side === 'R' ? 1 : -1));
+    const across = this.fanAcross.crossVectors(axis, normal);
+    const basis = this.fanBasis.makeBasis(across, axis, normal);
+    const spread = count > 1 ? Math.min(g.max_spread, g.step * (count - 1)) : 0;
+    const angle = count > 1 ? (-spread / 2 + (spread * index) / (count - 1)) * DEG : 0;
+    const quaternion = new THREE.Quaternion().setFromRotationMatrix(basis).multiply(this.fanTwist.setFromAxisAngle(AXIS_Z, angle));
+    const height = 1.5 * g.cardScale; // высота карты в единицах игры (CARD_H × размер)
+    const offset = new THREE.Vector3(0, height / 2 - g.bury * metre, (index - (count - 1) / 2) * g.gap * metre).applyQuaternion(quaternion);
+    return { position: offset.add(pivot), quaternion, scale: g.cardScale };
+  }
+
+  /**
+   * Карта `index` колоды при раздаче — лежит на левой ладони, длинной стороной к пальцам (хват раскрыт:
+   * пальцы под колодой, большой палец сбоку). Из fit_grip.py → deck_local. null — не загружено.
+   */
+  deckPose(index: number): CardPose | null {
+    if (!grip || this.joints.size === 0) return null;
+    const g = grip.deck;
+    const hand = this.joint('M_hand_L');
+    const local = this.fanBasis.makeBasis(
+      this.fanAcross.fromArray(g.axisX),
+      this.fanAxis.fromArray(g.axisY),
+      this.fanNormal.fromArray(g.axisZ),
+    );
+    hand.getWorldQuaternion(this.fanTwist);
+    const quaternion = this.fanTwist.clone().multiply(new THREE.Quaternion().setFromRotationMatrix(local));
+    const position = hand.localToWorld(
+      this.fanPivot.fromArray(g.origin).addScaledVector(this.fanEyes.fromArray(g.step), index + 0.5),
+    ).clone();
+    return { position, quaternion, scale: g.cardScale };
+  }
+
+  /** Кивок (взял взятку). */
+  nod(): void {
+    this.behavior.nod();
+  }
+
+  /** Событие партии для этого персонажа: реакцию выбирает его характер. */
+  event(event: CharacterEvent): void {
+    this.behavior.onEvent(event);
+  }
+
+  /** Показать эмоцию на `seconds` секунд (как игровое событие). */
+  feel(feeling: Feeling, seconds: number): void {
+    this.behavior.feel(feeling, Priority.Game, seconds);
+  }
+
+  /** Сменить характер (за столом он закреплён за игроком). */
+  setPersonality(personality: Personality): void {
+    if (personality !== this.behavior.personality) this.behavior = new Behavior(personality);
+  }
+
+  /** Куда он сейчас хочет смотреть (решает поведение; точку на столе находит Players). */
+  get gaze(): Gaze {
+    return this.mind?.gaze ?? { kind: 'active' };
+  }
+
+  /** Его ход: через пару секунд он задумывается и смотрит в карты. Выключить — когда ход сделан. */
+  setWaiting(on: boolean): void {
+    this.behavior.setTurn(on);
+  }
+
+  /** Скорость перехода к клипу `want` (1/с): см. FADE_RATE. */
+  private fadeRate(want: Clip): number {
+    if (want === 'throw_r' || want === 'throw_l' || want === 'throwfree_r' || want === 'throwfree_l') return FADE_RATE.throwIn;
+    // Бросок закончился, но ещё не погас — выходим из него быстро, как из резкого движения.
+    const throwWeight = Math.max(
+      ...(['throw_r', 'throw_l', 'throwfree_r', 'throwfree_l'] as Clip[]).map((clip) => this.weights.get(clip) ?? 0),
+    );
+    if (throwWeight > 0.02) return FADE_RATE.throwOut;
+    if (want === 'gesture_scratch') return FADE_RATE.gesture;
+    if (want === this.activity) return FADE_RATE.activity;
+    if (want === 'empty_lap' || want === 'empty_belly') return FADE_RATE.empty;
+    // Только что закончилось дело или жест — руки возвращаются в позу так же быстро.
+    for (const clip of ['gesture_scratch', 'shuffle_riffle', 'shuffle_overhand', 'shuffle_strip', 'deal'] as Clip[]) {
+      if ((this.weights.get(clip) ?? 0) > 0.02) return FADE_RATE.activity;
+    }
+    return FADE_RATE.pose;
+  }
+
+  update(time: number, delta: number): void {
+    if (this.joints.size === 0) return;
+    const t = time + this.phase;
+    // Плавное приближение к цели, одинаковое при 30 и 144 кадрах в секунду (экспоненциальное
+    // затухание по времени, а не «долю пути за кадр»).
+    const k = 1 - Math.exp(-6 * delta);
+
+    // Что он чувствует и куда смотрит — решает поведение (характер, события, покой).
+    this.behavior.hasCards = this.seated && !this.empty;
+    const mind = this.behavior.update(delta);
+    this.mind = mind;
+    const thinking = mind.feeling === 'thinking' && mind.gaze.kind === 'cards';
+    this.updateFace(mind, delta);
+
+    // Руки и пальцы — анимации из Blender; какая из них сейчас нужна — плавно набирает вес.
+    // Поза меняется сама время от времени (не во время дела и не когда думает).
+    this.poseLeft -= delta;
+    if (this.poseLeft <= 0 && !this.activity) {
+      this.poseLeft = 18 + Math.random() * 22;
+      const others = POSE_NAMES.filter((name) => name !== this.sitPose);
+      this.sitPose = others[Math.floor(Math.random() * others.length)];
+    }
+    if (this.gestureClip) {
+      this.gestureLeft -= delta;
+      if (this.gestureLeft <= 0) this.gestureClip = null;
+    }
+    if (this.throwClip) {
+      this.throwLeft -= delta * THROW_SPEED;
+      if (this.throwLeft <= 0) this.throwClip = null;
+    }
+    // Задумался — подпирает подбородок (рукой, свободной от карт в этой позе).
+    const chin: SitPose = SIT_POSES[this.sitPose] === 'L' ? 'pose_l_chin' : 'pose_r_chin';
+    const sit: SitPose = this.losing ? 'pose_loser' : thinking ? chin : this.sitPose;
+    const want: Clip = this.activity ?? this.throwClip ?? this.gestureClip ?? (this.empty ? this.emptyPose : sit);
+    // У каждого вида движения своё время перехода: позу на стуле меняют не спеша, за дело берутся
+    // быстрее, бросок — резкий. Скорость не зависит от частоты кадров.
+    const fade = 1 - Math.exp(-this.fadeRate(want) * delta);
+    for (const [name, action] of this.actions) {
+      const weight = (this.weights.get(name) ?? 0) + ((name === want ? 1 : 0) - (this.weights.get(name) ?? 0)) * fade;
+      this.weights.set(name, weight);
+      action.setEffectiveWeight(weight);
+    }
+    for (const [name, quaternion] of this.animated) this.joint(name).quaternion.copy(quaternion);
+    this.mixer?.update(delta);
+    for (const name of ['M_torso', 'M_upperarm_R']) {
+      const saved = this.animated.get(name) ?? new THREE.Quaternion();
+      this.animated.set(name, saved.copy(this.joint(name).quaternion));
+    }
+
+    // Наклоны корпуса и головы от эмоции (поверх анимации), в темпе характера.
+    const look = mind.look;
+    const tempo = this.behavior.personality.tempo;
+    const kk = 1 - Math.exp(-4.5 * tempo * delta);
+    const gazeDown = mind.gaze.kind === 'cards' ? 0.42 : mind.gaze.kind === 'table' ? 0.26 : 0;
+    this.lean.torso += (look.lean - mind.leanBack * 0.12 - this.lean.torso) * kk;
+    this.lean.head += (look.headDown + gazeDown + (this.activity ? WORK_HEAD[this.activity] : 0) - this.lean.head) * kk;
+    this.lean.tilt += (look.headTilt - this.lean.tilt) * kk;
+
+    // Дыхание и лёгкое покачивание корпуса.
+    const torso = this.joint('M_torso');
+    torso.position.y = this.torsoY + Math.sin(t * 1.3) * 0.004;
+    torso.rotation.x += this.lean.torso;
+    torso.rotation.y += Math.sin(t * 0.31) * 0.03;
+
+    // Голова: куда смотрит (на ходящего, соперника, в карты, на стол), кивок, «нет», наклон.
+    const head = this.joint('M_head');
+    const headRest = this.rest.get('M_head') ?? new THREE.Euler();
+    // Свои карты — в руке сбоку: голова чуть поворачивается к ней; стол и дело — прямо перед собой.
+    const cardsYaw = this.fanSide === 'R' ? 0.12 : -0.12;
+    const yaw = this.activity || mind.gaze.kind === 'table' ? 0 : mind.gaze.kind === 'cards' ? cardsYaw : this.targetYaw;
+    const nod = mind.nod + Math.sin(t * 0.7) * 0.02;
+    head.rotation.y += (headRest.y + yaw + mind.shake - head.rotation.y) * (1 - Math.exp(-3.2 * tempo * delta));
+    head.rotation.x += (headRest.x + this.lean.head + nod - head.rotation.x) * k;
+    head.rotation.z += (headRest.z + this.lean.tilt + Math.sin(t * 0.43) * 0.02 - head.rotation.z) * k;
+
+    // Веер карт — в ладони той руки, что держит карты (в жесте — в правой), или между ладонями.
+    // При броске свободной рукой веер остаётся в держащей руке; при прежнем броске — в бросающей.
+    const holds = this.throwClip
+      ? FREE_THROWS.has(this.throwClip)
+        ? this.throwHolder
+        : this.throwHand!
+      : this.gestureClip
+        ? 'R'
+        : SIT_POSES[sit];
+    const left = this.root.worldToLocal(this.joint('M_hand_L').localToWorld(this.anchorTemp.copy(PALM_L)));
+    const right = this.root.worldToLocal(this.joint('M_hand_R').localToWorld(this.anchorTemp2.copy(PALM_R)));
+    // Веер всегда в одном кулаке; кто держит обеими (проигрывающий) — в правом, левая рядом.
+    this.fanSide = holds === 'L' ? 'L' : 'R';
+    this.handAnchor.position.copy(this.fanSide === 'L' ? left : right);
+  }
+}
