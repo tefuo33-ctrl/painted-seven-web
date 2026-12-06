@@ -441,7 +441,6 @@
     {
       "item": "watch",
       "objects": [
-        "M_watch__pelvis",
         "M_watch__forearm_L"
       ],
       "default": false,
