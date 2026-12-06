@@ -386,12 +386,6 @@ function loadTemplate(): Promise<Template | null> {
   return template;
 }
 
-/**
- * Лишние детали в модели, которые не надеваем никогда: копия циферблата часов, привязанная к тазу
- * (при поднятой руке висела бы у бедра). Убрать отсюда, когда её уберут из male_base.glb.
- */
-const STRAY_PARTS = new Set(['M_watch__pelvis']);
-
 /** Собранные модели по внешности (ключ — skinKey): одинаково одетые персонажи делят геометрию. */
 const outfits = new Map<string, THREE.Object3D>();
 
@@ -411,7 +405,7 @@ function outfitModel(loaded: Template, skin: Skin): THREE.Object3D {
   scene.traverse((object) => {
     // Вещи называются M_<вещь>__<часть>; лица (эмоции) переключаются отдельно.
     if (!object.name.startsWith('M_') || !object.name.includes('__') || object.name.startsWith('M_face_')) return;
-    object.visible = wear.has(object.name.slice(2, object.name.indexOf('__'))) && !STRAY_PARTS.has(object.name);
+    object.visible = wear.has(object.name.slice(2, object.name.indexOf('__')));
   });
   const paint: Paint = new Map();
   if (preset) {
