@@ -21,7 +21,10 @@ exec(open(os.path.join(HERE, "build.py"), encoding="utf-8").read())      # build
 
 OUT = os.path.join(C.REPO, "assets", "3d", "export", "characters", C.NAME)
 PUBLIC = os.path.join(C.REPO, "public", "models", "characters")
-CLIPS_FROM = os.path.join(C.REPO, "assets", "3d", "export", "characters", "male_base", "male_base.glb")
+# анимации: свои, подогнанные аниматором под этого персонажа (<имя>_clips.glb), если есть; иначе — male_base
+CLIPS_OWN = os.path.join(OUT, C.NAME + "_clips.glb")
+CLIPS_FROM = CLIPS_OWN if os.path.exists(CLIPS_OWN) else \
+    os.path.join(C.REPO, "assets", "3d", "export", "characters", "male_base", "male_base.glb")
 FILES = {"balanced": C.NAME + ".glb", "high": C.NAME + "_high.glb", "performance": C.NAME + "_performance.glb"}
 
 
@@ -53,7 +56,8 @@ def write_glb(path, js, bin_):
 
 
 def add_clips(path):
-    """Анимации игры из male_base.glb → в наш GLB по именам шарниров; только повороты (rotation)."""
+    """Анимации игры из CLIPS_FROM → в наш GLB по именам шарниров; только повороты (rotation)."""
+    print("клипы из", CLIPS_FROM)
     js, bin_ = read_glb(path)
     src, sbin = read_glb(CLIPS_FROM)
     names = {n.get("name"): i for i, n in enumerate(js["nodes"])}
