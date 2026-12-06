@@ -64,6 +64,14 @@ describe('Поведение персонажа', () => {
     expect(b.update(0.1).gaze).toEqual({ kind: 'seat', seat: 2 });
   });
 
+  it('положив карту, может посмотреть на следующего игрока — не сразу, а после взгляда на стол', () => {
+    const b = new Behavior(PERSONALITIES[0], seq([0.01]));
+    b.others = [0, 2, 3];
+    b.onEvent({ type: 'card_played', strong: false, next: 3 });
+    expect(b.update(0.1).gaze.kind).toBe('table');
+    expect(run(b, 1.2).gaze).toEqual({ kind: 'seat', seat: 3 });
+  });
+
   it('у четырёх игроков партии — четыре разных характера', () => {
     expect(new Set([0, 1, 2, 3].map((p) => personalityOf(p).name)).size).toBe(4);
   });

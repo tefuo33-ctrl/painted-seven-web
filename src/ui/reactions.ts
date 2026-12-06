@@ -124,7 +124,9 @@ export function createReactions(reactor: Reactor, seatOf: (game: GameState, play
           const seat = seatOf(game, play.player);
           for (const player of players) if (player !== play.player) send(game, player, { type: 'joker_seen', seat });
         } else {
-          send(game, play.player, { type: 'card_played', strong: isBig(game, play.card) && wantsTricks(game, play.player) });
+          // Следующий ход — только если взятка ещё не собрана.
+          const next = game.phase === 'playing' && game.turn !== play.player ? seatOf(game, game.turn) : null;
+          send(game, play.player, { type: 'card_played', strong: isBig(game, play.card) && wantsTricks(game, play.player), next });
         }
       }
 
@@ -149,7 +151,7 @@ export function createReactions(reactor: Reactor, seatOf: (game: GameState, play
         for (const player of players) {
           if (player === winner) continue;
           const need = (game.bids[player] ?? 0) - game.taken[player];
-          if (hasBidding(mode) && need > left && need <= left + 1) send(game, player, { type: 'undershot' });
+          if (hasBidding(mode) && need > left && need <= left + 1) send(game, player, { type: 'undershot', winner: winnerSeat });
           else send(game, player, { type: 'trick_lost', winner: winnerSeat, hurt: mode === 'plus' || (hasBidding(mode) && need > 0) });
         }
       }

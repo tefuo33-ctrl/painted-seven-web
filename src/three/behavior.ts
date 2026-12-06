@@ -122,7 +122,8 @@ export type CharacterEvent =
   | { type: 'bet_placed'; big: boolean }
   | { type: 'turn_started' }
   /** Он сыграл карту. strong — туз или старший козырь. */
-  | { type: 'card_played'; strong: boolean }
+  /** next — место того, кто ходит следующим (null — взятка собрана). */
+  | { type: 'card_played'; strong: boolean; next: number | null }
   /** Он сыграл джокера (high — «самый сильный»). */
   | { type: 'joker_played'; high: boolean }
   /** Соперник на месте `seat` сыграл джокера. */
@@ -134,7 +135,8 @@ export type CharacterEvent =
   /** Перебрал заказ (первая лишняя взятка). */
   | { type: 'busted' }
   /** Понял, что заказ уже не набрать. */
-  | { type: 'undershot' }
+  /** winner — место того, кто взял взятку (из-за неё заказ уже не набрать). */
+  | { type: 'undershot'; winner: number }
   /** Итог раунда. result — выполнил, перебор, недобор или просто очки (без заказа). */
   | { type: 'round_finished'; result: 'made' | 'bust' | 'under' | 'plus' | 'minus' | 'zero'; big: boolean }
   | { type: 'match_won' }
@@ -275,6 +277,8 @@ export class Behavior {
   private active = new Map<Priority, Active>();
   /** Взгляд, заданный событием, и сколько он ещё держится. */
   private eventGaze: { gaze: Gaze; left: number } | null = null;
+  /** Взгляд, который начнётся чуть позже (сначала досмотреть, что делает рука). */
+  private laterGaze: { gaze: Gaze; wait: number; hold: number } | null = null;
   /** Взгляд от покоя (посмотреть в карты, на соседа) и сколько держится. */
   private idleGaze: { gaze: Gaze; left: number } | null = null;
   private idleWait: number;
@@ -358,6 +362,7 @@ export class Behavior {
         this.active.delete(Priority.Game);
         this.active.delete(Priority.Social);
         this.examine = null;
+        this.laterGaze = null;
         break;
       case 'deal_started':
         this.watchingDeal = true;
@@ -382,6 +387,10 @@ export class Behavior {
         // Внимание — на стол, лёгкий наклон головы; после хода иногда смотрит на следующего.
         this.glance({ kind: 'table' }, 0.9 + this.random() * 0.4);
         if (event.strong && this.shows(0.35)) this.feel(smiles(0.6) ? 'smirk' : 'confident', Priority.Game, 1.3);
+        // Иногда, положив карту, коротко смотрит на того, кто ходит следующим (после взгляда на стол).
+        if (event.next !== null && this.others.includes(event.next) && this.random() < 0.15 + 2 * p.observeRate) {
+          this.laterGaze = { gaze: { kind: 'seat', seat: event.next }, wait: 1.1, hold: 0.8 + this.random() * 0.5 };
+        }
         break;
       case 'joker_played':
         if (this.shows(0.85)) this.feel(event.high ? this.pick<Feeling>(['confident', 'smirk']) : 'smirk', Priority.Game, 1.6);
@@ -419,8 +428,7 @@ export class Behavior {
       case 'undershot': {
         // Недобор: сожаление и короткий взгляд на того, кто «отнял» взятки.
         if (this.shows(0.9)) this.feel(this.pick<Feeling>(['regret', 'disappointed', 'annoyed']), Priority.Game, 2);
-        const seat = this.someone();
-        if (seat !== null && this.random() < 0.5) this.glance({ kind: 'seat', seat }, 1 + this.random() * 0.6);
+        if (this.others.includes(event.winner) && this.random() < 0.5) this.glance({ kind: 'seat', seat: event.winner }, 1 + this.random() * 0.6);
         break;
       }
       case 'round_finished': {
@@ -498,6 +506,14 @@ export class Behavior {
               : this.pick<Feeling>(['thinking', 'interested', 'poker_face']);
           this.feel(feeling, Priority.Game, 1.6);
         } else this.feel('thinking', Priority.Social, 1.5);
+      }
+    }
+
+    if (this.laterGaze) {
+      this.laterGaze.wait -= delta;
+      if (this.laterGaze.wait <= 0) {
+        this.glance(this.laterGaze.gaze, this.laterGaze.hold);
+        this.laterGaze = null;
       }
     }
 

@@ -39,6 +39,16 @@ describe('События партии для персонажей', () => {
     expect(events).toHaveLength(count);
   });
 
+  it('сыгранная карта: сообщает место того, кто ходит следующим', () => {
+    const { reactions, of } = setup();
+    const game = fresh();
+    reactions.observe(game);
+    game.trick.push({ player: 1, card: { suit: 'clubs', rank: 8 } });
+    game.turn = 2;
+    reactions.observe(game);
+    expect(of(1, 'card_played')[0].event).toMatchObject({ type: 'card_played', next: 2 });
+  });
+
   it('набрал ровно свой заказ — trick_won с madeBid', () => {
     const { reactions, of } = setup();
     const game = fresh();
@@ -77,7 +87,7 @@ describe('События партии для персонажей', () => {
     reactions.observe(game);
     endTrick(game, 0);
     reactions.observe(game);
-    expect(of(1, 'undershot')).toHaveLength(1);
+    expect(of(1, 'undershot')[0].event).toEqual({ type: 'undershot', winner: 0 });
     expect(of(2, 'trick_lost')[0].event).toEqual({ type: 'trick_lost', winner: 0, hurt: false });
   });
 
