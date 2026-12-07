@@ -161,6 +161,11 @@ export class Players {
     return character.palm(side ?? character.throwingSide ?? 'L', new THREE.Vector3());
   }
 
+  /** Бросаемая карта в кисти-кольце игрока (замах); null — персонажа или кольца нет. */
+  throwCardPose(seat: number): CardPose | null {
+    return this.characters.get(seat)?.throwCardPose() ?? null;
+  }
+
   /** Через сколько секунд анимации карта вылетит из руки игрока (null — не бросает или персонажа нет). */
   throwReleaseIn(seat: number): number | null {
     return this.characters.get(seat)?.throwReleaseIn ?? null;

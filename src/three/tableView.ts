@@ -157,6 +157,8 @@ export class TableView {
   fanPoseOf: (seat: number, index: number, count: number) => Pose | null = () => null;
   /** Ладонь бросающей руки соперника (карта при броске сначала в ней). */
   throwPalm: (seat: number) => THREE.Vector3 | null = () => null;
+  /** Бросаемая карта целиком (место и поворот) в кисти-кольце бросающего; null — считать по throwPalm. */
+  throwCardPoseOf: (seat: number) => Pose | null = () => null;
   /** Через сколько секунд анимации карта вылетит из руки (null — неизвестно: держим по часам). */
   throwReleaseIn: (seat: number) => number | null = () => null;
   /**
@@ -688,11 +690,12 @@ export class TableView {
         const seat = want.thrower;
         this.thrown.delete(seat);
         const hold = releaseIn;
-        const inHand: PoseSource = () => ({
-          position: this.throwPalm(seat) ?? card.mesh.position.clone(),
-          quaternion: this.fanQuaternion(seat),
-          scale: 0.92,
-        });
+        const inHand: PoseSource = () =>
+          this.throwCardPoseOf(seat) ?? {
+            position: this.throwPalm(seat) ?? card.mesh.position.clone(),
+            quaternion: this.fanQuaternion(seat),
+            scale: 0.92,
+          };
         const target = card;
         const key = want.key;
         this.throwing.add(target);

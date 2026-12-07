@@ -170,6 +170,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     return position ? { position } : null;
   };
   table.throwPalm = (seat) => players.palmPosition(seat);
+  table.throwCardPoseOf = (seat) => players.throwCardPose(seat);
   table.throwReleaseIn = (seat) => players.throwReleaseIn(seat);
   // Шлепок карты о стол — когда она на самом деле легла (у джокера свой звук), а не по таймеру.
   // Звучит только у только что сыгранной карты (не при загрузке партии и не при пересадке игроков).

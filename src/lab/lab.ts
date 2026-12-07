@@ -86,6 +86,7 @@ function start(stage: Stage): void {
       <label class="lab-row">Эмоция <select class="lab-feeling"></select> <button class="lab-feel">Показать</button></label>
       <div class="lab-row lab-events"></div>
       <label class="lab-row">Клип <select class="lab-clip"></select></label>
+      <label class="lab-row"><input type="checkbox" class="lab-fan" checked /> Карты в руке, штук <select class="lab-fan-count"><option>1</option><option>3</option><option>5</option><option selected>9</option></select></label>
       <div class="lab-row">
         <button class="lab-play">▶ Играть</button>
         <button class="lab-prev">◀ кадр</button>
@@ -622,6 +623,39 @@ function start(stage: Stage): void {
     void card.moveTo({ position: seatPoint(SEAT, 0.3, 0.06, 2.0), quaternion: flat }, { duration: 0.34 / timing.speed, arc: timing.throwArc, spin: 0.6 });
   };
 
+  // Карты в руке во время клипа: веер в держащей руке (как за столом), при броске — карта в бросающей.
+  const fanBox = $<HTMLInputElement>('.lab-fan');
+  const fanCount = $<HTMLSelectElement>('.lab-fan-count');
+  const held: Card3D[] = [];
+  function holdingSide(name: string): { side: 'L' | 'R'; count: number } | null {
+    const n = Number(fanCount.value);
+    if (name.startsWith('pose_l_')) return { side: 'L', count: n };
+    if (name.startsWith('pose_') || name === 'gesture_scratch') return { side: 'R', count: n };
+    if (name === 'throw_r') return { side: 'R', count: 1 };
+    if (name === 'throw_l') return { side: 'L', count: 1 };
+    if (name === 'throwfree_l') return { side: 'R', count: n };
+    if (name === 'throwfree_r') return { side: 'L', count: n };
+    return null;
+  }
+  function showHeld(name: string | null): void {
+    const hold = fanBox.checked && name ? holdingSide(name) : null;
+    while (held.length < 9) {
+      const card = new Card3D();
+      card.shadows = false;
+      held.push(card);
+      stage.scene.add(card.mesh);
+    }
+    held.forEach((card, i) => (card.mesh.visible = !!hold && i < hold.count));
+    if (!hold) return;
+    character.group.updateMatrixWorld(true);
+    (inside as unknown as { fanSide: 'L' | 'R' }).fanSide = hold.side;
+    for (let i = 0; i < hold.count; i++) {
+      const pose = character.fanPose(i, hold.count);
+      if (pose) held[i].place(pose);
+      else held[i].mesh.visible = false;
+    }
+  }
+
   // ---------- Каждый кадр ----------
   stage.onFrame((time, delta) => {
     for (const card of cards) card.update(delta);
@@ -643,6 +677,7 @@ function start(stage: Stage): void {
       if (clipTime > duration()) clipTime = 0;
     }
     pose(clip, clipTime);
+    showHeld(clip);
     const frame = Math.round(clipTime * FPS);
     scrub.value = String(duration() > 0 ? clipTime / duration() : 0);
     timeLabel.textContent = `${clipTime.toFixed(2)} с · кадр ${frame}/${frameCount() - 1}`;

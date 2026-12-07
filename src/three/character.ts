@@ -62,6 +62,11 @@ interface Template {
   posed: Record<string, 'standing' | 'seated'>;
   /** Хват карт этой модели (null — не загрузился). */
   grip: Grip | null;
+  /**
+   * Кисть-«кольцо» (как у человечка из конструктора): середина кольца, локально к M_hand_L / M_hand_R
+   * (glTF, метры модели), ось кольца — z кисти. null — у модели обычная кисть, веер держит grip.
+   */
+  socket: { L: number[]; R: number[] } | null;
   model: string;
 }
 
@@ -363,6 +368,14 @@ export interface CardPose {
 const UP = new THREE.Vector3(0, 1, 0);
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
 const DEG = Math.PI / 180;
+/** Веер в кисти-кольце (ringPose): низ карт ниже середины кольца, шаг стопки, раскрытие (градусы). */
+const RING_BURY = 0.012; // м модели: кольцо 4 см вдоль оси — низ веера внутри него
+const RING_GAP = 0.0018; // м модели: 9 карт — 1.6 см, отверстие кольца 2 см
+const RING_INSET = 0.008; // м модели: угол карты чуть внутри отверстия (2 × 2 см)
+const RING_STEP = 9;
+const RING_SPREAD = 45;
+/** Глаза держащего (glTF, локально к корню), если у модели нет своего grip.json. */
+const RING_EYES = [0, 1.4, 0.1];
 
 /** Готовый персонаж (male_base.json → characters): вещи, цвета по материалам Vox_Tint_<ключ>, кожа. */
 interface CharacterPreset {
@@ -378,6 +391,8 @@ interface ModelInfo {
   /** pose — вещь только для этой позы (юбка стоя и сидя): за столом — seated, в гардеробе — standing. */
   items: { item: string; objects: string[]; default: boolean; pose?: 'standing' | 'seated' }[];
   characters?: Record<string, CharacterPreset>;
+  /** Середина кольца кисти (см. Template.socket). */
+  hand_socket?: { L: number[]; R: number[] };
 }
 
 const templates = new Map<string, Promise<Template | null>>();
@@ -436,6 +451,7 @@ function loadTemplate(model: string): Promise<Template | null> {
           solid: info.kind === 'truevox',
           posed: Object.fromEntries(info.items.flatMap((item) => (item.pose ? [[item.item, item.pose]] : []))),
           grip,
+          socket: info.hand_socket ?? null,
           model,
         };
       })
@@ -672,6 +688,7 @@ export class Character {
   private model: THREE.Object3D | null = null;
   /** Хват карт модели этого персонажа. */
   private grip: Grip | null = null;
+  private socket: { L: number[]; R: number[] } | null = null;
 
   /** `skin` — костюм, цвет кожи и очки; `seated` — сидит за столом (иначе стоит, как в гардеробе). */
   constructor(skin: Skin = DEFAULT_SKIN, seated = true, personality: Personality = PERSONALITIES[0]) {
@@ -701,6 +718,7 @@ export class Character {
       // Клон со своим скелетом: кости нового персонажа — его собственные шарниры.
       const model = cloneSkinned(outfitModel(loaded, skin, this.seated));
       this.grip = loaded.grip;
+      this.socket = loaded.socket;
       this.model = model;
       this.joints.clear();
       this.faces.clear();
@@ -888,7 +906,17 @@ export class Character {
 
   /** Середина ладони (правой или левой) в координатах сцены: там карта при броске, колода при раздаче. */
   palm(side: 'L' | 'R', target: THREE.Vector3): THREE.Vector3 {
-    return this.joint(side === 'L' ? 'M_hand_L' : 'M_hand_R').localToWorld(target.copy(side === 'L' ? PALM_L : PALM_R));
+    const hand = this.joint(side === 'L' ? 'M_hand_L' : 'M_hand_R');
+    // Кисть-кольцо: карта и веер — в середине кольца.
+    if (this.socket) return hand.localToWorld(target.fromArray(this.socket[side]));
+    return hand.localToWorld(target.copy(side === 'L' ? PALM_L : PALM_R));
+  }
+
+  /** Бросаемая карта в руке (замах до броска): стоит в кольце бросающей кисти. null — кольца нет. */
+  throwCardPose(): CardPose | null {
+    const side = this.throwingSide;
+    if (!side || !this.socket) return null;
+    return this.ringPose(side, 0, 1);
   }
 
   /** Рука, которая бросает (или null — не бросают). */
@@ -914,6 +942,7 @@ export class Character {
    * позах, при 1–9 картах). null — модель или хват ещё не загрузились.
    */
   fanPose(index: number, count: number): CardPose | null {
+    if (this.socket && this.joints.size > 0) return this.ringPose(this.fanSide, index, count);
     const grip = this.grip;
     if (!grip || this.joints.size === 0) return null;
     const g = grip.fan;
@@ -939,6 +968,46 @@ export class Character {
     const height = 1.5 * g.cardScale; // высота карты в единицах игры (CARD_H × размер)
     const offset = new THREE.Vector3(0, height / 2 - g.bury * metre, (index - (count - 1) / 2) * g.gap * metre).applyQuaternion(quaternion);
     return { position: offset.add(pivot), quaternion, scale: g.cardScale };
+  }
+
+  /**
+   * Веер в кисти-кольце (как у человечка из конструктора): нижние углы карт собраны в середине кольца,
+   * а сами карты выходят наружу через прорезь «C» (она — на −y кисти) и вверх по оси кольца (z кисти).
+   * Веер повёрнут вместе с кистью — к глазам его разворачивает поворот кисти в клипах (pose_*.py).
+   * Всё считается от кисти каждый кадр, поэтому веер не отстаёт от руки и не висит в воздухе.
+   */
+  private ringPose(side: 'L' | 'R', index: number, count: number): CardPose {
+    const g = this.grip?.fan;
+    const hand = this.joint(side === 'L' ? 'M_hand_L' : 'M_hand_R');
+    const metre = this.root.getWorldScale(this.scaleTemp).x; // единиц игры в метре модели
+    const pivot = hand.localToWorld(this.fanPivot.fromArray(this.socket![side])).clone();
+    hand.getWorldQuaternion(this.fanTwist);
+    // Ось кольца — «вверх» по картам (та её сторона, что ближе к верху).
+    const axis = this.fanAxis.copy(AXIS_Z).applyQuaternion(this.fanTwist);
+    if (axis.dot(UP) < 0) axis.negate();
+    // Лицо веера — вдоль x кисти (поперёк прорези), той стороной, что смотрит на глаза держащего.
+    const eyes = this.root.localToWorld(this.fanEyes.fromArray(g?.eyes ?? RING_EYES));
+    const normal = this.fanNormal.set(1, 0, 0).applyQuaternion(this.fanTwist);
+    if (normal.dot(eyes.sub(pivot)) < 0) normal.negate();
+    const across = this.fanAcross.crossVectors(axis, normal);
+    const basis = this.fanBasis.makeBasis(across, axis, normal);
+    // Карта лежит от угла к прорези: в какую сторону по x карты это −y кисти.
+    const slot = this.fanEyes.set(0, -1, 0).applyQuaternion(this.fanTwist);
+    const toSlot = across.dot(slot) >= 0 ? 1 : -1;
+    const cardScale = g?.cardScale ?? 0.92;
+    const width = cardScale;
+    const height = 1.5 * cardScale;
+    const spread = count > 1 ? Math.min(RING_SPREAD, RING_STEP * (count - 1)) : 0;
+    // Веер раскрывается от вертикали в сторону прорези: первая карта стоит прямо, последняя наклонена.
+    const angle = count > 1 ? -((spread * index) / (count - 1)) * DEG * toSlot : 0;
+    const quaternion = new THREE.Quaternion().setFromRotationMatrix(basis).multiply(new THREE.Quaternion().setFromAxisAngle(AXIS_Z, angle));
+    // Нижний угол карты — в кольце (на RING_BURY ниже середины, в RING_INSET от края), стопка тоньше отверстия.
+    const offset = new THREE.Vector3(
+      toSlot * (width / 2 - RING_INSET * metre),
+      height / 2 - RING_BURY * metre,
+      (index - (count - 1) / 2) * RING_GAP * metre,
+    ).applyQuaternion(quaternion);
+    return { position: offset.add(pivot), quaternion, scale: cardScale };
   }
 
   /**
@@ -1095,8 +1164,8 @@ export class Character {
       : this.gestureClip
         ? 'R'
         : SIT_POSES[sit];
-    const left = this.root.worldToLocal(this.joint('M_hand_L').localToWorld(this.anchorTemp.copy(PALM_L)));
-    const right = this.root.worldToLocal(this.joint('M_hand_R').localToWorld(this.anchorTemp2.copy(PALM_R)));
+    const left = this.root.worldToLocal(this.palm('L', this.anchorTemp));
+    const right = this.root.worldToLocal(this.palm('R', this.anchorTemp2));
     // Веер всегда в одном кулаке; кто держит обеими (проигрывающий) — в правом, левая рядом.
     this.fanSide = holds === 'L' ? 'L' : 'R';
     this.handAnchor.position.copy(this.fanSide === 'L' ? left : right);
