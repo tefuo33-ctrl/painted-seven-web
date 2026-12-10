@@ -492,9 +492,15 @@ function outfitModel(loaded: Template, skin: Skin, seated: boolean): THREE.Objec
   const paint: Paint = new Map();
   if (preset) {
     for (const [name, color] of Object.entries(preset.colors ?? {})) paint.set(`Vox_Tint_${name}`, { tint: new THREE.Color(color) });
-    // Цвета, выбранные игроком, — поверх цветов персонажа; глаза — радужка в чертах лица.
+    // Цвета, выбранные игроком, — поверх цветов персонажа: костюм — пиджак и брюки, глаза — радужка
+    // в чертах лица, кожа — ниже (как цвет кожи).
     for (const [name, color] of Object.entries(skin.colors ?? {})) {
-      paint.set(name === 'eyes' ? 'Vox_BlockPupil' : `Vox_Tint_${name}`, { tint: new THREE.Color(color) });
+      if (name === 'skin') continue;
+      const tint = { tint: new THREE.Color(color) };
+      if (name === 'suit') {
+        paint.set('Vox_Tint_jacket', tint);
+        paint.set('Vox_Tint_trousers', tint);
+      } else paint.set(name === 'eyes' ? 'Vox_BlockPupil' : `Vox_Tint_${name}`, tint);
     }
   } else {
     const suit = new THREE.Color(outfit.color);
@@ -505,7 +511,7 @@ function outfitModel(loaded: Template, skin: Skin, seated: boolean): THREE.Objec
     if (outfit.tie !== null) paint.set('Vox_Tint_tie', { tint: new THREE.Color(outfit.tie) });
   }
   // У готового персонажа кожа своя (или уже в цветах вершин) — цвет кожи игрока не применяем.
-  const tone = preset ? preset.skin : SKIN_TONES[skin.tone]?.color;
+  const tone = skin.colors?.skin ?? (preset ? preset.skin : SKIN_TONES[skin.tone]?.color);
   if (tone !== undefined) {
     const target = new THREE.Color(tone);
     const scale = new THREE.Color(target.r / loaded.skinBase.r, target.g / loaded.skinBase.g, target.b / loaded.skinBase.b);

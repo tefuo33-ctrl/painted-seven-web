@@ -26,7 +26,7 @@ import type { SeatInfo } from '../net/protocol';
 import { cardImage } from '../three/cardAtlas';
 import { seatOfPlayer } from '../three/tableState';
 import { DEAL_SPEEDS, gfx, hex } from '../three/gfx';
-import { COLOR_KEYS, GIRL_DEFAULT_COLORS, HAIRS, OUTFITS_MALE, SKIN_TONES } from '../shared/skin';
+import { LOOKS, lookOf, skinGradient, skinPosition } from '../shared/skin';
 import type { Profile } from './profile';
 import { suitIconSvg } from './suitIcons';
 
@@ -59,8 +59,6 @@ export interface OnlineState {
 
 export interface UiState {
   screen: 'menu' | 'game' | 'lobby' | 'wardrobe';
-  /** В окошке гардероба — девушка из кубиков (её цвета), а не свой персонаж. */
-  wardrobeGirl: boolean;
   /** Игра с друзьями: состояние комнаты (null — играем одни против ботов). */
   online: OnlineState | null;
   /** Код комнаты, который человек вводит сам. */
@@ -230,53 +228,39 @@ function menuHtml(ui: UiState): string {
 
 // ---------- Гардероб ----------
 
-/** Гардероб: слева (на телефоне — сверху) персонаж, справа (снизу) — костюм, цвет кожи, очки. */
+/** Гардероб: слева (на телефоне — сверху) персонаж, справа (снизу) — кто он и цвета его вещей. */
 function wardrobeHtml(ui: UiState): string {
-  const { skin } = ui.profile;
-  const option = (value: string, active: boolean, color: number, label: string) =>
-    `<button class="btn option ${active ? 'active' : ''}" data-action="skin" data-value="${value}">
-      <span class="swatch" style="background:${hex(color)}"></span><span>${label}</span></button>`;
-  const suits = OUTFITS_MALE.map((outfit, index) => option(`suit:${index}`, skin.suit === index, outfit.color, tKey(outfit.key))).join('');
-  const hairs = HAIRS.map(
-    (hair, index) => `<button class="btn option ${skin.hair === index ? 'active' : ''}" data-action="skin" data-value="hair:${index}"><span>${tKey(hair.key)}</span></button>`,
+  const { skin, looks } = ui.profile;
+  const look = lookOf(skin.model);
+  const colors = looks[look.model] ?? {};
+  const characters = LOOKS.map(
+    (item) =>
+      `<button class="btn seg ${item.model === look.model ? 'active' : ''}" data-action="look-model" data-value="${item.model}">${t(item.gender === 'female' ? 'wardrobe.female' : 'wardrobe.male')}</button>`,
   ).join('');
-  const tones = SKIN_TONES.map((tone, index) => option(`tone:${index}`, skin.tone === index, tone.swatch, tKey(tone.key))).join('');
+  const pickers = look.keys
+    .map((key) => {
+      const color = colors[key] ?? look.defaults[key] ?? 0;
+      const label = t(`color.${key}` as TextKey);
+      if (key === 'skin') {
+        // Кожа — только по шкале естественных оттенков (не любой цвет).
+        return `<label class="skin-pick"><span>${label}</span><input type="range" min="0" max="100" step="1" data-look-skin value="${Math.round(skinPosition(color) * 100)}" style="background:${skinGradient()}" /></label>`;
+      }
+      return `<label class="color-pick"><input type="color" data-look-color="${key}" value="${hex(color)}" /><span>${label}</span></label>`;
+    })
+    .join('');
   return `<div class="wardrobe-preview" data-wardrobe-preview></div>
   <div class="wardrobe">
     <div class="wardrobe-head">
       <h2>${t('wardrobe.title')}</h2>
       <button class="btn primary" data-action="close-wardrobe">${t('common.done')}</button>
     </div>
-    ${girlHtml(ui)}
-    <h3>${t('tab.suit')}</h3>
-    <div class="options">${suits}</div>
-    <h3>${t('tab.hair')}</h3>
-    <div class="options">${hairs}</div>
-    <h3>${t('tab.tone')}</h3>
-    <div class="options">${tones}</div>
-    <h3>${t('tab.glasses')}</h3>
-    <div class="row">
-      <button class="btn seg ${skin.glasses ? 'active' : ''}" data-action="skin" data-value="glasses:1">${t('glasses.on')}</button>
-      <button class="btn seg ${skin.glasses ? '' : 'active'}" data-action="skin" data-value="glasses:0">${t('glasses.off')}</button>
-    </div>
+    <h3>${t('wardrobe.character')}</h3>
+    <div class="row">${characters}</div>
+    <h3>${t('wardrobe.colors')}</h3>
+    <div class="options">${pickers}</div>
+    <div class="row"><button class="btn" data-action="look-reset">${t('wardrobe.reset')}</button></div>
     <p class="hint">${t('wardrobe.hint')}</p>
   </div>`;
-}
-
-/** Девушка из кубиков (бот за столом): цвет волос, кофты и глаз. Временно, пока нет выбора своего персонажа. */
-function girlHtml(ui: UiState): string {
-  const labels = { hair: t('wardrobe.hairColor'), top: t('wardrobe.topColor'), eyes: t('wardrobe.eyeColor') };
-  const pickers = COLOR_KEYS.map((key) => {
-    const color = ui.profile.girl[key] ?? GIRL_DEFAULT_COLORS[key];
-    return `<label class="color-pick"><input type="color" data-girl-color="${key}" value="${hex(color)}" /><span>${labels[key]}</span></label>`;
-  }).join('');
-  return `<h3>${t('wardrobe.girl')}</h3>
-    <div class="row">
-      <button class="btn seg ${ui.wardrobeGirl ? '' : 'active'}" data-action="wardrobe-view" data-value="me">${t('wardrobe.showMe')}</button>
-      <button class="btn seg ${ui.wardrobeGirl ? 'active' : ''}" data-action="wardrobe-view" data-value="girl">${t('wardrobe.showGirl')}</button>
-    </div>
-    <div class="options">${pickers}</div>
-    <div class="row"><button class="btn" data-action="girl-reset">${t('wardrobe.reset')}</button></div>`;
 }
 
 // ---------- Игра с друзьями ----------

@@ -1360,3 +1360,32 @@ body.scene-only #app {
   background: none;
   cursor: pointer;
 }
+
+/* Шкала кожи в гардеробе: ползунок на полосе естественных оттенков. */
+.skin-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.skin-pick input[type='range'] {
+  width: 100%;
+  height: 18px;
+  border-radius: 4px;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.skin-pick input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 26px;
+  border: 2px solid #fff;
+  background: rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.skin-pick input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 24px;
+  border: 2px solid #fff;
+  background: rgba(0, 0, 0, 0.35);
+}

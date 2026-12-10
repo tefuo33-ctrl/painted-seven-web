@@ -262,6 +262,7 @@ describe('Имена ботов и коды комнат', () => {
   it('скин из сети приводится к допустимому', () => {
     expect(sanitizeSkin({ gender: 'robot', suit: 99, tie: -1 })).toEqual(DEFAULT_SKIN);
     expect(sanitizeSkin(null)).toEqual(DEFAULT_SKIN);
+    expect(sanitizeSkin({ model: 'young_woman_cubes', colors: { hair: 0x123456, skin: -5, top: 'red' } })).toMatchObject({ model: 'young_woman_cubes', colors: { hair: 0x123456 } });
   });
 });
 

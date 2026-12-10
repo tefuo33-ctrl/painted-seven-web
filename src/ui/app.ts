@@ -34,7 +34,7 @@ import type { ServerMessage } from '../net/protocol';
 import { DEAL_TIMING, dealSpread } from '../shared/dealTiming';
 import { pickBotNames } from '../shared/names';
 import { repaintCardAtlas } from '../three/cardAtlas';
-import { type Skin, DEFAULT_SKIN, GIRL_MODEL, randomGender, randomSkin, sanitizeSkin, skinKey } from '../three/character';
+import { type Skin, DEFAULT_SKIN, GIRL_MODEL, MALE_MODEL, lookOf, lookSkin, randomColors, sanitizeSkin, skinAt, skinKey } from '../three/character';
 import type { Shot, ShotName } from '../three/cameraDirector';
 import { gfx, saveGfx } from '../three/gfx';
 import { Players, type ShuffleStyle } from '../three/players';
@@ -44,7 +44,7 @@ import { FELT_RADIUS, SEATS } from '../three/table';
 import { roomSeatOf, seatOfPlayer, tableStateFromGame } from '../three/tableState';
 import { TableView } from '../three/tableView';
 import { TurnMarker } from '../three/turnMarker';
-import { type Profile, displayName, loadProfile, saveProfile } from './profile';
+import { displayName, loadProfile, saveProfile, withLook } from './profile';
 import { WardrobePreview } from '../three/wardrobePreview';
 import { createReactions } from './reactions';
 import {
@@ -77,13 +77,7 @@ const BOT_DELAY = 800;
  * Модели ботов по порядку (игроки 1, 2, 3): игрок 2 сидит напротив меня — там новую модель лучше всего
  * видно. undefined — модель по умолчанию (purple_suit). Женской модели — женское имя.
  */
-const BOT_MODELS: (string | undefined)[] = [undefined, GIRL_MODEL, undefined];
-const FEMALE_MODELS = new Set(['young_woman', GIRL_MODEL]);
-
-/** Девушка из кубиков с цветами из гардероба (для окошка гардероба). */
-function girlSkin(profile: Profile): Skin {
-  return sanitizeSkin({ ...DEFAULT_SKIN, model: GIRL_MODEL, colors: profile.girl });
-}
+const BOT_MODELS: string[] = [MALE_MODEL, GIRL_MODEL, MALE_MODEL];
 const TRICK_DELAY = 1500;
 
 function load<T>(key: string): T | null {
@@ -128,7 +122,6 @@ function sleep(ms: number): Promise<void> {
 export function startApp(root: HTMLElement, stage: Stage): void {
   const ui: UiState = {
     screen: 'menu',
-    wardrobeGirl: false,
     online: null,
     joinCode: (new URLSearchParams(location.search).get('room') ?? '').toUpperCase().slice(0, 5),
     linkCopied: false,
@@ -252,7 +245,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     positionPlates();
     // Персонаж гардероба: окошко с ним живёт отдельно, после перерисовки ставим его на место.
     if (ui.screen === 'wardrobe') {
-      if (!wardrobe) wardrobe = new WardrobePreview(ui.wardrobeGirl ? girlSkin(ui.profile) : ui.profile.skin);
+      if (!wardrobe) wardrobe = new WardrobePreview(ui.profile.skin);
       root.querySelector('[data-wardrobe-preview]')?.appendChild(wardrobe.canvas);
     } else if (wardrobe) {
       wardrobe.dispose();
@@ -1097,17 +1090,14 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     switch (action) {
       case 'start': {
         // С каждой новой игрой у ботов новые имена и внешность; имя соответствует полу персонажа.
-        const genders = BOT_MODELS.map((model) => (model && FEMALE_MODELS.has(model) ? 'female' : randomGender()));
+        const genders = BOT_MODELS.map((model) => lookOf(model).gender);
         const myName = displayName(ui.profile);
         const names = pickBotNames(genders, [myName]);
         // Игрока кидает на случайное место за столом: от него зависит, куда он смотрит в комнате.
         const mySeat = Math.floor(Math.random() * 4);
         const layout = [0, 1, 2, 3].map((i) => (mySeat + i) % 4);
-        const botSkins = genders.map((gender, i) => {
-          const model = BOT_MODELS[i];
-          if (model === GIRL_MODEL) return girlSkin(ui.profile);
-          return model ? { ...randomSkin(gender), gender, model } : randomSkin(gender);
-        });
+        // Цвета ботов — случайные в каждой игре (кожа — только естественных оттенков).
+        const botSkins = BOT_MODELS.map((model) => lookSkin(model, randomColors(model)));
         startGame(createGame({ settings: ui.settings, playerNames: [ui.profile.name.trim(), ...names], layout }), [
           ui.profile.skin,
           ...botSkins,
@@ -1170,26 +1160,19 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         ui.screen = 'menu';
         render();
         break;
-      case 'wardrobe-view':
-        ui.wardrobeGirl = value === 'girl';
-        wardrobe?.setSkin(ui.wardrobeGirl ? girlSkin(ui.profile) : ui.profile.skin);
+      case 'look-model': {
+        // Свой персонаж: мужчина или девушка, у каждого свои цвета.
+        ui.profile = { ...ui.profile, ...withLook(value, ui.profile.looks) };
+        saveProfile(ui.profile);
+        wardrobe?.setSkin(ui.profile.skin);
         render();
         break;
-      case 'girl-reset':
-        ui.profile = { ...ui.profile, girl: {} };
+      }
+      case 'look-reset': {
+        const model = lookOf(ui.profile.skin.model).model;
+        ui.profile = { ...ui.profile, ...withLook(model, { ...ui.profile.looks, [model]: {} }) };
         saveProfile(ui.profile);
-        ui.wardrobeGirl = true;
-        wardrobe?.setSkin(girlSkin(ui.profile));
-        render();
-        break;
-      case 'skin': {
-        // value вида «suit:2», «tone:0» или «glasses:1».
-        const [key, raw] = value.split(':');
-        const skin = sanitizeSkin({ ...ui.profile.skin, [key]: key === 'glasses' ? raw === '1' : Number(raw) });
-        ui.profile = { ...ui.profile, skin };
-        saveProfile(ui.profile);
-        ui.wardrobeGirl = false;
-        wardrobe?.setSkin(skin);
+        wardrobe?.setSkin(ui.profile.skin);
         render();
         break;
       }
@@ -1369,15 +1352,14 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     } else if (element.dataset?.profile === 'name') {
       ui.profile = { ...ui.profile, name: element.value };
       saveProfile(ui.profile);
-    } else if (element.dataset?.girlColor) {
-      // Цвет девушки: сразу в окошке, без перерисовки страницы (иначе палитра закрылась бы).
-      ui.profile = { ...ui.profile, girl: { ...ui.profile.girl, [element.dataset.girlColor]: parseInt(element.value.slice(1), 16) } };
+    } else if (element.dataset?.lookColor || element.dataset?.lookSkin !== undefined) {
+      // Цвет вещи или кожи: сразу в окошке, без перерисовки страницы (иначе палитра закрылась бы).
+      const model = lookOf(ui.profile.skin.model).model;
+      const color = element.dataset.lookColor ? parseInt(element.value.slice(1), 16) : skinAt(Number(element.value) / 100);
+      const key = element.dataset.lookColor ?? 'skin';
+      ui.profile = { ...ui.profile, ...withLook(model, { ...ui.profile.looks, [model]: { ...ui.profile.looks[model], [key]: color } }) };
       saveProfile(ui.profile);
-      if (!ui.wardrobeGirl) {
-        ui.wardrobeGirl = true;
-        for (const button of root.querySelectorAll<HTMLElement>('[data-action="wardrobe-view"]')) button.classList.toggle('active', button.dataset.value === 'girl');
-      }
-      wardrobe?.setSkin(girlSkin(ui.profile));
+      wardrobe?.setSkin(ui.profile.skin);
     } else if (element.dataset?.gfx === 'musicVolume' || element.dataset?.gfx === 'sfxVolume') {
       // Громкость применяется сразу, пока тянут ползунок.
       gfx[element.dataset.gfx as 'musicVolume' | 'sfxVolume'] = Number(element.value);
