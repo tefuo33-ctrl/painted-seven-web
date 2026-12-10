@@ -232,6 +232,8 @@ export const ru = {
   'color.tie': 'Галстук',
   'color.shoes': 'Туфли',
   'color.top': 'Кофта',
+  'color.skirt': 'Юбка',
+  'color.socks': 'Носки',
   'color.eyes': 'Глаза',
   'wardrobe.reset': 'Сбросить цвета',
   'tab.suit': 'Костюм',

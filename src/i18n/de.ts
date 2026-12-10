@@ -221,6 +221,8 @@ export const de: Dictionary = {
   'color.tie': 'Krawatte',
   'color.shoes': 'Schuhe',
   'color.top': 'Oberteil',
+  'color.skirt': 'Rock',
+  'color.socks': 'Socken',
   'color.eyes': 'Augen',
   'wardrobe.reset': 'Farben zurücksetzen',
   'tab.suit': 'Anzug',

@@ -30,7 +30,7 @@ export interface Skin {
 }
 
 /** Ключи цветов, которые можно менять: suit — пиджак и брюки, skin — кожа, eyes — радужка, остальное — Vox_Tint_<ключ>. */
-export const COLOR_KEYS = ['skin', 'hair', 'suit', 'shirt', 'tie', 'shoes', 'top', 'eyes'] as const;
+export const COLOR_KEYS = ['skin', 'hair', 'suit', 'shirt', 'tie', 'shoes', 'top', 'skirt', 'socks', 'eyes'] as const;
 export type ColorKey = (typeof COLOR_KEYS)[number];
 
 /** Персонаж игрока или бота: модель, готовый персонаж в ней, какие цвета меняются и какие они у модели. */
@@ -57,8 +57,8 @@ export const LOOKS: Look[] = [
   {
     model: GIRL_MODEL,
     gender: 'female',
-    keys: ['skin', 'hair', 'top', 'eyes'],
-    defaults: { skin: 0xe8b48c, hair: 0xbe8834, top: 0xece5de, eyes: 0x60c0ba },
+    keys: ['skin', 'hair', 'top', 'skirt', 'shoes', 'socks', 'eyes'],
+    defaults: { skin: 0xe8b48c, hair: 0xbe8834, top: 0xece5de, skirt: 0xceb876, shoes: 0x0f0e0b, socks: 0xf0eae3, eyes: 0x60c0ba },
   },
 ];
 
