@@ -1344,3 +1344,19 @@ body.scene-only #app {
 @media (prefers-reduced-motion: reduce) {
   .round-intro { animation-duration: 0.01s; animation-fill-mode: none; }
 }
+
+/* Цвета девушки в гардеробе: квадратик палитры и подпись. */
+.color-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.color-pick input[type='color'] {
+  width: 40px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: none;
+  cursor: pointer;
+}

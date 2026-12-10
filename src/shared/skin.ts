@@ -22,7 +22,19 @@ export interface Skin {
   character?: string;
   /** Модель персонажа (public/models/characters/<модель>.glb), например 'young_woman'. Нет — модель по умолчанию. */
   model?: string;
+  /**
+   * Свои цвета вещей модели (0xRRGGBB) по ключам материалов Vox_Tint_<ключ>; 'eyes' — радужка (Vox_BlockPupil).
+   * Нет — цвета модели по умолчанию.
+   */
+  colors?: Record<string, number>;
 }
+
+/** Ключи цветов, которые можно менять (сейчас — у девушки из кубиков). */
+export const COLOR_KEYS = ['hair', 'top', 'eyes'] as const;
+
+/** Девушка из кубиков (временно — бот напротив игрока) и её цвета по умолчанию (default_colors модели). */
+export const GIRL_MODEL = 'young_woman_cubes';
+export const GIRL_DEFAULT_COLORS: Record<(typeof COLOR_KEYS)[number], number> = { hair: 0xbe8834, top: 0xece5de, eyes: 0x60c0ba };
 
 export interface Outfit {
   key: string;
@@ -63,7 +75,15 @@ export const DEFAULT_SKIN: Skin = { gender: 'male', suit: 0, tone: 1, glasses: t
 
 /** Ключ внешности: персонажи с одинаковым ключом выглядят одинаково (модель собирается один раз). */
 export function skinKey(skin: Skin): string {
-  return `${skin.suit}:${skin.tone}:${skin.glasses ? 1 : 0}:${skin.hair}${skin.character ? `:${skin.character}` : ''}${skin.model ? `@${skin.model}` : ''}`;
+  return `${skin.suit}:${skin.tone}:${skin.glasses ? 1 : 0}:${skin.hair}${skin.character ? `:${skin.character}` : ''}${skin.model ? `@${skin.model}` : ''}${colorsKey(skin.colors)}`;
+}
+
+function colorsKey(colors: Skin['colors']): string {
+  if (!colors) return '';
+  return Object.keys(colors)
+    .sort()
+    .map((key) => `#${key}=${colors[key].toString(16)}`)
+    .join('');
 }
 
 export function randomGender(_random: () => number = Math.random): Gender {
@@ -94,5 +114,16 @@ export function sanitizeSkin(value: unknown): Skin {
     hair: index(raw.hair, HAIRS.length, DEFAULT_SKIN.hair),
     ...(typeof raw.character === 'string' && /^[a-z0-9_]{1,32}$/.test(raw.character) ? { character: raw.character } : {}),
     ...(typeof raw.model === 'string' && /^[a-z0-9_]{1,32}$/.test(raw.model) ? { model: raw.model } : {}),
+    ...sanitizeColors(raw.colors),
   };
+}
+
+function sanitizeColors(value: unknown): { colors?: Record<string, number> } {
+  if (!value || typeof value !== 'object') return {};
+  const colors: Record<string, number> = {};
+  for (const key of COLOR_KEYS) {
+    const color = (value as Record<string, unknown>)[key];
+    if (Number.isInteger(color) && (color as number) >= 0 && (color as number) <= 0xffffff) colors[key] = color as number;
+  }
+  return Object.keys(colors).length > 0 ? { colors } : {};
 }

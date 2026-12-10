@@ -26,7 +26,7 @@ import type { SeatInfo } from '../net/protocol';
 import { cardImage } from '../three/cardAtlas';
 import { seatOfPlayer } from '../three/tableState';
 import { DEAL_SPEEDS, gfx, hex } from '../three/gfx';
-import { HAIRS, OUTFITS_MALE, SKIN_TONES } from '../shared/skin';
+import { COLOR_KEYS, GIRL_DEFAULT_COLORS, HAIRS, OUTFITS_MALE, SKIN_TONES } from '../shared/skin';
 import type { Profile } from './profile';
 import { suitIconSvg } from './suitIcons';
 
@@ -59,6 +59,8 @@ export interface OnlineState {
 
 export interface UiState {
   screen: 'menu' | 'game' | 'lobby' | 'wardrobe';
+  /** В окошке гардероба — девушка из кубиков (её цвета), а не свой персонаж. */
+  wardrobeGirl: boolean;
   /** Игра с друзьями: состояние комнаты (null — играем одни против ботов). */
   online: OnlineState | null;
   /** Код комнаты, который человек вводит сам. */
@@ -245,6 +247,7 @@ function wardrobeHtml(ui: UiState): string {
       <h2>${t('wardrobe.title')}</h2>
       <button class="btn primary" data-action="close-wardrobe">${t('common.done')}</button>
     </div>
+    ${girlHtml(ui)}
     <h3>${t('tab.suit')}</h3>
     <div class="options">${suits}</div>
     <h3>${t('tab.hair')}</h3>
@@ -258,6 +261,22 @@ function wardrobeHtml(ui: UiState): string {
     </div>
     <p class="hint">${t('wardrobe.hint')}</p>
   </div>`;
+}
+
+/** Девушка из кубиков (бот за столом): цвет волос, кофты и глаз. Временно, пока нет выбора своего персонажа. */
+function girlHtml(ui: UiState): string {
+  const labels = { hair: t('wardrobe.hairColor'), top: t('wardrobe.topColor'), eyes: t('wardrobe.eyeColor') };
+  const pickers = COLOR_KEYS.map((key) => {
+    const color = ui.profile.girl[key] ?? GIRL_DEFAULT_COLORS[key];
+    return `<label class="color-pick"><input type="color" data-girl-color="${key}" value="${hex(color)}" /><span>${labels[key]}</span></label>`;
+  }).join('');
+  return `<h3>${t('wardrobe.girl')}</h3>
+    <div class="row">
+      <button class="btn seg ${ui.wardrobeGirl ? '' : 'active'}" data-action="wardrobe-view" data-value="me">${t('wardrobe.showMe')}</button>
+      <button class="btn seg ${ui.wardrobeGirl ? 'active' : ''}" data-action="wardrobe-view" data-value="girl">${t('wardrobe.showGirl')}</button>
+    </div>
+    <div class="options">${pickers}</div>
+    <div class="row"><button class="btn" data-action="girl-reset">${t('wardrobe.reset')}</button></div>`;
 }
 
 // ---------- Игра с друзьями ----------

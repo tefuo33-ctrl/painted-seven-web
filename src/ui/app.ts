@@ -34,7 +34,7 @@ import type { ServerMessage } from '../net/protocol';
 import { DEAL_TIMING, dealSpread } from '../shared/dealTiming';
 import { pickBotNames } from '../shared/names';
 import { repaintCardAtlas } from '../three/cardAtlas';
-import { type Skin, DEFAULT_SKIN, randomGender, randomSkin, sanitizeSkin, skinKey } from '../three/character';
+import { type Skin, DEFAULT_SKIN, GIRL_MODEL, randomGender, randomSkin, sanitizeSkin, skinKey } from '../three/character';
 import type { Shot, ShotName } from '../three/cameraDirector';
 import { gfx, saveGfx } from '../three/gfx';
 import { Players, type ShuffleStyle } from '../three/players';
@@ -44,7 +44,7 @@ import { FELT_RADIUS, SEATS } from '../three/table';
 import { roomSeatOf, seatOfPlayer, tableStateFromGame } from '../three/tableState';
 import { TableView } from '../three/tableView';
 import { TurnMarker } from '../three/turnMarker';
-import { displayName, loadProfile, saveProfile } from './profile';
+import { type Profile, displayName, loadProfile, saveProfile } from './profile';
 import { WardrobePreview } from '../three/wardrobePreview';
 import { createReactions } from './reactions';
 import {
@@ -77,8 +77,13 @@ const BOT_DELAY = 800;
  * Модели ботов по порядку (игроки 1, 2, 3): игрок 2 сидит напротив меня — там новую модель лучше всего
  * видно. undefined — модель по умолчанию (purple_suit). Женской модели — женское имя.
  */
-const BOT_MODELS: (string | undefined)[] = [undefined, 'young_woman', undefined];
-const FEMALE_MODELS = new Set(['young_woman']);
+const BOT_MODELS: (string | undefined)[] = [undefined, GIRL_MODEL, undefined];
+const FEMALE_MODELS = new Set(['young_woman', GIRL_MODEL]);
+
+/** Девушка из кубиков с цветами из гардероба (для окошка гардероба). */
+function girlSkin(profile: Profile): Skin {
+  return sanitizeSkin({ ...DEFAULT_SKIN, model: GIRL_MODEL, colors: profile.girl });
+}
 const TRICK_DELAY = 1500;
 
 function load<T>(key: string): T | null {
@@ -123,6 +128,7 @@ function sleep(ms: number): Promise<void> {
 export function startApp(root: HTMLElement, stage: Stage): void {
   const ui: UiState = {
     screen: 'menu',
+    wardrobeGirl: false,
     online: null,
     joinCode: (new URLSearchParams(location.search).get('room') ?? '').toUpperCase().slice(0, 5),
     linkCopied: false,
@@ -246,7 +252,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     positionPlates();
     // Персонаж гардероба: окошко с ним живёт отдельно, после перерисовки ставим его на место.
     if (ui.screen === 'wardrobe') {
-      if (!wardrobe) wardrobe = new WardrobePreview(ui.profile.skin);
+      if (!wardrobe) wardrobe = new WardrobePreview(ui.wardrobeGirl ? girlSkin(ui.profile) : ui.profile.skin);
       root.querySelector('[data-wardrobe-preview]')?.appendChild(wardrobe.canvas);
     } else if (wardrobe) {
       wardrobe.dispose();
@@ -1099,6 +1105,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         const layout = [0, 1, 2, 3].map((i) => (mySeat + i) % 4);
         const botSkins = genders.map((gender, i) => {
           const model = BOT_MODELS[i];
+          if (model === GIRL_MODEL) return girlSkin(ui.profile);
           return model ? { ...randomSkin(gender), gender, model } : randomSkin(gender);
         });
         startGame(createGame({ settings: ui.settings, playerNames: [ui.profile.name.trim(), ...names], layout }), [
@@ -1163,12 +1170,25 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         ui.screen = 'menu';
         render();
         break;
+      case 'wardrobe-view':
+        ui.wardrobeGirl = value === 'girl';
+        wardrobe?.setSkin(ui.wardrobeGirl ? girlSkin(ui.profile) : ui.profile.skin);
+        render();
+        break;
+      case 'girl-reset':
+        ui.profile = { ...ui.profile, girl: {} };
+        saveProfile(ui.profile);
+        ui.wardrobeGirl = true;
+        wardrobe?.setSkin(girlSkin(ui.profile));
+        render();
+        break;
       case 'skin': {
         // value вида «suit:2», «tone:0» или «glasses:1».
         const [key, raw] = value.split(':');
         const skin = sanitizeSkin({ ...ui.profile.skin, [key]: key === 'glasses' ? raw === '1' : Number(raw) });
         ui.profile = { ...ui.profile, skin };
         saveProfile(ui.profile);
+        ui.wardrobeGirl = false;
         wardrobe?.setSkin(skin);
         render();
         break;
@@ -1349,6 +1369,15 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     } else if (element.dataset?.profile === 'name') {
       ui.profile = { ...ui.profile, name: element.value };
       saveProfile(ui.profile);
+    } else if (element.dataset?.girlColor) {
+      // Цвет девушки: сразу в окошке, без перерисовки страницы (иначе палитра закрылась бы).
+      ui.profile = { ...ui.profile, girl: { ...ui.profile.girl, [element.dataset.girlColor]: parseInt(element.value.slice(1), 16) } };
+      saveProfile(ui.profile);
+      if (!ui.wardrobeGirl) {
+        ui.wardrobeGirl = true;
+        for (const button of root.querySelectorAll<HTMLElement>('[data-action="wardrobe-view"]')) button.classList.toggle('active', button.dataset.value === 'girl');
+      }
+      wardrobe?.setSkin(girlSkin(ui.profile));
     } else if (element.dataset?.gfx === 'musicVolume' || element.dataset?.gfx === 'sfxVolume') {
       // Громкость применяется сразу, пока тянут ползунок.
       gfx[element.dataset.gfx as 'musicVolume' | 'sfxVolume'] = Number(element.value);

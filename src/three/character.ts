@@ -492,6 +492,10 @@ function outfitModel(loaded: Template, skin: Skin, seated: boolean): THREE.Objec
   const paint: Paint = new Map();
   if (preset) {
     for (const [name, color] of Object.entries(preset.colors ?? {})) paint.set(`Vox_Tint_${name}`, { tint: new THREE.Color(color) });
+    // Цвета, выбранные игроком, — поверх цветов персонажа; глаза — радужка в чертах лица.
+    for (const [name, color] of Object.entries(skin.colors ?? {})) {
+      paint.set(name === 'eyes' ? 'Vox_BlockPupil' : `Vox_Tint_${name}`, { tint: new THREE.Color(color) });
+    }
   } else {
     const suit = new THREE.Color(outfit.color);
     paint.set('Vox_Tint_jacket', { tint: suit });

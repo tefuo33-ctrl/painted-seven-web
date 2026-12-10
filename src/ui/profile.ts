@@ -6,6 +6,8 @@ import { type Skin, DEFAULT_SKIN, sanitizeSkin } from '../shared/skin';
 export interface Profile {
   name: string;
   skin: Skin;
+  /** Цвета девушки из кубиков (бот за столом), выбранные в гардеробе; пусто — цвета модели. */
+  girl: Record<string, number>;
 }
 
 const PROFILE_KEY = 'painted-seven-profile-v1';
@@ -16,9 +18,10 @@ export function loadProfile(): Profile {
     return {
       name: typeof saved?.name === 'string' ? saved.name : '',
       skin: sanitizeSkin({ ...DEFAULT_SKIN, ...(saved?.skin ?? {}) }),
+      girl: sanitizeSkin({ colors: saved?.girl }).colors ?? {},
     };
   } catch {
-    return { name: '', skin: { ...DEFAULT_SKIN } };
+    return { name: '', skin: { ...DEFAULT_SKIN }, girl: {} };
   }
 }
 
