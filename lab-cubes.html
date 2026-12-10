@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Лаборатория — кубическая девушка</title>
+    <!-- Только для npm run dev: та же лаборатория (src/lab/lab.ts), но вместо модели по умолчанию —
+         young_woman_cubes (кубическая девушка). Подмена — в запросах к models/characters/purple_suit*. -->
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="lab"></div>
+    <script type="module">
+      const MODEL = new URLSearchParams(location.search).get('model') || 'young_woman_cubes';
+      const realFetch = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        const url = typeof input === 'string' ? input : input.url;
+        if (url.includes('/models/characters/purple_suit')) {
+          const swapped = url.replace('/models/characters/purple_suit', '/models/characters/' + MODEL);
+          return realFetch(typeof input === 'string' ? swapped : new Request(swapped, input), init);
+        }
+        return realFetch(input, init);
+      };
+      import('/src/lab/lab.ts');
+    </script>
+  </body>
+</html>

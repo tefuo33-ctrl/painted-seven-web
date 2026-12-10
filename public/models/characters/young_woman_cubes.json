@@ -1,0 +1,669 @@
+{
+ "units": "метры, стопы на z = 0 (glTF: y = 0), лицом к -Y (glTF: +Z)",
+ "kind": "truevox",
+ "voxel_m": 0.01,
+ "segments": [
+  {
+   "name": "pelvis",
+   "parent": null,
+   "pivot_m": [
+    0.0,
+    0.0,
+    0.8431
+   ]
+  },
+  {
+   "name": "torso",
+   "parent": "pelvis",
+   "pivot_m": [
+    0.0,
+    0.0,
+    0.9815
+   ]
+  },
+  {
+   "name": "head",
+   "parent": "torso",
+   "pivot_m": [
+    0.0,
+    0.0,
+    1.37
+   ]
+  },
+  {
+   "name": "upperarm_L",
+   "parent": "torso",
+   "pivot_m": [
+    0.2055,
+    0.0137,
+    1.3
+   ],
+   "rest_rotation_xyzw": [
+    -0.022379,
+    0.0,
+    0.062334,
+    0.997804
+   ]
+  },
+  {
+   "name": "forearm_L",
+   "parent": "upperarm_L",
+   "pivot_m": [
+    0.22,
+    0.005,
+    1.04
+   ]
+  },
+  {
+   "name": "hand_L",
+   "parent": "forearm_L",
+   "pivot_m": [
+    0.2626,
+    -0.0068,
+    0.845
+   ]
+  },
+  {
+   "name": "finger1_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.275,
+    0.02,
+    0.76
+   ]
+  },
+  {
+   "name": "finger2_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.275,
+    0.0,
+    0.76
+   ]
+  },
+  {
+   "name": "finger3_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.275,
+    -0.02,
+    0.76
+   ]
+  },
+  {
+   "name": "finger4_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.275,
+    -0.04,
+    0.76
+   ]
+  },
+  {
+   "name": "thumb_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.26,
+    -0.07,
+    0.81
+   ]
+  },
+  {
+   "name": "upperarm_R",
+   "parent": "torso",
+   "pivot_m": [
+    -0.2055,
+    0.0137,
+    1.3
+   ],
+   "rest_rotation_xyzw": [
+    -0.022379,
+    0.0,
+    -0.062334,
+    0.997804
+   ]
+  },
+  {
+   "name": "forearm_R",
+   "parent": "upperarm_R",
+   "pivot_m": [
+    -0.22,
+    0.005,
+    1.04
+   ]
+  },
+  {
+   "name": "hand_R",
+   "parent": "forearm_R",
+   "pivot_m": [
+    -0.2626,
+    -0.0068,
+    0.845
+   ]
+  },
+  {
+   "name": "finger1_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.275,
+    0.02,
+    0.76
+   ]
+  },
+  {
+   "name": "finger2_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.275,
+    0.0,
+    0.76
+   ]
+  },
+  {
+   "name": "finger3_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.275,
+    -0.02,
+    0.76
+   ]
+  },
+  {
+   "name": "finger4_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.275,
+    -0.04,
+    0.76
+   ]
+  },
+  {
+   "name": "thumb_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.26,
+    -0.07,
+    0.81
+   ]
+  },
+  {
+   "name": "thigh_R",
+   "parent": "pelvis",
+   "pivot_m": [
+    -0.0971,
+    0.0023,
+    0.74
+   ]
+  },
+  {
+   "name": "shin_R",
+   "parent": "thigh_R",
+   "pivot_m": [
+    -0.0955,
+    -0.0044,
+    0.4
+   ]
+  },
+  {
+   "name": "foot_R",
+   "parent": "shin_R",
+   "pivot_m": [
+    -0.095,
+    0.0003,
+    0.1
+   ]
+  },
+  {
+   "name": "thigh_L",
+   "parent": "pelvis",
+   "pivot_m": [
+    0.0971,
+    0.0023,
+    0.74
+   ]
+  },
+  {
+   "name": "shin_L",
+   "parent": "thigh_L",
+   "pivot_m": [
+    0.0955,
+    -0.0044,
+    0.4
+   ]
+  },
+  {
+   "name": "foot_L",
+   "parent": "shin_L",
+   "pivot_m": [
+    0.095,
+    0.0003,
+    0.1
+   ]
+  },
+  {
+   "name": "finger1b_L",
+   "parent": "finger1_L",
+   "pivot_m": [
+    0.275,
+    0.02,
+    0.74
+   ]
+  },
+  {
+   "name": "finger2b_L",
+   "parent": "finger2_L",
+   "pivot_m": [
+    0.275,
+    0.0,
+    0.74
+   ]
+  },
+  {
+   "name": "finger3b_L",
+   "parent": "finger3_L",
+   "pivot_m": [
+    0.275,
+    -0.02,
+    0.74
+   ]
+  },
+  {
+   "name": "finger4b_L",
+   "parent": "finger4_L",
+   "pivot_m": [
+    0.275,
+    -0.04,
+    0.74
+   ]
+  },
+  {
+   "name": "thumbb_L",
+   "parent": "thumb_L",
+   "pivot_m": [
+    0.26,
+    -0.07,
+    0.77
+   ]
+  },
+  {
+   "name": "finger1b_R",
+   "parent": "finger1_R",
+   "pivot_m": [
+    -0.275,
+    0.02,
+    0.74
+   ]
+  },
+  {
+   "name": "finger2b_R",
+   "parent": "finger2_R",
+   "pivot_m": [
+    -0.275,
+    0.0,
+    0.74
+   ]
+  },
+  {
+   "name": "finger3b_R",
+   "parent": "finger3_R",
+   "pivot_m": [
+    -0.275,
+    -0.02,
+    0.74
+   ]
+  },
+  {
+   "name": "finger4b_R",
+   "parent": "finger4_R",
+   "pivot_m": [
+    -0.275,
+    -0.04,
+    0.74
+   ]
+  },
+  {
+   "name": "thumbb_R",
+   "parent": "thumb_R",
+   "pivot_m": [
+    -0.26,
+    -0.07,
+    0.77
+   ]
+  }
+ ],
+ "hip_m": 0.68,
+ "items": [
+  {
+   "item": "woman_skin",
+   "objects": [
+    "M_woman_skin__pelvis",
+    "M_woman_skin__torso",
+    "M_woman_skin__head",
+    "M_woman_skin__hand_L",
+    "M_woman_skin__finger1_L",
+    "M_woman_skin__finger2_L",
+    "M_woman_skin__finger3_L",
+    "M_woman_skin__finger4_L",
+    "M_woman_skin__thumb_L",
+    "M_woman_skin__hand_R",
+    "M_woman_skin__finger1_R",
+    "M_woman_skin__finger2_R",
+    "M_woman_skin__finger3_R",
+    "M_woman_skin__finger4_R",
+    "M_woman_skin__thumb_R",
+    "M_woman_skin__thigh_R",
+    "M_woman_skin__shin_R",
+    "M_woman_skin__thigh_L",
+    "M_woman_skin__shin_L",
+    "M_woman_skin__finger1b_L",
+    "M_woman_skin__finger2b_L",
+    "M_woman_skin__finger3b_L",
+    "M_woman_skin__finger4b_L",
+    "M_woman_skin__thumbb_L",
+    "M_woman_skin__finger1b_R",
+    "M_woman_skin__finger2b_R",
+    "M_woman_skin__finger3b_R",
+    "M_woman_skin__finger4b_R",
+    "M_woman_skin__thumbb_R"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "woman_skirt",
+   "objects": [
+    "M_woman_skirt__pelvis",
+    "M_woman_skirt__torso"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "woman_top",
+   "objects": [
+    "M_woman_top__torso",
+    "M_woman_top__head",
+    "M_woman_top__upperarm_L",
+    "M_woman_top__forearm_L",
+    "M_woman_top__hand_L",
+    "M_woman_top__upperarm_R",
+    "M_woman_top__forearm_R",
+    "M_woman_top__hand_R"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "woman_hair",
+   "objects": [
+    "M_woman_hair__head"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "woman_skirt_standing",
+   "objects": [
+    "M_woman_skirt_standing__thigh_R",
+    "M_woman_skirt_standing__thigh_L"
+   ],
+   "default": true,
+   "tint": [],
+   "pose": "standing"
+  },
+  {
+   "item": "woman_socks",
+   "objects": [
+    "M_woman_socks__shin_R",
+    "M_woman_socks__foot_R",
+    "M_woman_socks__shin_L",
+    "M_woman_socks__foot_L"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "woman_shoes",
+   "objects": [
+    "M_woman_shoes__shin_R",
+    "M_woman_shoes__foot_R",
+    "M_woman_shoes__shin_L",
+    "M_woman_shoes__foot_L"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "woman_skirt_seated",
+   "objects": [
+    "M_woman_skirt_seated__thigh_L",
+    "M_woman_skirt_seated__thigh_R"
+   ],
+   "default": true,
+   "tint": [],
+   "pose": "seated"
+  },
+  {
+   "item": "face_neutral",
+   "objects": [
+    "M_face_neutral__head"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "face_smile",
+   "objects": [
+    "M_face_smile__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_sad",
+   "objects": [
+    "M_face_sad__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_laugh",
+   "objects": [
+    "M_face_laugh__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_angry",
+   "objects": [
+    "M_face_angry__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_furious",
+   "objects": [
+    "M_face_furious__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_surprised",
+   "objects": [
+    "M_face_surprised__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_shocked",
+   "objects": [
+    "M_face_shocked__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_unimpressed",
+   "objects": [
+    "M_face_unimpressed__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_confident",
+   "objects": [
+    "M_face_confident__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_smirk",
+   "objects": [
+    "M_face_smirk__head"
+   ],
+   "default": false,
+   "tint": []
+  }
+ ],
+ "modules": {
+  "head": [
+   "M_woman_skin__head",
+   "M_woman_top__head"
+  ],
+  "upper_body": [
+   "M_woman_skin__torso",
+   "M_woman_top__torso"
+  ],
+  "arms": [
+   "M_woman_skin__finger1_L",
+   "M_woman_skin__finger1_R",
+   "M_woman_skin__finger1b_L",
+   "M_woman_skin__finger1b_R",
+   "M_woman_skin__finger2_L",
+   "M_woman_skin__finger2_R",
+   "M_woman_skin__finger2b_L",
+   "M_woman_skin__finger2b_R",
+   "M_woman_skin__finger3_L",
+   "M_woman_skin__finger3_R",
+   "M_woman_skin__finger3b_L",
+   "M_woman_skin__finger3b_R",
+   "M_woman_skin__finger4_L",
+   "M_woman_skin__finger4_R",
+   "M_woman_skin__finger4b_L",
+   "M_woman_skin__finger4b_R",
+   "M_woman_skin__hand_L",
+   "M_woman_skin__hand_R",
+   "M_woman_skin__thumb_L",
+   "M_woman_skin__thumb_R",
+   "M_woman_skin__thumbb_L",
+   "M_woman_skin__thumbb_R",
+   "M_woman_top__forearm_L",
+   "M_woman_top__forearm_R",
+   "M_woman_top__hand_L",
+   "M_woman_top__hand_R",
+   "M_woman_top__upperarm_L",
+   "M_woman_top__upperarm_R"
+  ],
+  "lower_body": [
+   "M_woman_shoes__foot_L",
+   "M_woman_shoes__foot_R",
+   "M_woman_shoes__shin_L",
+   "M_woman_shoes__shin_R",
+   "M_woman_skin__pelvis",
+   "M_woman_skin__shin_L",
+   "M_woman_skin__shin_R",
+   "M_woman_skin__thigh_L",
+   "M_woman_skin__thigh_R"
+  ],
+  "hair": [
+   "M_woman_hair__head"
+  ],
+  "skirt": [
+   "M_woman_skirt__pelvis",
+   "M_woman_skirt__torso",
+   "M_woman_skirt_seated__thigh_L",
+   "M_woman_skirt_seated__thigh_R",
+   "M_woman_skirt_standing__thigh_L",
+   "M_woman_skirt_standing__thigh_R"
+  ],
+  "socks": [
+   "M_woman_socks__foot_L",
+   "M_woman_socks__foot_R",
+   "M_woman_socks__shin_L",
+   "M_woman_socks__shin_R"
+  ]
+ },
+ "emotions": [
+  "neutral",
+  "smile",
+  "sad",
+  "laugh",
+  "angry",
+  "furious",
+  "surprised",
+  "shocked",
+  "unimpressed",
+  "confident",
+  "smirk"
+ ],
+ "default_colors": {
+  "hair": "#be8834",
+  "top": "#ece5de",
+  "skirt": "#ceb876",
+  "shoes": "#0f0e0b",
+  "socks": "#f0eae3",
+  "eyes": "#60c0ba"
+ },
+ "characters": {
+  "young_woman_cubes": {
+   "items": [
+    "woman_skin",
+    "woman_skirt",
+    "woman_top",
+    "woman_hair",
+    "woman_skirt_standing",
+    "woman_socks",
+    "woman_shoes",
+    "woman_skirt_seated",
+    "face_neutral"
+   ],
+   "colors": {}
+  }
+ },
+ "presets": {
+  "balanced": {
+   "file": "young_woman_cubes.glb",
+   "voxel_m": 0.01,
+   "voxels": 122258,
+   "metrics": {
+    "note": "ручная модель по кубику, сравнения с Tripo нет"
+   }
+  },
+  "high": {
+   "file": "young_woman_cubes_high.glb",
+   "voxel_m": 0.01,
+   "voxels": 122258,
+   "metrics": {
+    "note": "ручная модель по кубику, сравнения с Tripo нет"
+   }
+  },
+  "performance": {
+   "file": "young_woman_cubes_performance.glb",
+   "voxel_m": 0.01,
+   "voxels": 122258,
+   "metrics": {
+    "note": "ручная модель по кубику, сравнения с Tripo нет"
+   }
+  }
+ },
+ "default_preset": "balanced",
+ "notes": "Настоящие воксели по модели Tripo (assets/3d/scripts/characters/truevox). Цвет — в вершинах, материалы белые, перекраски нет. Вещи не утапливать слоями: это одна сплошная поверхность. Шарниры — те же имена, что у male_base; точки шарниров свои: в анимациях только повороты. У M_upperarm_L/R есть поворот в покое (rest_rotation_xyzw): руки девушки в покое отведены от тела, а сами руки записаны выпрямленными — анимации ставят руки так же, как у male_base. Юбка ниже шарнира бедра — у бёдер. Волосы целиком — у головы (двигаются с ней). Глаза видны: глаза, веки и рот — части лица эмоций (моргание — сжатие глаз), кубики головы под ними — цвета кожи. Брови (под чёлкой их не видно) есть только в эмоциях.",
+ "recolor_note": "Цвет волос и кофты — материалы Vox_Tint_hair / Vox_Tint_top (characters.<имя>.colors: hair, top). Цвет глаз — материал Vox_BlockPupil (радужка): вершины — доли от цвета материала; перекраска глаз в игре пока не подключена (paint по имени Vox_BlockPupil)."
+}
