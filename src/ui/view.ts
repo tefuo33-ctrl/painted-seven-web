@@ -108,7 +108,7 @@ export function escapeHtml(text: string): string {
 
 function suitHtml(suit: Suit): string {
   const red = suit === 'diamonds' || suit === 'hearts';
-  return `<span class="suit ${red ? 'red' : 'black'}" role="img" aria-label="${SUIT_SYMBOL[suit]}">${suitIconSvg(suit)}</span>`;
+  return `<span class="suit ${red ? 'red' : 'black'} suit-${suit}" role="img" aria-label="${SUIT_SYMBOL[suit]}">${suitIconSvg(suit)}</span>`;
 }
 
 /** Название раунда на языке интерфейса: «5 карт», «Без козыря», … */

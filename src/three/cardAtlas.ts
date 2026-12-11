@@ -56,10 +56,16 @@ const SUIT_SHAPES: Record<Suit, Polygon[]> = {
   ],
 };
 
+/** Цвета мастей как в атласе (cards2.py): основной и светлый. */
+const SUIT_COLORS: Record<Suit, [string, string]> = {
+  spades: ['#17233f', '#46597f'],
+  hearts: ['#c11d20', '#ee7660'],
+  diamonds: ['#76152a', '#cb655a'],
+  clubs: ['#133222', '#447049'],
+};
+
 function suitColors(suit: Suit): [string, string] {
-  return suit === 'hearts' || suit === 'diamonds'
-    ? [hex(PALETTE.red), hex(PALETTE.redLight)]
-    : [hex(PALETTE.black), hex(PALETTE.blackLight)];
+  return SUIT_COLORS[suit];
 }
 
 function fillPolygon(ctx: CanvasRenderingContext2D, points: Polygon, cx: number, cy: number, size: number): void {

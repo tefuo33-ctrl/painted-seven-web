@@ -126,6 +126,20 @@ body.scene-only #app {
   color: #c9c9d6;
 }
 
+/* Цвета мастей — как в атласе карт; на тёмном фоне синие пики и зелёные трефы — светлые тона. */
+.suit.suit-spades {
+  color: #7f95c4;
+}
+.suit.suit-clubs {
+  color: #6fa676;
+}
+.suit.suit-hearts {
+  color: #e8453c;
+}
+.suit.suit-diamonds {
+  color: #d0607a;
+}
+
 /* Пиксельный значок масти (suitIcons.ts): сетка 13×13. */
 .suit-icon {
   display: inline-block;
@@ -524,10 +538,6 @@ body.scene-only #app {
   color: var(--ink-dim);
 }
 
-.trump-box .suit.black {
-  color: #e2e2ee;
-}
-
 .timer {
   font-size: 15px;
   color: var(--ink);
@@ -793,10 +803,6 @@ body.scene-only #app {
   font-size: 1.2em;
 }
 
-.plate-played .suit.black {
-  color: #e2e2ee;
-}
-
 .badge {
   display: inline-block;
   margin-left: 5px;
@@ -1024,6 +1030,20 @@ body.scene-only #app {
 
 .sheet .suit.red {
   color: #8a1c2b;
+}
+
+/* Таблица — светлый фон: основные цвета мастей атласа. */
+.sheet .suit.suit-spades {
+  color: #17233f;
+}
+.sheet .suit.suit-clubs {
+  color: #133222;
+}
+.sheet .suit.suit-hearts {
+  color: #c11d20;
+}
+.sheet .suit.suit-diamonds {
+  color: #76152a;
 }
 
 .sheet tr.current td {
