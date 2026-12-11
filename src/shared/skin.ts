@@ -277,6 +277,75 @@ export function botSkin(random: () => number = Math.random): Skin {
   return lookSkin(look.model, botColors(look.model, random));
 }
 
+// ---------- Цвет губ по цвету кожи (девушки) ----------
+// Губы в модели розовые: на тёмной коже они сливались с лицом. Цвет губ подбирается по цвету кожи
+// (всегда одинаково для одной кожи — у всех игроков и при каждой отрисовке) и проверяется на контраст.
+
+/** Группы кожи (опорный цвет кожи) и естественные цвета губ для них — от светлой к очень тёмной. */
+export const LIP_PALETTES: { skin: number; lips: number[] }[] = [
+  { skin: 0xf6dcc8, lips: [0xc98289, 0xd99a9d, 0xbd7f86] }, // очень светлая
+  { skin: 0xecc6a8, lips: [0xb87578, 0xc48683, 0xb66f75] }, // светлая
+  { skin: 0xdcaa80, lips: [0xad7167, 0xa96765, 0xa86c63] }, // обычная
+  { skin: 0xc8844e, lips: [0x985d68, 0x915a55, 0x95545e] }, // средняя, загорелая
+  // Тёмная: губы чуть светлее и розовее кожи — с рекомендованными #87545b… (той же светлоты, что кожа)
+  // в игре рот почти пропадал.
+  { skin: 0x8c5430, lips: [0xa0606c, 0x9e5a6a, 0xa86470] }, // тёмная
+  { skin: 0x54331f, lips: [0x754650, 0x70464d, 0x794a55] }, // очень тёмная
+];
+
+/** Цвет 0xRRGGBB (sRGB) → CIE Lab. */
+function lab(color: number): [number, number, number] {
+  const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = [16, 8, 0].map((shift) => lin(((color >> shift) & 255) / 255));
+  const x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505;
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089;
+  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+}
+
+/** Различие цветов (ΔE CIE76): от ~15 губы ясно видны на коже. */
+export function colorDistance(a: number, b: number): number {
+  const [l1, a1, b1] = lab(a);
+  const [l2, a2, b2] = lab(b);
+  return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
+}
+
+/** Сколько губы должны отличаться от кожи: цветом (ΔE) и светлотой (ΔL) — одного оттенка мало, в игре рот сливался. */
+export const LIP_MIN_CONTRAST = 20;
+export const LIP_MIN_LIGHTNESS = 8;
+
+/** Губы `lips` заметны на коже `skin`. */
+export function lipsVisible(lips: number, skin: number): boolean {
+  return colorDistance(lips, skin) >= LIP_MIN_CONTRAST && Math.abs(lab(lips)[0] - lab(skin)[0]) >= LIP_MIN_LIGHTNESS;
+}
+
+/**
+ * Цвет губ для кожи `skin`: из палитры ближайшей по светлоте группы кожи — первый достаточно
+ * контрастный; если в ней такого нет — самый контрастный из этой и соседних групп.
+ */
+export function lipColorFor(skin: number): number {
+  const lightness = lab(skin)[0];
+  let group = 0;
+  LIP_PALETTES.forEach((palette, i) => {
+    if (Math.abs(lab(palette.skin)[0] - lightness) < Math.abs(lab(LIP_PALETTES[group].skin)[0] - lightness)) group = i;
+  });
+  const own = LIP_PALETTES[group].lips.find((lips) => lipsVisible(lips, skin));
+  if (own !== undefined) return own;
+  const near = [group - 1, group, group + 1].filter((i) => i >= 0 && i < LIP_PALETTES.length).flatMap((i) => LIP_PALETTES[i].lips);
+  const score = (lips: number) => colorDistance(lips, skin) + Math.abs(lab(lips)[0] - lab(skin)[0]);
+  const best = near.reduce((top, lips) => (score(lips) > score(top) ? lips : top));
+  if (lipsVisible(best, skin)) return best;
+  // Кожа между группами, и все губы рядом той же светлоты: уводим губы по светлоте от кожи —
+  // темнее на светлой коже, к светлому розовому на тёмной.
+  const toward = lab(skin)[0] > 50 ? 0x3a1a22 : 0xc88a94;
+  for (let k = 0.1; k <= 1; k += 0.1) {
+    const lips = mix(best, toward, k);
+    if (lipsVisible(lips, skin)) return lips;
+  }
+  return toward;
+}
+
 export interface Outfit {
   key: string;
   /** Какой пиджак модели надет. */

@@ -74,3 +74,16 @@ describe('Цвета ботов', () => {
     expect(skin.colors).toEqual({ skin: 0x00ff00, hair: 0x0000ff, suit: 0xff00ff });
   });
 });
+
+describe('Цвет губ по коже', () => {
+  it('на любой коже шкалы и ботов губы заметно отличаются от кожи', async () => {
+    const { BOT_SKIN_LIGHT, BOT_SKIN_DARK, lipColorFor, lipsVisible, skinAt } = await import('../src/shared/skin');
+    const skins = [...BOT_SKIN_LIGHT, ...BOT_SKIN_DARK].map(([c]) => c);
+    for (let i = 0; i <= 100; i++) skins.push(skinAt(i / 100));
+    for (const skin of skins) {
+      const lips = lipColorFor(skin);
+      expect(lipsVisible(lips, skin), `кожа #${skin.toString(16)} губы #${lips.toString(16)}`).toBe(true);
+      expect(lipColorFor(skin)).toBe(lips); // всегда одинаково
+    }
+  });
+});

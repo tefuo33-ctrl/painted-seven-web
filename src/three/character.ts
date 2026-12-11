@@ -12,7 +12,7 @@ import { METRE } from './table';
 import { Behavior, type BehaviorOutput, type CharacterEvent, type FaceSet, type Feeling, type Gaze, type Personality, PERSONALITIES, Priority } from './behavior';
 
 export * from '../shared/skin';
-import { type Skin, DEFAULT_SKIN, HAIRS, OUTFITS_MALE, SKIN_TONES, skinKey } from '../shared/skin';
+import { type Skin, DEFAULT_SKIN, HAIRS, OUTFITS_MALE, SKIN_TONES, lipColorFor, lookOf, skinKey } from '../shared/skin';
 
 /**
  * Модели персонажей (public/models/characters/<модель>.glb + .json): у каждого персонажа за столом
@@ -233,7 +233,33 @@ function mergeParts(parts: THREE.BufferGeometry[], name: string): THREE.Mesh | n
  * (каждая пуговица, палец, кусок пиджака), с тремя персонажами игра заметно тормозила. Ненадетые вещи
  * удаляются; каждое лицо (эмоция) склеивается в свой меш — их переключаем.
  */
-function mergeJoints(scene: THREE.Object3D, paint: Paint, solid = false): void {
+/** Цвет губ (спокойное лицо) и рта-черты (эмоции), линейные. */
+interface Lips {
+  lip: THREE.Color;
+  line: THREE.Color;
+}
+
+/**
+ * Перекраска рта одного лица: средний цвет его вершин становится цветом губ (светлый рот — губы,
+ * тёмный — черта рта), оттенки внутри сохраняются. Нет губ или это не рот — `paint` как есть.
+ */
+function mouthPaint(mesh: THREE.Mesh, paint: Paint, lips: Lips | undefined): Paint {
+  if (!lips || (mesh.material as THREE.Material).name !== 'Vox_BlockMouth') return paint;
+  const color = mesh.geometry.getAttribute('color');
+  if (!color || color.count === 0) return paint;
+  const avg = new THREE.Color(0, 0, 0);
+  for (let i = 0; i < color.count; i++) {
+    avg.r += color.getX(i);
+    avg.g += color.getY(i);
+    avg.b += color.getZ(i);
+  }
+  avg.multiplyScalar(1 / color.count);
+  const target = avg.r + avg.g + avg.b > 0.45 ? lips.lip : lips.line;
+  const scale = new THREE.Color(target.r / Math.max(avg.r, 1e-4), target.g / Math.max(avg.g, 1e-4), target.b / Math.max(avg.b, 1e-4));
+  return new Map(paint).set('Vox_BlockMouth', { scale });
+}
+
+function mergeJoints(scene: THREE.Object3D, paint: Paint, solid = false, lips?: Lips): void {
   // Шарниры — «пустышки» M_<часть>; вещи на них называются M_<вещь>__<часть>.
   const joints: THREE.Object3D[] = [];
   scene.traverse((object) => {
@@ -251,7 +277,7 @@ function mergeJoints(scene: THREE.Object3D, paint: Paint, solid = false): void {
         for (const { mesh, matrix } of itemMeshes(node)) {
           const feature = FEATURE_OF[(mesh.material as THREE.Material).name] ?? 'mouth';
           const list = features.get(feature) ?? [];
-          list.push(bakePart(mesh, LAYER_GAP, paint).applyMatrix4(matrix));
+          list.push(bakePart(mesh, LAYER_GAP, mouthPaint(mesh, paint, lips)).applyMatrix4(matrix));
           features.set(feature, list);
         }
         joint.remove(node);
@@ -439,6 +465,7 @@ function loadTemplate(model: string): Promise<Template | null> {
           }
         });
         const skinBase = count > 0 ? sum.multiplyScalar(1 / count) : new THREE.Color(0.7, 0.45, 0.3);
+
         const characters = info.characters ?? {};
         const hasBody = info.items.some((item) => item.item === 'body');
         return {
@@ -517,7 +544,16 @@ function outfitModel(loaded: Template, skin: Skin, seated: boolean): THREE.Objec
     const scale = new THREE.Color(target.r / loaded.skinBase.r, target.g / loaded.skinBase.g, target.b / loaded.skinBase.b);
     for (const name of SKIN_MATERIALS) paint.set(name, { scale });
   }
-  mergeJoints(scene, paint, loaded.solid);
+  // Девушка: губы — по цвету кожи (на тёмной коже розовые губы сливались с лицом).
+  let lips: Lips | undefined;
+  if (lookOf(loaded.model).gender === 'female' && lookOf(loaded.model).model === loaded.model) {
+    const skinColor = new THREE.Color(tone !== undefined ? tone : loaded.skinBase.getHex());
+    const lip = new THREE.Color(lipColorFor(skinColor.getHex()));
+    // Рот-черта (в эмоциях) темнее губ на светлой коже; на тёмной коже темнее — не видно, там он цвета губ.
+    const line = skinColor.getHSL({ h: 0, s: 0, l: 0 }).l > 0.45 ? lip.clone().multiplyScalar(0.3) : lip.clone();
+    lips = { lip, line };
+  }
+  mergeJoints(scene, paint, loaded.solid, lips);
   skinJoints(scene);
   outfits.set(key, scene);
   return scene;
