@@ -106,22 +106,175 @@ export function skinGradient(): string {
   return `linear-gradient(90deg, ${SKIN_SCALE.map((c) => `#${c.toString(16).padStart(6, '0')}`).join(', ')})`;
 }
 
-function hsl(h: number, s: number, l: number): number {
-  const k = (n: number) => (n + h * 12) % 12;
-  const a = s * Math.min(l, 1 - l);
-  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
-  return (Math.round(f(0) * 255) << 16) | (Math.round(f(8) * 255) << 8) | Math.round(f(4) * 255);
+// ---------- Цвета ботов ----------
+// Только для ботов: игрок в гардеробе выбирает цвета сам (палитрой), здесь его выбор не ограничивается.
+// Бот получает кожу и волосы из естественных палитр, а одежду — готовым нарядом из сочетающихся цветов.
+
+type Weighted<T> = [T, number][];
+
+function pick<T>(items: Weighted<T>, random: () => number): T {
+  const total = items.reduce((sum, [, weight]) => sum + weight, 0);
+  let r = random() * total;
+  for (const [item, weight] of items) {
+    r -= weight;
+    if (r < 0) return item;
+  }
+  return items[items.length - 1][0];
 }
 
-/** Случайные цвета персонажа (боты): любой оттенок одежды и волос, кожа — только со шкалы кожи. */
-export function randomColors(model: string, random: () => number = Math.random): Record<string, number> {
-  const colors: Record<string, number> = {};
-  for (const key of lookOf(model).keys) {
-    if (key === 'skin') colors[key] = skinAt(random());
-    else if (key === 'eyes') colors[key] = hsl(random(), 0.55, 0.45);
-    else colors[key] = hsl(random(), 0.25 + random() * 0.6, 0.12 + random() * 0.72);
+function any<T>(items: T[], random: () => number): T {
+  return items[Math.floor(random() * items.length) % items.length];
+}
+
+/**
+ * Кожа ботов. Обычная кожа игры — у мужчины в бежевом костюме (пресет gentleman, #cc8048).
+ * Светлые и средние (не темнее обычной) — 80 % ботов, темнее обычной — 20 %.
+ */
+export const BOT_SKIN_LIGHT: Weighted<number> = [
+  [0xf6dcc8, 8], // очень светлая
+  [0xefcbae, 16], // светлая
+  [0xe6b893, 20], // светло-бежевая
+  [0xdba57c, 24], // обычная светлая
+  [0xd39466, 18], // средняя
+  [0xcc8048, 14], // чуть загорелая (обычная кожа игры)
+];
+export const BOT_SKIN_DARK: Weighted<number> = [
+  [0xae6a3c, 34], // загорелая
+  [0x935632, 28], // карамельная
+  [0x744528, 22], // коричневая
+  [0x4e2f1e, 16], // тёмно-коричневая
+];
+/** Доля ботов с кожей темнее обычной. */
+export const BOT_DARK_SKIN_SHARE = 0.2;
+
+const BOT_HAIR: Weighted<number> = [
+  [0x16130f, 14], // чёрные
+  [0x231d18, 10], // мягкий чёрный
+  [0x35241a, 14], // тёмно-каштановые
+  [0x4a2f22, 10], // шоколадные
+  [0x5e4030, 10], // средне-каштановые
+  [0x6e4024, 8], // каштан
+  [0x7a3a22, 5], // рыжевато-каштановые
+  [0x8a6a42, 7], // тёмно-русые
+  [0xb08e5a, 6], // светло-русые
+  [0xa69a84, 4], // пепельные
+  [0x8c8a88, 4], // седые
+  [0xbcbcbc, 3], // серебристые
+  [0x5a5652, 5], // соль с перцем
+];
+
+const SUIT = {
+  navy: 0x24364b,
+  deepNavy: 0x192a3d,
+  charcoal: 0x343638,
+  black: 0x202124,
+  darkBrown: 0x49372f,
+  chocolate: 0x4a352c,
+  taupe: 0x827467,
+  beige: 0xb6a184,
+  cream: 0xe8dfce,
+  burgundy: 0x652d3b,
+  forest: 0x34483b,
+  olive: 0x65664a,
+  slate: 0x536879,
+  darkGrey: 0x55575a,
+};
+const SHIRT = { white: 0xf5f4f0, ivory: 0xeae3d4, cream: 0xe8ddc7, lightGrey: 0xd1d1cc, lightBlue: 0xcbd9e3, paleBlue: 0xb7cbd8, beige: 0xd7c8b2 };
+const TIE = { burgundy: 0x5e1f2b, wine: 0x4a1a26, navy: 0x1c2a44, darkGreen: 0x1f3a2a, charcoal: 0x2e3033, darkBrown: 0x3e2a20, gold: 0x9c864c, black: 0x141416 };
+const SHOES = { black: 0x1a1818, darkBrown: 0x3a271c, chocolate: 0x3e2b22, espresso: 0x2b1d16, oxblood: 0x4a1c1c, darkTan: 0x6e4a2e };
+
+/** Наряд: из каждого списка берётся один цвет — все сочетания внутри наряда подобраны заранее. */
+interface BotOutfit {
+  suit: number[];
+  shirt: number[];
+  tie: number[];
+  shoes: number[];
+}
+
+const MALE_OUTFITS: Weighted<BotOutfit> = [
+  // Классический синий
+  [{ suit: [SUIT.navy, SUIT.deepNavy], shirt: [SHIRT.white, SHIRT.lightBlue], tie: [TIE.burgundy, TIE.wine], shoes: [SHOES.black, SHOES.espresso] }, 18],
+  // Угольный джентльмен
+  [{ suit: [SUIT.charcoal, SUIT.darkGrey], shirt: [SHIRT.white, SHIRT.paleBlue], tie: [TIE.navy, TIE.burgundy, TIE.charcoal], shoes: [SHOES.black] }, 16],
+  // Средиземноморский
+  [{ suit: [SUIT.beige, SUIT.taupe, SUIT.cream], shirt: [SHIRT.cream, SHIRT.white, SHIRT.ivory], tie: [TIE.darkBrown, TIE.navy], shoes: [SHOES.darkBrown, SHOES.chocolate, SHOES.darkTan] }, 16],
+  // Бордовый
+  [{ suit: [SUIT.burgundy], shirt: [SHIRT.white, SHIRT.cream], tie: [TIE.charcoal, TIE.black], shoes: [SHOES.black, SHOES.oxblood] }, 8],
+  // Лесной джентльмен
+  [{ suit: [SUIT.forest, SUIT.olive], shirt: [SHIRT.ivory, SHIRT.cream], tie: [TIE.darkBrown, TIE.charcoal, TIE.gold], shoes: [SHOES.darkBrown, SHOES.espresso] }, 10],
+  // Монохром
+  [{ suit: [SUIT.black, SUIT.charcoal], shirt: [SHIRT.white], tie: [TIE.black, TIE.charcoal], shoes: [SHOES.black] }, 12],
+  // Коричневый
+  [{ suit: [SUIT.darkBrown, SUIT.chocolate], shirt: [SHIRT.cream, SHIRT.ivory, SHIRT.paleBlue], tie: [TIE.gold, TIE.darkGreen, TIE.wine], shoes: [SHOES.chocolate, SHOES.darkBrown] }, 10],
+  // Серо-синий
+  [{ suit: [SUIT.slate], shirt: [SHIRT.white, SHIRT.lightGrey], tie: [TIE.navy, TIE.burgundy], shoes: [SHOES.black, SHOES.espresso] }, 10],
+];
+
+/** Наряды девушки: кофта, юбка, туфли, носки — тоже готовыми сочетаниями. */
+interface GirlOutfit {
+  top: number[];
+  skirt: number[];
+  shoes: number[];
+  socks: number[];
+}
+const GIRL_OUTFITS: Weighted<GirlOutfit> = [
+  [{ top: [SHIRT.white, SHIRT.ivory], skirt: [SUIT.beige, 0xceb876], shoes: [SHOES.black, SHOES.darkBrown], socks: [SHIRT.white, SHIRT.ivory] }, 18],
+  [{ top: [SHIRT.white, SHIRT.lightBlue], skirt: [SUIT.navy, SUIT.deepNavy], shoes: [SHOES.black], socks: [SHIRT.white, SHIRT.lightGrey] }, 16],
+  [{ top: [SHIRT.cream, SHIRT.beige], skirt: [SUIT.burgundy], shoes: [SHOES.black, SHOES.oxblood], socks: [SHIRT.ivory, SUIT.black] }, 12],
+  [{ top: [SUIT.charcoal, SUIT.black], skirt: [SUIT.darkGrey, SUIT.charcoal], shoes: [SHOES.black], socks: [SUIT.black, SHIRT.lightGrey] }, 12],
+  [{ top: [SHIRT.ivory, SHIRT.cream], skirt: [SUIT.forest, SUIT.olive], shoes: [SHOES.darkBrown, SHOES.espresso], socks: [SHIRT.ivory] }, 12],
+  [{ top: [SUIT.burgundy, 0x7a3a46], skirt: [SUIT.charcoal, SUIT.black], shoes: [SHOES.black], socks: [SUIT.black, SHIRT.ivory] }, 10],
+  [{ top: [SHIRT.paleBlue, SHIRT.lightBlue], skirt: [SUIT.slate, SUIT.taupe], shoes: [SHOES.black, SHOES.darkTan], socks: [SHIRT.white] }, 10],
+  [{ top: [SUIT.taupe, SUIT.beige], skirt: [SUIT.chocolate, SUIT.darkBrown], shoes: [SHOES.chocolate, SHOES.darkBrown], socks: [SHIRT.cream] }, 10],
+];
+
+const BOT_EYES: Weighted<number> = [
+  [0x4a2e1c, 30], // карие
+  [0x6b4a24, 15], // ореховые
+  [0x3f6e4c, 12], // зелёные
+  [0x4a78a8, 18], // голубые
+  [0x5c7286, 13], // серые
+  [0x2a1a12, 12], // тёмно-карие
+];
+
+/** Кожа бота: с долей 20 % — темнее обычной, иначе — светлая или средняя. */
+export function botSkinColor(random: () => number = Math.random): number {
+  return pick(random() < BOT_DARK_SKIN_SHARE ? BOT_SKIN_DARK : BOT_SKIN_LIGHT, random);
+}
+
+/**
+ * Цвета бота (только ботов): кожа и волосы — из естественных палитр, одежда — готовый наряд.
+ * Генерируется один раз при посадке за стол и хранится в его внешности (сохранение, сеть).
+ */
+export function botColors(model: string, random: () => number = Math.random): Record<string, number> {
+  const look = lookOf(model);
+  const colors: Record<string, number> = { skin: botSkinColor(random), hair: pick(BOT_HAIR, random) };
+  if (look.gender === 'female') {
+    const outfit = pick(GIRL_OUTFITS, random);
+    Object.assign(colors, {
+      top: any(outfit.top, random),
+      skirt: any(outfit.skirt, random),
+      shoes: any(outfit.shoes, random),
+      socks: any(outfit.socks, random),
+      eyes: pick(BOT_EYES, random),
+    });
+  } else {
+    const outfit = pick(MALE_OUTFITS, random);
+    Object.assign(colors, {
+      suit: any(outfit.suit, random),
+      shirt: any(outfit.shirt, random),
+      tie: any(outfit.tie, random),
+      shoes: any(outfit.shoes, random),
+    });
   }
-  return colors;
+  // Только те цвета, что у этой модели меняются.
+  return Object.fromEntries(Object.entries(colors).filter(([key]) => look.keys.includes(key as ColorKey)));
+}
+
+/** Внешность бота: мужчина или девушка (случайно) с цветами бота. */
+export function botSkin(random: () => number = Math.random): Skin {
+  const look = LOOKS[Math.floor(random() * LOOKS.length) % LOOKS.length];
+  return lookSkin(look.model, botColors(look.model, random));
 }
 
 export interface Outfit {

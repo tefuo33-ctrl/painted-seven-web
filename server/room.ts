@@ -22,7 +22,7 @@ import { MIN_PLAYERS } from '../src/engine/rounds';
 import { type SeatInfo, type ServerMessage, PLAYER_COUNT, viewFor } from '../src/net/protocol';
 import { dealSeconds } from '../src/shared/dealTiming';
 import { pickBotNames } from '../src/shared/names';
-import { type Skin, randomGender, randomSkin } from '../src/shared/skin';
+import { type Skin, botSkin } from '../src/shared/skin';
 import { cleanSettings } from './validate';
 
 /** Паузы (мс), чтобы игроки успевали следить за игрой и анимациями. */
@@ -205,12 +205,13 @@ export class Room {
     const humans = this.seats.filter((seat): seat is Seat => seat !== null);
     const botCount = this.plannedBots();
     if (humans.length + botCount < MIN_PLAYERS) throw new Error('err.needPlayers');
-    const genders = Array.from({ length: botCount }, () => randomGender());
-    const names = pickBotNames(genders, humans.map((seat) => seat.name));
-    const bots: Seat[] = genders.map((gender, n) => ({
+    // Внешность ботов — из палитр ботов; хранится в месте, все игроки видят одинаковые цвета.
+    const skins = Array.from({ length: botCount }, () => botSkin());
+    const names = pickBotNames(skins.map((skin) => skin.gender), humans.map((seat) => seat.name));
+    const bots: Seat[] = skins.map((skin, n) => ({
       clientId: null,
       name: names[n],
-      skin: randomSkin(gender),
+      skin,
       connection: null,
       ready: true,
       token: '',
