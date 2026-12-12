@@ -143,21 +143,20 @@ body.scene-only #app {
 /* Пиксельный значок масти (suitIcons.ts): сетка 13×13. */
 .suit-icon {
   display: inline-block;
-  width: 1.2em;
-  height: 1.2em;
-  vertical-align: -0.2em;
+  width: auto;
+  /* --h — высота картинки (suitIcons.ts), --suit-scale — целый множитель. */
+  height: calc(var(--h, 22px) * var(--suit-scale, 1));
+  vertical-align: -6px;
+  image-rendering: pixelated;
 }
 
 /* Козырь сверху: 2 пикселя на клетку — чётко и заметно. */
 .trump-box .suit-icon {
-  width: 26px;
-  height: 26px;
-  vertical-align: -7px;
+  vertical-align: -6px;
 }
 
 .btn.suit-btn .suit-icon {
-  width: 39px;
-  height: 39px;
+  --suit-scale: 2;
 }
 
 /* ---------- Меню ---------- */
@@ -792,7 +791,7 @@ body.scene-only #app {
   color: var(--ink);
 }
 
-.plate-played img {
+.plate-played img:not(.suit-icon) {
   width: 22px;
   height: 33px;
   border-radius: 2px;
