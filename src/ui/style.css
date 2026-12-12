@@ -152,6 +152,11 @@ body.scene-only #app {
 }
 
 /* Козырь сверху: 2 пикселя на клетку — чётко и заметно. */
+/* Окно козыря: значок вдвое крупнее (по слову Тима). */
+.trump-box .suit-icon {
+  --suit-scale: 2;
+}
+
 .btn.suit-btn .suit-icon {
   --suit-scale: 2;
 }
