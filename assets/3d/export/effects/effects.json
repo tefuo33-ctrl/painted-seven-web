@@ -5,7 +5,7 @@
  "models": {
   "suit_spades": {
    "file": "models/effects/suit_spades.glb",
-   "cubes": 896,
+   "cubes": 876,
    "grid": [
     19,
     4,
@@ -16,12 +16,12 @@
     0.182,
     1.0
    ],
-   "triangles": 1704,
-   "bytes": 134060
+   "triangles": 1640,
+   "bytes": 129068
   },
   "suit_hearts": {
    "file": "models/effects/suit_hearts.glb",
-   "cubes": 904,
+   "cubes": 902,
    "grid": [
     19,
     4,
@@ -32,12 +32,12 @@
     0.211,
     1.0
    ],
-   "triangles": 1624,
-   "bytes": 127788
+   "triangles": 1616,
+   "bytes": 127164
   },
   "suit_diamonds": {
    "file": "models/effects/suit_diamonds.glb",
-   "cubes": 692,
+   "cubes": 688,
    "grid": [
     17,
     4,
@@ -48,12 +48,12 @@
     0.182,
     1.0
    ],
-   "triangles": 1368,
-   "bytes": 107856
+   "triangles": 1352,
+   "bytes": 106608
   },
   "suit_clubs": {
    "file": "models/effects/suit_clubs.glb",
-   "cubes": 964,
+   "cubes": 944,
    "grid": [
     19,
     4,
@@ -64,8 +64,8 @@
     0.174,
     1.0
    ],
-   "triangles": 1796,
-   "bytes": 141236
+   "triangles": 1732,
+   "bytes": 136244
   },
   "arrow": {
    "file": "models/effects/arrow.glb",
