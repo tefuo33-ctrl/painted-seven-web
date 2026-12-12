@@ -146,17 +146,22 @@ body.scene-only #app {
   width: auto;
   /* --h — высота картинки (suitIcons.ts), --suit-scale — целый множитель. */
   height: calc(var(--h, 22px) * var(--suit-scale, 1));
-  vertical-align: -6px;
+  /* Середина значка — на середине строки (значки разной высоты стоят ровно). */
+  vertical-align: middle;
   image-rendering: pixelated;
 }
 
 /* Козырь сверху: 2 пикселя на клетку — чётко и заметно. */
-.trump-box .suit-icon {
-  vertical-align: -6px;
-}
-
 .btn.suit-btn .suit-icon {
   --suit-scale: 2;
+}
+
+/* Значки разной высоты — в одинаковой рамке по центру: подписи под ними на одной линии. */
+.btn.suit-btn .suit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 50px;
 }
 
 /* ---------- Меню ---------- */
