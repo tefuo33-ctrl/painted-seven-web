@@ -6,7 +6,7 @@ import type { Suit } from '../engine/cards';
 
 const FILE: Record<Suit, string> = { spades: 'spade', hearts: 'heart', diamonds: 'diamond', clubs: 'club' };
 /** Высота картинки в пикселях: значок рисуется с целым множителем от неё (пиксели ровные). */
-const HEIGHT: Record<Suit, number> = { spades: 24, hearts: 22, diamonds: 25, clubs: 24 };
+const HEIGHT: Record<Suit, number> = { spades: 26, hearts: 24, diamonds: 27, clubs: 26 };
 
 export function suitIconSvg(suit: Suit): string {
   return `<img class="suit-icon" style="--h:${HEIGHT[suit]}px" src="${import.meta.env.BASE_URL}ui/suits/${FILE[suit]}.png" alt="" aria-hidden="true" draggable="false" />`;
