@@ -1,6 +1,6 @@
 // Переводит состояние партии из движка в то, что видит один игрок за 3D-столом.
 
-import { type Card, type GameState, currentRound, hasBidding, legalCardsFor } from '../engine';
+import { type Card, type GameState, currentRound, hasBidding, jokerEffect, legalCardsFor } from '../engine';
 import type { TableState } from './tableView';
 
 /** `me` — номер игрока, глазами которого смотрим. Его место — 0, остальные по часовой стрелке. */
@@ -56,6 +56,8 @@ export function tableStateFromGame(game: GameState, me: number): TableState {
       return player === me ? hand.slice() : hand.map(() => null);
     }, [] as (Card | null)[]),
     trick: game.trick.map((play) => ({ seat: seatOf(play.player), card: play.card })),
+    // Эффект покера на столе — из ходов партии (у всех игроков одинаково, по данным сервера).
+    jokerEffect: jokerEffect(game.trick, game.trump),
     // До раздачи колода целая; после — остаток (в раундах по 9 карт вчетвером он пуст).
     deckCount: game.dealt ? 36 - currentRoundCards(game) * count : 36,
     trumpCard: game.trumpCard,

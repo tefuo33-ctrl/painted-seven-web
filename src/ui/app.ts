@@ -151,6 +151,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   const players = new Players(stage);
   // Только при разработке: персонажи доступны из консоли (для проверки поз и анимаций).
   if (import.meta.env.DEV) (window as unknown as { __players?: Players }).__players = players;
+  if (import.meta.env.DEV) (window as unknown as { __table?: TableView }).__table = table;
   // С «?debug» в адресе — журнал состояния по кадрам (чей ход, карты, камера, анимации).
   startDebugLog(stage, table, players);
   // Пока открыто меню, заранее готовим видеокарту к персонажам и картам (все виды подсветки):

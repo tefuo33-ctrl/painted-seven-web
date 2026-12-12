@@ -184,9 +184,37 @@ export class Card3D {
   }
 
   setLook(look: Look): void {
+    this.look = look;
     this.mesh.material = getMaterials()[look];
-    this.halo.visible = look === 'lit' || look === 'chosen';
-    this.halo.material = look === 'chosen' ? getHalo().chosen : getHalo().lit;
+    this.applyHalo();
+  }
+
+  private look: Look = 'normal';
+  /** Своя переливающаяся кайма (покер в руке); null — обычная. */
+  private shimmer: THREE.MeshBasicMaterial | null = null;
+  private shimmerOn = false;
+
+  /** Кайма карты переливается цветом `color` (покер в руке); null — обычная кайма по виду карты. */
+  setShimmer(color: THREE.Color | null): void {
+    if (color) {
+      this.shimmer ??= new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false, fog: false, toneMapped: false });
+      this.shimmer.color.copy(color);
+    }
+    this.shimmerOn = color !== null;
+    this.applyHalo();
+  }
+
+  private applyHalo(): void {
+    // Выбранная карта — своя яркая кайма; иначе у покера — переливы, у подсвеченной — золотая.
+    if (this.look === 'chosen' || !this.shimmerOn || !this.shimmer) {
+      this.halo.visible = this.look === 'lit' || this.look === 'chosen';
+      this.halo.material = this.look === 'chosen' ? getHalo().chosen : getHalo().lit;
+      this.halo.scale.setScalar(1);
+      return;
+    }
+    this.halo.visible = true;
+    this.halo.material = this.shimmer;
+    this.halo.scale.set(1.06, 1.04, 1);
   }
 
   /** Мгновенно поставить карту в позу. */

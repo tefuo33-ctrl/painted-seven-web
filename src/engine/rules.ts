@@ -34,6 +34,38 @@ export function jokerStrength(choice: JokerChoice | undefined): JokerMode {
   return choice?.mode ?? 'high';
 }
 
+/** Значок к масти в эффекте покера: стрелка — «младший» покер, корона — заход «старшим» покером. */
+export type JokerBadge = 'none' | 'arrow' | 'crown';
+
+/** Что показать над покером на столе (решает игра — по ходам во взятке; картинка только рисует). */
+export interface JokerEffect {
+  /** Масть эффекта; null — пока неизвестна (зашли покером, а масть задаст следующая карта). */
+  suit: Suit | null;
+  badge: JokerBadge;
+}
+
+/**
+ * Эффект покера во взятке (по словам Тима, 2026-12-12):
+ * - заход с требованием «старшая карта масти X» — масть X и корона;
+ * - заход «самая слабая» или с требованием самой слабой карты — стрелка;
+ * - заход «самая сильная» с требованием самой сильной карты или козыря — корона (масть — козырь
+ *   при требовании козыря, иначе масть первой обычной карты во взятке);
+ * - обычный заход (без требования) — только масть первой обычной карты;
+ * - ответ покером — масть первой карты во взятке; «самая слабая» — со стрелкой, корона — никогда.
+ * Нет покера во взятке — null.
+ */
+export function jokerEffect(plays: Play[], trump: Suit | null): JokerEffect | null {
+  const index = plays.findIndex((p) => isJoker(p.card));
+  if (index < 0) return null;
+  const choice = plays[index].joker ?? { mode: 'high' };
+  const lead = leadSuit(plays);
+  if (index > 0) return { suit: lead, badge: choice.mode === 'low' ? 'arrow' : 'none' };
+  const suit = choice.demand === 'suit' && choice.suit ? choice.suit : choice.demand === 'trump' && trump ? trump : lead;
+  const highDemand = choice.demand === 'suit' || choice.demand === 'strongest' || choice.demand === 'trump';
+  const badge: JokerBadge = choice.mode === 'low' || choice.demand === 'weakest' ? 'arrow' : highDemand ? 'crown' : 'none';
+  return { suit, badge };
+}
+
 /** Масть взятки — масть первой обычной карты (джокер масти не задаёт). */
 export function leadSuit(plays: Play[]): Suit | null {
   const first = plays.find((p) => !isJoker(p.card));

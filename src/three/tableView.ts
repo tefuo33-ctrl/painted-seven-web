@@ -3,9 +3,9 @@
 // Правил здесь нет — только раскладка и анимация.
 
 import * as THREE from 'three';
-import { type Card, type Suit, cardLabel, isJoker } from '../engine';
+import { type Card, type JokerEffect, type Suit, cardLabel, isJoker } from '../engine';
+import { SuitEffect } from './suitEffect';
 import { CARD_H, CARD_SIZE, CARD_T, CARD_W, Card3D, type MoveOptions, type Pose, type PoseSource } from './card3d';
-import { PALETTE, glow } from './gfx';
 import { THROW_RELEASE, THROW_SPEED } from './character';
 import { GoldBars } from './goldBars';
 import { DEAL_TIMING, dealInterval } from '../shared/dealTiming';
@@ -19,6 +19,8 @@ import { FELT_RADIUS, SEATS, TABLE_GROWTH, seatPoint } from './table';
 export interface TableState {
   hands: (Card | null)[][];
   trick: { seat: number; card: Card }[];
+  /** Эффект покера на столе (масть и стрелка или корона) — решает игра; нет покера — null. */
+  jokerEffect?: JokerEffect | null;
   /** Сколько карт лежит в колоде. */
   deckCount: number;
   trumpCard: Card | null;
@@ -179,7 +181,8 @@ export class TableView {
   private group = new THREE.Group();
   private trumpCard = new Card3D();
   private trumpTimer = 0;
-  private crystal: THREE.Mesh;
+  /** Масть над покером на столе (вместо прежнего жёлтого ромба). */
+  private suitEffect = new SuitEffect();
   private state: TableState | null = null;
   /** Веер сейчас убран (см. TableState.handAway). */
   private handAway = false;
@@ -193,6 +196,7 @@ export class TableView {
   private flying: Card3D | null = null;
   private flyShadow: THREE.Mesh;
   private euler = new THREE.Euler();
+  private shimmerTemp = new THREE.Color();
 
   /** Место колоды справа от игрока на месте `seat`, на его краю стола. */
   private static deckSpotFor(seat: number): { position: THREE.Vector3; trump: THREE.Vector3; yaw: number } {
@@ -220,11 +224,8 @@ export class TableView {
     this.trumpCard.shadows = false;
     this.group.add(this.trumpCard.mesh);
 
-    // Золотой кристалл над семёркой пик: постоянно виден, пока джокер у меня в руке или на столе.
-    this.crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), glow(PALETTE.gold, { fog: false }));
-    this.crystal.scale.y = 1.5;
-    this.crystal.visible = false;
-    this.group.add(this.crystal);
+    // Эффект покера: большая масть над покером, когда им сходили (в руке — только переливы каймы).
+    this.group.add(this.suitEffect.group);
 
     // Тень под летящей картой: мягкое тёмное пятно на сукне. Видна и без теней рендера (телефон).
     const shadowCanvas = document.createElement('canvas');
@@ -1002,20 +1003,33 @@ export class TableView {
       }
     }
 
-    // Кристалл парит над семёркой пик: постоянный знак «джокер у меня» и «джокер на столе».
-    const joker = this.cards.find((card) => card.mesh.visible && card.face && isJoker(card.face));
-    if (joker) {
-      const onTable = this.state?.trick.some((p) => isJoker(p.card)) ?? false;
-      const up = new THREE.Vector3(0, 1, 0);
-      if (!onTable) up.applyQuaternion(joker.mesh.quaternion); // в руке — над верхним краем карты
-      this.crystal.visible = true;
-      // Размер и отступ — в масштабе карты: мой веер стоит у самых глаз и уменьшен.
-      const size = onTable ? 1 : joker.mesh.scale.x;
-      this.crystal.position.copy(joker.mesh.position).addScaledVector(up, ((onTable ? 0.7 : 0.98) + Math.sin(time * 2.4) * 0.05) * size);
-      this.crystal.scale.set(1, 1.5, 1).multiplyScalar(onTable ? 1.4 : size);
-      this.crystal.rotation.y = time * 2;
-    } else {
-      this.crystal.visible = false;
+    // Покер в руке — кайма карты переливается цветами четырёх мастей; эффект масти — только когда им сходили.
+    const shimmer = shimmerColor(time, this.shimmerTemp);
+    // Покер во взятке — по состоянию стола (у карт в руке и во взятке одинаковые имена мест).
+    const trickHasJoker = this.state?.trick.some((play) => isJoker(play.card)) ?? false;
+    let jokerOnTable: Card3D | null = null;
+    for (const card of this.cards) {
+      const joker = card.mesh.visible && card.face !== null && isJoker(card.face);
+      if (joker && trickHasJoker) jokerOnTable = card;
+      card.setShimmer(joker && !trickHasJoker ? shimmer : null);
     }
+    // Масть над покером на столе: что показать, решает игра (TableState.jokerEffect), здесь — только где.
+    const effect = this.state?.jokerEffect ?? null;
+    if (effect && effect.suit && jokerOnTable) {
+      this.suitEffect.show(effect.suit, effect.badge, jokerOnTable.mesh.position.clone().setY(jokerOnTable.mesh.position.y + 0.35));
+    } else {
+      this.suitEffect.hide();
+    }
+    this.suitEffect.update(delta);
   }
+}
+
+/** Цвета мастей для переливов покера в руке (светлые тона цветов моделей мастей). */
+const SHIMMER = [0x5a78c8, 0xe8453c, 0xc0405e, 0x3f9a5a].map((c) => new THREE.Color(c));
+const SHIMMER_PERIOD = 4; // с на полный круг из четырёх цветов
+
+function shimmerColor(time: number, out: THREE.Color): THREE.Color {
+  const x = ((time / SHIMMER_PERIOD) % 1) * SHIMMER.length;
+  const i = Math.floor(x);
+  return out.copy(SHIMMER[i]).lerp(SHIMMER[(i + 1) % SHIMMER.length], x - i);
 }
