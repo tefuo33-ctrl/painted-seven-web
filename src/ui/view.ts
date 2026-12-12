@@ -169,8 +169,8 @@ function menuHtml(ui: UiState): string {
   return `<div class="menu">
     ${languageSwitchHtml()}
     <div class="menu-card">
-      <h1 class="game-title">${t('app.title')}</h1>
-      <p class="subtitle">${t('app.subtitle')}</p>
+      <h1 class="logo" aria-label="Painted Seven"><span>PAINTED</span> <span>SEVEN</span></h1>
+      <div class="logo-strip" aria-hidden="true">${(['spades', 'hearts', 'diamonds', 'clubs'] as const).map((suit) => suitIconSvg(suit)).join('')}</div>
       <button class="btn primary" data-action="start">${t('menu.playBots')}</button>
       ${ui.hasSave ? `<button class="btn" data-action="continue">${t('menu.continue')}</button>` : ''}
       <button class="btn" data-action="open-lobby">${t('menu.friends')}</button>
@@ -496,7 +496,7 @@ function introHtml(ui: UiState): string {
   const elapsed = Math.max(0, performance.now() - intro.start);
   return `<div class="round-intro" aria-live="polite" style="animation-duration:${Math.round(intro.duration)}ms;animation-delay:-${Math.round(elapsed)}ms">
     <div class="round-intro-band">
-      ${intro.game ? `<div class="round-intro-game">${t('app.title')}</div>` : ''}
+      ${intro.game ? `<div class="round-intro-game">PAINTED SEVEN</div>` : ''}
       <div class="round-intro-round">${t('intro.round', { n: intro.round })}</div>
       <div class="round-intro-mode">«${escapeHtml(intro.title)}»</div>
     </div>
@@ -562,8 +562,8 @@ export function sheetHtml(game: GameState): string {
 
 // ---------- Окна ----------
 
-function modalHtml(title: string, body: string, buttons: string, wide = false): string {
-  return `<div class="overlay"><div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-label="${title}">
+function modalHtml(title: string, body: string, buttons: string, wide = false, extra = ''): string {
+  return `<div class="overlay"><div class="modal ${wide ? 'wide' : ''} ${extra}" role="dialog" aria-label="${title}">
     <h2>${title}</h2>
     <div class="modal-body">${body}</div>
     <div class="modal-buttons">${buttons}</div>
@@ -720,11 +720,13 @@ function overlayHtml(ui: UiState): string {
     case 'quit':
       return modalHtml(
         t('quit.title'),
-        `<p>${ui.online ? t('quit.online') : t('quit.solo')}</p>`,
+        `<p>${ui.online ? t('quit.online') : t('quit.solo')}</p><p class="pause-hint">${t('hud.cameraHint')}</p>`,
         `<button class="btn" data-action="open-settings">${t('menu.settings')}</button>
          <button class="btn" data-action="open-rules">${t('menu.rules')}</button>
          <button class="btn" data-action="to-menu">${t('quit.leave')}</button>
          <button class="btn primary" data-action="close-modal">${t('quit.resume')}</button>`,
+        false,
+        'pause',
       );
     case 'joker':
       return game ? jokerModalHtml(game, ui.modal.mode, ui.modal.pickSuit, ui.modal.showFor) : '';

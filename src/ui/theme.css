@@ -1,0 +1,978 @@
+/* ==========================================================================
+   Тема интерфейса Painted Seven: тёмное дерево, золото, пиксельный шрифт (по референсу Тима).
+   Единая система: цвета, шрифт и размеры, прозрачность слоёв, рамки, кнопки, элементы управления.
+   Подключается после style.css и переопределяет его вид; разметка и поведение не меняются.
+   ========================================================================== */
+
+/* Пиксельные шрифты Pixeloid (SIL OFL 1.1, public/fonts/OFL-Pixeloid.txt) — выбор Тима:
+   Sans — текст, Sans Bold — заголовки, кнопки и цифры, Mono — коды. Полная кириллица.
+   Сетка шрифта — 9 пикселей на кегль: буквы чёткие при 18, 27, 36, 45 px. */
+@font-face {
+  font-family: 'Pixeloid Sans';
+  src: url('/fonts/Pixeloid.Sans.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Pixeloid Sans';
+  src: url('/fonts/Pixeloid.Sans-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Pixeloid Mono';
+  src: url('/fonts/Pixeloid.Mono.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  /* ---- Палитра ---- */
+  --ui-edge: #140c06; /* самый тёмный край рамок */
+  --ui-deep: #24170f; /* тёмно-коричневый */
+  --ui-wood-dark: #382417;
+  --ui-wood: #51321f;
+  --ui-bronze: #805024;
+  --ui-gold: #b77a25;
+  --ui-gold-hi: #e5a832;
+  --ui-cream: #f2dfc0;
+  --ui-beige: #bba58a;
+  --ui-danger: #e0705c;
+
+  /* ---- Прозрачность слоёв: чем важнее слой, тем плотнее ---- */
+  --ui-overlay: rgba(18, 11, 6, 0.58); /* затемнение сцены под окнами — стол виден */
+  --ui-panel: rgba(36, 23, 15, 0.82); /* большие окна: сцена чуть просвечивает */
+  --ui-panel-2: rgba(30, 19, 12, 0.93); /* вложенные блоки, таблички, подсказки */
+  --ui-button: #3d2616; /* кнопки — сплошное дерево */
+  --ui-button-low: #2a190e; /* низ кнопки (объём) */
+
+  /* ---- Шрифт и размеры ---- */
+  --font-ui: 'Pixeloid Sans', 'Courier New', ui-monospace, monospace;
+  --font-mono: 'Pixeloid Mono', 'Courier New', ui-monospace, monospace;
+  /* Размеры — кратные 9 (сетка шрифта), иначе пиксели букв размываются. */
+  --fs-title: 36px; /* заголовок окна */
+  --fs-section: 18px; /* подзаголовок (жирным) */
+  --fs-body: 18px; /* основной текст */
+  --fs-small: 18px; /* второстепенный текст (отличается цветом) */
+  --fs-button: 18px;
+  --fs-button-big: 27px;
+
+  /* ---- Рамки ---- */
+  --notch: 4px; /* ступенька пиксельного угла кнопки */
+  --notch-panel: 6px; /* ступенька угла окна */
+
+  /* Старые переменные style.css — на новые цвета (всё, что их использует, перекрашивается само). */
+  --panel: var(--ui-panel-2);
+  --panel-solid: var(--ui-deep);
+  --ink: var(--ui-cream);
+  --ink-dim: var(--ui-beige);
+  --gold: var(--ui-gold-hi);
+  --gold-dark: var(--ui-gold);
+  --font-text: var(--font-ui);
+}
+
+body {
+  font-family: var(--font-ui);
+  font-weight: 400;
+  font-size: var(--fs-body);
+  line-height: 1.35;
+  color: var(--ui-cream);
+}
+
+/* Пиксельный угол: ступенька срезана (clip-path), рамки — внутренние тени, их не отрезает. */
+.btn,
+.setting select,
+.name-field input,
+.join-row input,
+.modal,
+.menu-card,
+.wardrobe,
+.settings,
+.plate,
+.trump-box,
+.round-info,
+.status-text,
+.color-pick input[type='color'] {
+  clip-path: polygon(
+    0 var(--n, var(--notch)),
+    var(--n, var(--notch)) var(--n, var(--notch)),
+    var(--n, var(--notch)) 0,
+    calc(100% - var(--n, var(--notch))) 0,
+    calc(100% - var(--n, var(--notch))) var(--n, var(--notch)),
+    100% var(--n, var(--notch)),
+    100% calc(100% - var(--n, var(--notch))),
+    calc(100% - var(--n, var(--notch))) calc(100% - var(--n, var(--notch))),
+    calc(100% - var(--n, var(--notch))) 100%,
+    var(--n, var(--notch)) 100%,
+    var(--n, var(--notch)) calc(100% - var(--n, var(--notch))),
+    0 calc(100% - var(--n, var(--notch)))
+  );
+}
+
+/* ==========================================================================
+   Кнопки: тёмное дерево, тёмный край, бронзовая рамка, низ темнее — объём.
+   ========================================================================== */
+
+.btn {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: var(--fs-button);
+  color: var(--ui-cream);
+  border: 0;
+  border-radius: 0;
+  padding: 12px 18px 15px;
+  min-height: 48px;
+  background: linear-gradient(to bottom, var(--ui-button) 0, var(--ui-button) calc(100% - 9px), var(--ui-button-low) calc(100% - 9px));
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-bronze),
+    inset 0 7px 0 -2px rgba(229, 168, 50, 0.16);
+  text-shadow: 2px 2px 0 var(--ui-edge);
+  transition: box-shadow 0.08s ease, transform 0.08s ease, color 0.08s ease;
+}
+
+.btn:hover {
+  color: #fff3dc;
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-gold-hi),
+    inset 0 7px 0 -2px rgba(229, 168, 50, 0.3);
+}
+
+/* Нажатие: кнопка «вдавливается» — опускается и теряет нижнюю тёмную полосу. */
+.btn:active:not(:disabled) {
+  transform: translateY(3px);
+  padding-top: 13px;
+  padding-bottom: 14px;
+  background: var(--ui-button-low);
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-gold),
+    inset 0 5px 0 0 rgba(0, 0, 0, 0.3);
+}
+
+.btn:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-cream),
+    inset 0 0 0 7px var(--ui-gold-hi);
+}
+
+.btn:disabled {
+  opacity: 1;
+  color: #7a6754;
+  text-shadow: none;
+  background: #241810;
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px #4a3322;
+}
+
+/* Главное действие: золотая кнопка с тёмной рамкой и тёмным текстом. */
+.btn.primary {
+  color: var(--ui-deep);
+  text-shadow: 1px 1px 0 rgba(255, 236, 190, 0.45);
+  background: linear-gradient(to bottom, #f0b83f 0, var(--ui-gold-hi) 45%, var(--ui-gold-hi) calc(100% - 9px), #a86d1f calc(100% - 9px));
+  box-shadow:
+    inset 0 0 0 3px var(--ui-deep),
+    inset 0 0 0 5px #f7d27e,
+    inset 0 -2px 0 5px rgba(36, 23, 15, 0.12);
+}
+
+.btn.primary:hover {
+  background: linear-gradient(to bottom, #f6c552 0, #edb43c 45%, #edb43c calc(100% - 9px), #b0731f calc(100% - 9px));
+  box-shadow:
+    inset 0 0 0 3px var(--ui-deep),
+    inset 0 0 0 5px #fde3a4;
+}
+
+.btn.primary:active:not(:disabled) {
+  background: #c98b28;
+  box-shadow:
+    inset 0 0 0 3px var(--ui-deep),
+    inset 0 0 0 5px #e8b850,
+    inset 0 5px 0 0 rgba(36, 23, 15, 0.3);
+}
+
+.btn.primary:disabled {
+  color: #6f5838;
+  background: #5c4320;
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px #7a5a2c;
+}
+
+.btn.small {
+  --notch: 3px;
+  font-size: var(--fs-small);
+  padding: 8px 12px 10px;
+  min-height: 40px;
+}
+
+/* Выбранный вариант (вкладки, переключатели, языки, варианты в гардеробе): золотая рамка. */
+.btn.seg.active,
+.btn.tab.active,
+.btn.option.active,
+.btn.lang.active {
+  color: var(--ui-gold-hi);
+  background: var(--ui-wood-dark);
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-gold-hi),
+    inset 0 0 0 7px rgba(229, 168, 50, 0.25);
+}
+
+.btn.off {
+  color: var(--ui-beige);
+}
+
+/* Вид сверху включён — та же кнопка, но с золотой рамкой и мягким тёплым свечением внутри. */
+.btn.top-view-on {
+  color: var(--ui-gold-hi);
+  background: var(--ui-wood-dark);
+  animation: none;
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-gold-hi),
+    inset 0 0 14px rgba(229, 168, 50, 0.45);
+}
+
+/* ==========================================================================
+   Окна и панели: полупрозрачное тёмное дерево, тёмный край, золотая линия,
+   пиксельные ромбики в углах.
+   ========================================================================== */
+
+.overlay {
+  background: var(--ui-overlay);
+}
+
+.modal,
+.menu-card,
+.wardrobe {
+  --n: var(--notch-panel);
+  background-color: var(--ui-panel);
+  border: 0;
+  border-radius: 0;
+  box-shadow:
+    inset 0 0 0 4px var(--ui-edge),
+    inset 0 0 0 7px var(--ui-gold),
+    inset 0 0 0 9px var(--ui-deep),
+    inset 0 0 0 10px rgba(128, 80, 36, 0.6);
+  /* Ромбики в углах — пиксельная картинка ×2, без сглаживания. */
+  background-image:
+    var(--ui-corner), var(--ui-corner), var(--ui-corner), var(--ui-corner);
+  background-repeat: no-repeat;
+  background-size: 14px 14px;
+  background-position:
+    12px 12px,
+    calc(100% - 12px) 12px,
+    12px calc(100% - 12px),
+    calc(100% - 12px) calc(100% - 12px);
+  image-rendering: pixelated;
+}
+
+:root {
+  --ui-corner: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='7' shape-rendering='crispEdges'%3E%3Cpath fill='%23e5a832' d='M3 0h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v-1h-1v-1h-1v-1h-1v-1h1v-1h1v-1h1z'/%3E%3Cpath fill='%2324170f' d='M3 2h1v1h1v1h-1v1h-1v-1h-1v-1h1z'/%3E%3C/svg%3E");
+  --ui-divider: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%23b77a25' d='M0 2h2v1H0zM4 2h17v1H4zM27 2h17v1H27zM46 2h2v1h-2z'/%3E%3Cpath fill='%23e5a832' d='M24 0h1v1h1v1h1v1h-1v1h-1v1h-1v-1h-1v-1h-1v-1h1v-1h1z'/%3E%3Cpath fill='%2324170f' d='M24 2h1v1h-1z'/%3E%3C/svg%3E");
+}
+
+.modal {
+  max-width: 480px;
+  padding: 10px;
+  /* Окно поверх меню или игры: плотнее большой карточки меню, чтобы под ним не читался чужой текст. */
+  background-color: rgba(32, 20, 13, 0.94);
+}
+
+.modal.wide {
+  max-width: 760px;
+}
+
+/* Заголовок окна: крупный пиксельный, золотой, с тёмной тенью; под ним — пиксельный орнамент. */
+.modal h2,
+.wardrobe h2 {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: var(--fs-title);
+  line-height: 1.1;
+  color: var(--ui-gold-hi);
+  text-shadow: 4px 4px 0 var(--ui-edge);
+  text-transform: uppercase;
+}
+
+.modal h2 {
+  padding: 18px 20px 6px;
+}
+
+.modal h2::after,
+.wardrobe h2::after {
+  content: '';
+  display: block;
+  width: 96px;
+  height: 10px;
+  margin-top: 8px;
+  background: var(--ui-divider) no-repeat 0 0 / 96px 10px;
+  image-rendering: pixelated;
+}
+
+.modal-body {
+  padding: 4px 20px;
+  font-weight: 400;
+  font-size: var(--fs-body);
+  color: var(--ui-cream);
+}
+
+.modal-body p {
+  margin: 8px 0;
+}
+
+.modal-body b {
+  font-weight: 700;
+  color: var(--ui-gold-hi);
+}
+
+/* Кнопки окна: второстепенные — по две в ряд, главная (золотая) — во всю ширину внизу. */
+.modal-buttons {
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 14px 20px 20px;
+}
+
+.modal-buttons .btn.primary,
+.modal-buttons .btn:only-child,
+.modal-buttons .btn:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+/* Меню паузы — как на референсе: текст слева, крупные кнопки, главная — внизу во всю ширину. */
+.modal.pause {
+  max-width: 720px;
+}
+
+.modal.pause .btn {
+  white-space: nowrap;
+}
+
+.modal.pause .modal-body p {
+  font-size: 27px;
+  line-height: 1.25;
+}
+
+.modal.pause .modal-body .pause-hint {
+  font-size: var(--fs-small);
+  color: var(--ui-beige);
+}
+
+.modal.pause .btn {
+  font-size: var(--fs-button-big);
+  min-height: 60px;
+}
+
+.modal.pause .btn.primary {
+  min-height: 66px;
+}
+
+/* Варианты в окнах (джокер и т. п.): кнопка с подписью. */
+.choice-btn b {
+  font-size: var(--fs-button);
+}
+
+.choice-btn small {
+  font-size: var(--fs-small);
+  font-weight: 400;
+  color: var(--ui-beige);
+  text-shadow: none;
+}
+
+.choice-btn:hover small {
+  color: var(--ui-cream);
+}
+
+/* Вложенные блоки окон (например, «Правила партии» в главном меню): плотнее и темнее. */
+.settings {
+  --n: 4px;
+  background: var(--ui-panel-2);
+  border-radius: 0;
+  padding: 12px 16px 14px;
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-bronze);
+}
+
+.settings summary {
+  font-weight: 700;
+  font-size: var(--fs-section);
+  color: var(--ui-gold-hi);
+  text-shadow: 2px 2px 0 var(--ui-edge);
+  list-style: none;
+}
+
+.settings summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings summary::before {
+  content: '▸ ';
+}
+
+.settings[open] summary::before {
+  content: '▾ ';
+}
+
+.setting {
+  font-size: var(--fs-small);
+  color: var(--ui-beige);
+}
+
+.hint {
+  font-size: var(--fs-small);
+  color: var(--ui-beige);
+}
+
+.error {
+  color: var(--ui-danger);
+}
+
+/* ==========================================================================
+   Элементы управления
+   ========================================================================== */
+
+/* Выпадающий список: дерево, рамка, пиксельная стрелка. */
+.setting select,
+select {
+  --n: 3px;
+  appearance: none;
+  -webkit-appearance: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  color: var(--ui-cream);
+  border: 0;
+  border-radius: 0;
+  padding: 9px 40px 9px 12px;
+  min-height: 44px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='4' shape-rendering='crispEdges'%3E%3Cpath fill='%23e5a832' d='M0 0h7v1H6v1H5v1H4v1H3V3H2V2H1V1H0z'/%3E%3C/svg%3E")
+      no-repeat right 14px center / 14px 8px,
+    var(--ui-deep);
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-bronze);
+  cursor: pointer;
+}
+
+select:hover,
+select:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-gold-hi);
+}
+
+select option {
+  background: var(--ui-deep);
+  color: var(--ui-cream);
+}
+
+/* Поле ввода: тёмное, рамка бронзовая, при фокусе — золотая. */
+.name-field input,
+.join-row input,
+input[type='text'] {
+  --n: 3px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  color: var(--ui-cream);
+  background: rgba(20, 12, 6, 0.88);
+  border: 0;
+  border-radius: 0;
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-bronze);
+  outline: none;
+}
+
+.name-field input:focus,
+.join-row input:focus,
+input[type='text']:focus {
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-gold-hi);
+}
+
+input::placeholder {
+  color: rgba(187, 165, 138, 0.7);
+}
+
+/* Ползунок: тёмная пиксельная дорожка, золотая ручка-брусок. */
+input[type='range'] {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 26px;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 10px;
+  background: var(--ui-deep);
+  box-shadow:
+    inset 0 0 0 2px var(--ui-edge),
+    inset 0 0 0 4px var(--ui-bronze);
+}
+
+input[type='range']::-moz-range-track {
+  height: 10px;
+  background: var(--ui-deep);
+  box-shadow:
+    inset 0 0 0 2px var(--ui-edge),
+    inset 0 0 0 4px var(--ui-bronze);
+}
+
+input[type='range']::-moz-range-progress {
+  height: 10px;
+  background: var(--ui-gold);
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 24px;
+  margin-top: -7px;
+  border: 0;
+  background: var(--ui-gold-hi);
+  box-shadow:
+    inset 0 0 0 2px var(--ui-edge),
+    inset 0 -5px 0 0 #a86d1f;
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 24px;
+  border: 0;
+  border-radius: 0;
+  background: var(--ui-gold-hi);
+  box-shadow:
+    inset 0 0 0 2px var(--ui-edge),
+    inset 0 -5px 0 0 #a86d1f;
+}
+
+input[type='range']:hover::-webkit-slider-thumb {
+  background: #f6c552;
+}
+
+/* Шкала кожи в гардеробе — фон-градиент вместо дорожки: дорожку делаем прозрачной. */
+.skin-pick input[type='range']::-webkit-slider-runnable-track {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--ui-edge);
+  height: 18px;
+}
+
+.skin-pick input[type='range']::-webkit-slider-thumb {
+  margin-top: -3px;
+}
+
+/* Флажок: пиксельная рамка, внутри — золотой квадрат. */
+input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  margin: 0 8px 0 0;
+  vertical-align: middle;
+  background: var(--ui-deep);
+  box-shadow:
+    inset 0 0 0 2px var(--ui-edge),
+    inset 0 0 0 4px var(--ui-bronze);
+  cursor: pointer;
+}
+
+input[type='checkbox']:checked {
+  box-shadow:
+    inset 0 0 0 2px var(--ui-edge),
+    inset 0 0 0 4px var(--ui-bronze),
+    inset 0 0 0 6px var(--ui-deep),
+    inset 0 0 0 11px var(--ui-gold-hi);
+}
+
+/* Палитра цвета в гардеробе: квадрат в рамке. */
+.color-pick input[type='color'] {
+  --n: 3px;
+  border: 0;
+  padding: 5px;
+  background: var(--ui-edge);
+  box-shadow: inset 0 0 0 3px var(--ui-bronze);
+}
+
+/* Полосы прокрутки: тёмная дорожка, бронзовый брусок. */
+* {
+  scrollbar-color: var(--ui-bronze) var(--ui-deep);
+}
+
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--ui-deep);
+  box-shadow: inset 0 0 0 2px var(--ui-edge);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--ui-bronze);
+  box-shadow:
+    inset 0 0 0 2px var(--ui-edge),
+    inset 0 3px 0 0 rgba(229, 168, 50, 0.4);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ui-gold);
+}
+
+/* ==========================================================================
+   Главное меню, гардероб, игра с друзьями
+   ========================================================================== */
+
+.menu {
+  background: linear-gradient(rgba(18, 11, 6, 0.2), rgba(18, 11, 6, 0.62));
+}
+
+.menu-card {
+  max-width: 440px;
+  padding: 26px 24px 24px;
+  gap: 12px;
+}
+
+.subtitle {
+  color: var(--ui-gold-hi);
+  font-weight: 700;
+  text-shadow: 2px 2px 0 var(--ui-edge);
+}
+
+.subtitle::after {
+  content: '';
+  display: block;
+  width: 96px;
+  height: 10px;
+  margin: 10px auto 4px;
+  background: var(--ui-divider) no-repeat 0 0 / 96px 10px;
+  image-rendering: pixelated;
+}
+
+.lead {
+  color: var(--ui-cream);
+  text-shadow: 2px 2px 0 var(--ui-edge);
+}
+
+.name-field {
+  color: var(--ui-beige);
+  font-size: var(--fs-small);
+}
+
+.wardrobe {
+  padding: 20px 22px;
+}
+
+.wardrobe h2 {
+  margin: 0;
+}
+
+.wardrobe h3 {
+  font-size: var(--fs-section);
+  font-weight: 700;
+  color: var(--ui-gold-hi);
+  text-shadow: 2px 2px 0 var(--ui-edge);
+}
+
+.room-code {
+  color: var(--ui-gold-hi);
+  text-shadow: 3px 3px 0 var(--ui-edge);
+}
+
+.seat-free {
+  color: var(--ui-beige);
+}
+
+/* ==========================================================================
+   Игра: таблички игроков, козырь, раунд, подсказки, заказ
+   ========================================================================== */
+
+.plate,
+.trump-box,
+.round-info,
+.status-text {
+  --n: 3px;
+  background: var(--ui-panel-2);
+  border: 0;
+  border-radius: 0;
+  box-shadow:
+    inset 0 0 0 2px var(--ui-edge),
+    inset 0 0 0 4px var(--ui-bronze);
+}
+
+.plate {
+  padding: 6px 12px 7px;
+  font-size: var(--fs-small);
+}
+
+.plate.active {
+  background: rgba(81, 50, 31, 0.95);
+  box-shadow:
+    inset 0 0 0 2px var(--ui-edge),
+    inset 0 0 0 4px var(--ui-gold-hi),
+    inset 0 0 12px rgba(229, 168, 50, 0.5);
+}
+
+.plate-name {
+  font-weight: 700;
+}
+
+.plate-name.dealer {
+  color: var(--ui-gold-hi);
+  text-shadow: 2px 2px 0 var(--ui-edge);
+}
+
+.plate-bid b {
+  font-size: 18px;
+  color: var(--ui-cream);
+}
+
+.plate-score {
+  color: var(--ui-gold-hi);
+}
+
+.trump-box {
+  padding: 7px 14px 7px 8px;
+  font-size: var(--fs-small);
+  background: rgba(30, 19, 12, 0.97);
+}
+
+.round-info {
+  padding: 6px 12px 8px;
+}
+
+.round-info .mode {
+  color: var(--ui-gold-hi);
+}
+
+.status-text {
+  padding: 7px 14px 8px;
+  font-size: var(--fs-body);
+}
+
+.badge {
+  background: var(--ui-gold-hi);
+  color: var(--ui-deep);
+  border-radius: 0;
+  font-weight: 700;
+}
+
+.joker-badge {
+  color: var(--ui-gold-hi);
+}
+
+.btn.bid {
+  --notch: 3px;
+  min-width: 52px;
+  min-height: 52px;
+  font-size: 27px;
+}
+
+.timer {
+  font-weight: 700;
+}
+
+.timer.warn {
+  color: var(--ui-danger);
+}
+
+/* Таблица счёта — бумага в деревянном окне: шрифт тот же. */
+.sheet {
+  font-family: var(--font-ui);
+}
+
+/* Загрузка сцены. */
+.scene-loading {
+  font-family: var(--font-ui);
+  color: var(--ui-cream);
+  text-shadow: 2px 2px 0 var(--ui-edge);
+}
+
+/* ==========================================================================
+   Телефон: кнопки окна — в один столбец, шрифт заголовков чуть меньше.
+   ========================================================================== */
+
+@media (max-width: 460px) {
+  :root {
+    --fs-title: 27px;
+  }
+
+  .modal-buttons {
+    grid-template-columns: 1fr;
+  }
+
+  .modal.pause .modal-body p {
+    font-size: 18px;
+  }
+
+  .modal.pause .btn {
+    font-size: 18px;
+    min-height: 52px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn {
+    transition: none;
+  }
+}
+
+/* Пауза: «Выйти в меню» — справа (как на референсе), под «Правилами». */
+.modal.pause .btn[data-action='to-menu'] {
+  grid-column: 2;
+}
+
+@media (max-width: 460px) {
+  .modal.pause .btn[data-action='to-menu'] {
+    grid-column: 1;
+  }
+}
+
+/* Заголовки экранов меню (игра с друзьями и т. п.) — как заголовки окон. */
+.menu h1:not(.game-title):not(.logo) {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: var(--fs-title);
+  color: var(--ui-gold-hi);
+  text-shadow: 4px 4px 0 var(--ui-edge);
+  text-transform: uppercase;
+}
+
+.menu h1:not(.game-title):not(.logo)::after {
+  content: '';
+  display: block;
+  width: 96px;
+  height: 10px;
+  margin: 10px auto 2px;
+  background: var(--ui-divider) no-repeat 0 0 / 96px 10px;
+  image-rendering: pixelated;
+}
+
+/* Переключатели в гардеробе — тем же размером, что и остальные кнопки окна. */
+.btn.seg,
+.btn.option {
+  font-size: 18px;
+}
+
+/* Цифры — жирным Pixeloid Sans Bold (очки, заказы, таймер, номер раунда, счёт). */
+.plate-bid b,
+.plate-score,
+.timer,
+.btn.bid,
+.round-info,
+.sheet .num,
+.sheet tfoot td,
+.result td,
+.trump-box {
+  font-weight: 700;
+}
+
+/* Коды комнат — моноширинным Pixeloid Mono. */
+.room-code,
+.join-row input[data-join-code] {
+  font-family: var(--font-mono);
+}
+
+/* ==========================================================================
+   Главное меню: пиксельный фон по теме игры, название PAINTED SEVEN и полоска под ним
+   ========================================================================== */
+
+/* Фон — пиксельная картинка (public/ui/menu-bg.svg): тёмные полосы с дизерингом, искры, масти,
+   карты, фишки, корона и кости по краям. Сцена стола за ним слегка видна. */
+.menu {
+  background:
+    url('/ui/menu-bg.svg') center / cover no-repeat,
+    rgba(18, 11, 6, 0.35);
+  image-rendering: pixelated;
+}
+
+.menu-card {
+  background-color: rgba(32, 20, 13, 0.9);
+}
+
+/* Название: крупный Pixeloid Sans Bold, кремовые буквы с золотой «толщиной» снизу и тёмным краем. */
+.logo {
+  margin: 4px 0 0;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 45px;
+  line-height: 1.15;
+  letter-spacing: 0.22em;
+  padding-left: 0.22em; /* выравнивает разрядку по центру */
+  color: var(--ui-cream);
+  text-shadow:
+    0 3px 0 var(--ui-gold-hi),
+    0 6px 0 var(--ui-gold),
+    0 9px 0 var(--ui-edge),
+    3px 9px 0 var(--ui-edge),
+    -3px 9px 0 var(--ui-edge);
+}
+
+.logo span {
+  white-space: nowrap;
+}
+
+/* Полоска под названием: золотая лента с пиксельными краями-дизерингом и значками мастей. */
+.logo-strip {
+  --n: 0px;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  margin: 10px auto 6px;
+  padding: 6px 28px;
+  width: fit-content;
+  background: var(--ui-gold-hi);
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 -4px 0 3px #b0731f;
+}
+
+.logo-strip::before,
+.logo-strip::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' shape-rendering='crispEdges'%3E%3Cpath fill='%23e5a832' d='M0 0h1v1H0zM2 0h1v1H2zM4 0h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM5 1h1v1H5zM0 2h1v1H0zM2 2h1v1H2zM4 2h1v1H4zM1 3h1v1H1zM3 3h1v1H3zM5 3h1v1H5zM0 4h1v1H0zM2 4h1v1H2zM4 4h1v1H4zM1 5h1v1H1zM3 5h1v1H3zM5 5h1v1H5z'/%3E%3C/svg%3E")
+    repeat 0 0 / 6px 6px;
+  image-rendering: pixelated;
+}
+
+.logo-strip::before {
+  right: 100%;
+}
+
+.logo-strip::after {
+  left: 100%;
+}
+
+.logo-strip .suit-icon {
+  height: calc(var(--h, 22px) * 1);
+}
+
+@media (max-width: 460px) {
+  .logo {
+    font-size: 36px;
+    letter-spacing: 0.14em;
+    padding-left: 0.14em;
+  }
+}
+
+/* Козырь — в одну строку (на телефоне не переносится). */
+.trump-box {
+  white-space: nowrap;
+}

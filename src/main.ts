@@ -1,6 +1,7 @@
 // Точка входа веб-версии: 3D-сцена на заднем плане и интерфейс поверх неё.
 
 import './ui/style.css';
+import './ui/theme.css';
 import { getLanguage, loadLanguage } from './i18n';
 import { loadCardSheet } from './three/cardAtlas';
 import { loadGfx } from './three/gfx';
