@@ -1049,12 +1049,12 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     act(() => playCard(game, HUMAN, card));
   }
 
-  function playJoker(mode: JokerMode, demand?: JokerDemand, suit?: Suit): void {
+  function playJoker(mode: JokerMode, demand?: JokerDemand, suit?: Suit, show?: Suit): void {
     const game = myTurnToPlay();
     const card = game?.hands[HUMAN].find(isJoker);
     ui.modal = { kind: 'none' };
     if (!game || !card) return;
-    const joker = { mode, demand, suit };
+    const joker = { mode, demand, suit, show: show ?? (demand === 'suit' ? suit : undefined) };
     if (net) {
       ui.selected = null;
       net.send({ t: 'play', card, joker });
@@ -1243,9 +1243,12 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         break;
       case 'joker-mode': {
         const mode = value as JokerMode;
-        // Если это заход — спросим ещё, что потребовать у остальных.
+        // Если это заход — спросим ещё, что потребовать у остальных (и какую масть показать).
         if (game && jokerDemandsFor(game).length > 0) {
           ui.modal = { kind: 'joker', mode, pickSuit: false };
+          render();
+        } else if (game && game.trick.length === 0) {
+          ui.modal = { kind: 'joker', mode, pickSuit: false, showFor: '' };
           render();
         } else {
           playJoker(mode);
@@ -1257,8 +1260,17 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         if (value === 'suit') {
           ui.modal = { kind: 'joker', mode: ui.modal.mode, pickSuit: true }; // сначала выберем масть
           render();
+        } else if (value === 'trump') {
+          playJoker(ui.modal.mode, 'trump', undefined, game?.trump ?? undefined); // масть эффекта — козырь
         } else {
-          playJoker(ui.modal.mode, value ? (value as JokerDemand) : undefined);
+          // Без требования, самая сильная или самая слабая — спросим, какую масть показать.
+          ui.modal = { kind: 'joker', mode: ui.modal.mode, pickSuit: false, showFor: (value as JokerDemand) || '' };
+          render();
+        }
+        break;
+      case 'joker-show':
+        if (ui.modal.kind === 'joker' && ui.modal.mode && ui.modal.showFor !== undefined) {
+          playJoker(ui.modal.mode, ui.modal.showFor || undefined, undefined, value as Suit);
         }
         break;
       case 'joker-suit':

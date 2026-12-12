@@ -9,7 +9,18 @@ describe('Эффект покера (масть, стрелка, корона) �
     expect(jokerEffect([{ player: 0, card: card('hearts', 10) }], 'clubs')).toBeNull();
   });
 
-  it('A: обычный заход покером — масть первой обычной карты, без значков', () => {
+  it('A: обычный заход покером — масть, которую выбрал игрок, без значков', () => {
+    const plays: Play[] = [{ player: 0, card: JOKER, joker: { mode: 'high', show: 'clubs' } }];
+    expect(jokerEffect(plays, 'hearts')).toEqual({ suit: 'clubs', badge: 'none' });
+    plays.push({ player: 1, card: card('diamonds', 9) });
+    expect(jokerEffect(plays, 'hearts')).toEqual({ suit: 'clubs', badge: 'none' }); // не меняется от следующей карты
+  });
+
+  it('B: заход «самая слабая» — выбранная масть и стрелка', () => {
+    expect(jokerEffect([{ player: 0, card: JOKER, joker: { mode: 'low', show: 'spades' } }], null)).toEqual({ suit: 'spades', badge: 'arrow' });
+  });
+
+  it('старое сохранение без выбранной масти: обычный заход — масть первой обычной карты', () => {
     const plays: Play[] = [{ player: 0, card: JOKER, joker: { mode: 'high' } }];
     expect(jokerEffect(plays, 'clubs')).toEqual({ suit: null, badge: 'none' }); // масти ещё нет
     plays.push({ player: 1, card: card('diamonds', 9) });
@@ -73,5 +84,27 @@ describe('Эффект покера (масть, стрелка, корона) �
       ];
       expect(jokerEffect(plays, 'clubs')?.badge).not.toBe('crown');
     }
+  });
+});
+
+describe('Масть эффекта в партии', () => {
+  it('playCard сохраняет выбранную масть только на заходе; бот на заходе тоже выбирает', async () => {
+    const { createGame, dealCards, playCard, placeBid, allowedBids } = await import('../src/engine');
+    const { chooseMove } = await import('../src/ai/bot');
+    // Ищем раздачу, где у заходящего есть покер.
+    for (let seed = 0; seed < 400; seed++) {
+      const game = createGame({ playerNames: ['a', 'b', 'c', 'd'], seed, firstDealer: 0 });
+      if (game.phase === 'deal') dealCards(game);
+      while (game.phase === 'bidding') placeBid(game, game.turn, allowedBids(game, game.turn)[0]);
+      if (game.phase !== 'playing') continue;
+      const joker = game.hands[game.turn].find((c) => c.suit === 'spades' && c.rank === 7);
+      if (!joker) continue;
+      const move = chooseMove(game, game.turn, 'normal');
+      if (move.joker) expect(move.joker.show).toBeDefined();
+      playCard(game, game.turn, joker, { mode: 'high', show: 'diamonds' });
+      expect(game.trick[0].joker?.show).toBe('diamonds');
+      return;
+    }
+    throw new Error('не нашлось раздачи с покером на заходе');
   });
 });

@@ -309,6 +309,8 @@ export function playCard(
     const choice = joker ?? { mode: 'high' };
     if (choice.mode !== 'high' && choice.mode !== 'low') throw new Error('Неизвестный режим джокера');
     play.joker = { mode: choice.mode };
+    // Масть для эффекта — только на заходе (при ответе масть эффекта — масть первой карты).
+    if (state.trick.length === 0 && choice.show && SUITS.includes(choice.show)) play.joker.show = choice.show;
     if (choice.demand) {
       if (!jokerDemandsFor(state).includes(choice.demand)) {
         throw new Error('Требовать карту можно, только заходя с джокера');

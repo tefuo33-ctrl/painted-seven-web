@@ -39,7 +39,7 @@ export type Modal =
   | { kind: 'rules' }
   | { kind: 'quit' }
   | { kind: 'settings' }
-  | { kind: 'joker'; mode: JokerMode | null; pickSuit: boolean };
+  | { kind: 'joker'; mode: JokerMode | null; pickSuit: boolean; showFor?: JokerDemand | '' };
 
 export interface OnlineState {
   status: 'connecting' | 'ready';
@@ -617,7 +617,7 @@ function choiceButton(action: string, value: string, title: string, note: string
   return `<button class="btn choice-btn" data-action="${action}" data-value="${value}"><b>${title}</b><small>${note}</small></button>`;
 }
 
-function jokerModalHtml(game: GameState, mode: JokerMode | null, pickSuit: boolean): string {
+function jokerModalHtml(game: GameState, mode: JokerMode | null, pickSuit: boolean, showFor?: JokerDemand | ''): string {
   const cancel = `<button class="btn" data-action="close-modal">${t('common.cancel')}</button>`;
   if (mode === null) {
     const body = `<div class="choice">
@@ -625,6 +625,13 @@ function jokerModalHtml(game: GameState, mode: JokerMode | null, pickSuit: boole
       ${choiceButton('joker-mode', 'low', t('joker.low'), t('joker.lowNote'))}
     </div>`;
     return modalHtml(t('joker.title'), body, cancel);
+  }
+  if (showFor !== undefined) {
+    // Заход с покера: масть для эффекта над картой (правила не меняет).
+    const suits = SUITS.map((suit) =>
+      `<button class="btn suit-btn" data-action="joker-show" data-value="${suit}">${suitHtml(suit)}<small>${t(`suit.${suit}` as TextKey)}</small></button>`,
+    ).join('');
+    return modalHtml(t('joker.showTitle'), `<div class="suit-choice">${suits}</div>`, cancel);
   }
   if (pickSuit) {
     // Без козыря: какую масть потребовать.
@@ -720,7 +727,7 @@ function overlayHtml(ui: UiState): string {
          <button class="btn primary" data-action="close-modal">${t('quit.resume')}</button>`,
       );
     case 'joker':
-      return game ? jokerModalHtml(game, ui.modal.mode, ui.modal.pickSuit) : '';
+      return game ? jokerModalHtml(game, ui.modal.mode, ui.modal.pickSuit, ui.modal.showFor) : '';
     case 'none':
       if (ui.screen !== 'game' || !game) return '';
       if (game.phase === 'roundEnd') return roundEndHtml(ui, game);

@@ -145,6 +145,7 @@ export const ru = {
   'joker.demand': 'Потребовать {what}',
   'joker.fromAll': 'у всех остальных игроков',
   'joker.suitTitle': 'Какую масть потребовать?',
+  'joker.showTitle': 'Какую масть показать?',
   'joker.suitWhat': 'старшую карту масти',
 
   // Итоги

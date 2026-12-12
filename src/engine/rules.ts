@@ -19,6 +19,11 @@ export interface JokerChoice {
   demand?: JokerDemand;
   /** Масть для требования 'suit'. */
   suit?: Suit;
+  /**
+   * Масть, которую игрок выбрал при заходе с покера, — только для эффекта над картой (правила не меняет).
+   * При требовании 'suit' это и есть названная масть, при требовании козыря — козырь.
+   */
+  show?: Suit;
 }
 
 /** Одна карта, положенная во взятку. */
@@ -49,8 +54,8 @@ export interface JokerEffect {
  * - заход с требованием «старшая карта масти X» — масть X и корона;
  * - заход «самая слабая» или с требованием самой слабой карты — стрелка;
  * - заход «самая сильная» с требованием самой сильной карты или козыря — корона (масть — козырь
- *   при требовании козыря, иначе масть первой обычной карты во взятке);
- * - обычный заход (без требования) — только масть первой обычной карты;
+ *   при требовании козыря, иначе выбранная игроком);
+ * - обычный заход (без требования) — только масть, которую выбрал игрок (JokerChoice.show);
  * - ответ покером — масть первой карты во взятке; «самая слабая» — со стрелкой, корона — никогда.
  * Нет покера во взятке — null.
  */
@@ -60,7 +65,8 @@ export function jokerEffect(plays: Play[], trump: Suit | null): JokerEffect | nu
   const choice = plays[index].joker ?? { mode: 'high' };
   const lead = leadSuit(plays);
   if (index > 0) return { suit: lead, badge: choice.mode === 'low' ? 'arrow' : 'none' };
-  const suit = choice.demand === 'suit' && choice.suit ? choice.suit : choice.demand === 'trump' && trump ? trump : lead;
+  // На заходе — масть, которую выбрал игрок (у старых сохранений её нет — тогда масть первой обычной карты).
+  const suit = choice.demand === 'suit' && choice.suit ? choice.suit : choice.demand === 'trump' && trump ? trump : (choice.show ?? lead);
   const highDemand = choice.demand === 'suit' || choice.demand === 'strongest' || choice.demand === 'trump';
   const badge: JokerBadge = choice.mode === 'low' || choice.demand === 'weakest' ? 'arrow' : highDemand ? 'crown' : 'none';
   return { suit, badge };

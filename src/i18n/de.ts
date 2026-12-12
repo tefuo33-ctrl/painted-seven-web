@@ -138,6 +138,7 @@ export const de: Dictionary = {
   'joker.demand': '{what} verlangen',
   'joker.fromAll': 'von allen anderen Spielern',
   'joker.suitTitle': 'Welche Farbe verlangst du?',
+  'joker.showTitle': 'Welche Farbe zeigen?',
   'joker.suitWhat': 'Die höchste Karte einer Farbe',
 
   'result.title': 'Runde {n} „{name}“ beendet',

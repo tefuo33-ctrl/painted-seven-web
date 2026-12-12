@@ -130,6 +130,29 @@ function winsNow(state: GameState, player: number, card: Card): boolean {
 
 /** Выбор режима джокера. `takeTrick` — хочет ли бот забрать взятку. */
 function chooseJoker(state: GameState, player: number, takeTrick: boolean): JokerChoice {
+  const choice = chooseJokerPlay(state, player, takeTrick);
+  // Заход с покера — бот, как и человек, выбирает масть для эффекта: свою самую длинную
+  // (при требовании масти — её же). На правила это не влияет.
+  if (state.trick.length === 0) choice.show = choice.demand === 'suit' && choice.suit ? choice.suit : longestSuit(state, player);
+  return choice;
+}
+
+/** Самая длинная масть на руке игрока (без покера). */
+function longestSuit(state: GameState, player: number): Suit {
+  const hand = state.hands[player].filter((c) => !isJoker(c));
+  let best: Suit = 'hearts';
+  let bestLength = -1;
+  for (const suit of SUITS) {
+    const length = hand.filter((c) => c.suit === suit).length;
+    if (length > bestLength) {
+      best = suit;
+      bestLength = length;
+    }
+  }
+  return best;
+}
+
+function chooseJokerPlay(state: GameState, player: number, takeTrick: boolean): JokerChoice {
   const choice: JokerChoice = { mode: takeTrick ? 'high' : 'low' };
   const demands = jokerDemandsFor(state);
   if (demands.length === 0) return choice; // не заход — требовать нечего

@@ -138,6 +138,7 @@ export const en: Dictionary = {
   'joker.demand': 'Demand {what}',
   'joker.fromAll': 'from all other players',
   'joker.suitTitle': 'Which suit do you demand?',
+  'joker.showTitle': 'Which suit to show?',
   'joker.suitWhat': 'the highest card of a suit',
 
   'result.title': 'Round {n} “{name}” finished',
