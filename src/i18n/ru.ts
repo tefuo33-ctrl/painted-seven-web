@@ -16,6 +16,8 @@ export const ru = {
 
   // Главное меню
   'menu.playBots': 'Играть с ботами',
+  'menu.play': 'Играть',
+  'play.newBots': 'Новая игра с ботами',
   'menu.continue': 'Продолжить партию',
   'menu.friends': 'Играть с друзьями',
   'menu.wardrobe': 'Гардероб',

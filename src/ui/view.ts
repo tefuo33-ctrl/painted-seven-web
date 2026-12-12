@@ -39,6 +39,7 @@ export type Modal =
   | { kind: 'rules' }
   | { kind: 'quit' }
   | { kind: 'settings' }
+  | { kind: 'play' }
   | { kind: 'joker'; mode: JokerMode | null; pickSuit: boolean; showFor?: JokerDemand | '' };
 
 export interface OnlineState {
@@ -168,16 +169,10 @@ function menuHtml(ui: UiState): string {
   const s = ui.settings;
   return `<div class="menu">
     ${languageSwitchHtml()}
+    <h1 class="logo" aria-label="Painted Seven"><span>PAINTED</span> <span>SEVEN</span></h1>
     <div class="menu-card">
-      <h1 class="logo" aria-label="Painted Seven"><span>PAINTED</span> <span>SEVEN</span></h1>
-      <div class="logo-strip" aria-hidden="true">${(['spades', 'hearts', 'diamonds', 'clubs'] as const).map((suit) => suitIconSvg(suit)).join('')}</div>
-      <button class="btn primary" data-action="start">${t('menu.playBots')}</button>
-      ${ui.hasSave ? `<button class="btn" data-action="continue">${t('menu.continue')}</button>` : ''}
-      <button class="btn" data-action="open-lobby">${t('menu.friends')}</button>
+      <button class="btn primary" data-action="open-play">${t('menu.play')}</button>
       <button class="btn" data-action="open-wardrobe">${t('menu.wardrobe')}</button>
-      <label class="name-field">${t('wardrobe.name')}
-        <input type="text" data-profile="name" maxlength="14" value="${escapeHtml(ui.profile.name)}" placeholder="${t('common.you')}" autocomplete="off">
-      </label>
       <div class="menu-row">
         <button class="btn" data-action="open-settings">${t('menu.settings')}</button>
         <button class="btn" data-action="open-rules">${t('menu.rules')}</button>
@@ -254,6 +249,9 @@ function wardrobeHtml(ui: UiState): string {
       <h2>${t('wardrobe.title')}</h2>
       <button class="btn primary" data-action="close-wardrobe">${t('common.done')}</button>
     </div>
+    <label class="name-field">${t('wardrobe.name')}
+      <input type="text" data-profile="name" maxlength="14" value="${escapeHtml(ui.profile.name)}" placeholder="${t('common.you')}" autocomplete="off">
+    </label>
     <h3>${t('wardrobe.character')}</h3>
     <div class="row">${characters}</div>
     <h3>${t('wardrobe.colors')}</h3>
@@ -717,6 +715,18 @@ function overlayHtml(ui: UiState): string {
       return modalHtml(t('settings.title'), settingsHtml(), closeButton());
     case 'sheet':
       return game ? modalHtml(t('sheet.title'), sheetHtml(game), closeButton(), true) : '';
+    case 'play':
+      // «Играть»: новая партия с ботами, продолжить сохранённую, игра с друзьями.
+      return modalHtml(
+        t('menu.play'),
+        '',
+        `<button class="btn primary" data-action="start">${t('play.newBots')}</button>
+         ${ui.hasSave ? `<button class="btn" data-action="continue">${t('menu.continue')}</button>` : ''}
+         <button class="btn" data-action="open-lobby">${t('menu.friends')}</button>
+         <button class="btn" data-action="close-modal">${t('common.cancel')}</button>`,
+        false,
+        'stack',
+      );
     case 'quit':
       return modalHtml(
         t('quit.title'),

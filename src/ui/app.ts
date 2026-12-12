@@ -1081,7 +1081,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     void advance();
   }
 
-  function setModal(kind: 'rules' | 'sheet' | 'quit' | 'settings'): void {
+  function setModal(kind: 'rules' | 'sheet' | 'quit' | 'settings' | 'play'): void {
     ui.modal = { kind };
     render();
   }
@@ -1178,7 +1178,11 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         render();
         break;
       }
+      case 'open-play':
+        setModal('play');
+        break;
       case 'open-lobby':
+        ui.modal = { kind: 'none' };
         ui.screen = 'lobby';
         ui.online = null;
         render();

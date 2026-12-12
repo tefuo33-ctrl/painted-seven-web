@@ -14,6 +14,8 @@ export const de: Dictionary = {
   'common.off': 'Aus',
 
   'menu.playBots': 'Gegen Bots spielen',
+  'menu.play': 'Spielen',
+  'play.newBots': 'Neues Spiel gegen Bots',
   'menu.continue': 'Partie fortsetzen',
   'menu.friends': 'Mit Freunden spielen',
   'menu.wardrobe': 'Garderobe',

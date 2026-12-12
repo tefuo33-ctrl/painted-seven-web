@@ -303,17 +303,27 @@ body {
 }
 
 .modal h2 {
+  /* Заголовок по центру; ширина — по тексту, поэтому и полоска под ним ровно длиной с текст. */
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
   padding: 18px 20px 6px;
+  text-align: center;
 }
 
+/* Полоска под заголовком: золотая линия во всю длину текста, в середине — пиксельный ромбик. */
 .modal h2::after,
-.wardrobe h2::after {
+.wardrobe h2::after,
+.menu h1:not(.logo)::after {
   content: '';
   display: block;
-  width: 96px;
+  width: 100%;
   height: 10px;
-  margin-top: 8px;
-  background: var(--ui-divider) no-repeat 0 0 / 96px 10px;
+  margin: 8px auto 0;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%23e5a832' d='M3 0h1v1h1v1h1v1H5v1H4v1H3V4H2V3H1V2h1V1h1z'/%3E%3Cpath fill='%2324170f' d='M3 2h1v1H3z'/%3E%3C/svg%3E")
+      center / 14px 10px no-repeat,
+    linear-gradient(var(--ui-gold), var(--ui-gold)) center / 100% 2px no-repeat;
   image-rendering: pixelated;
 }
 
@@ -828,19 +838,25 @@ input[type='checkbox']:checked {
   }
 }
 
-/* Пауза: «Выйти в меню» — справа (как на референсе), под «Правилами». */
+/* Пауза: «Выйти в меню» — во всю ширину, как «Вернуться к игре». */
 .modal.pause .btn[data-action='to-menu'] {
-  grid-column: 2;
+  grid-column: 1 / -1;
 }
 
-@media (max-width: 460px) {
-  .modal.pause .btn[data-action='to-menu'] {
-    grid-column: 1;
-  }
+/* Окно со списком действий («Играть»): кнопки одна под другой. */
+.modal.stack .modal-buttons {
+  grid-template-columns: 1fr;
+}
+
+.modal.stack .modal-body:empty {
+  display: none;
 }
 
 /* Заголовки экранов меню (игра с друзьями и т. п.) — как заголовки окон. */
 .menu h1:not(.game-title):not(.logo) {
+  width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
   font-family: var(--font-ui);
   font-weight: 700;
   font-size: var(--fs-title);
@@ -849,15 +865,7 @@ input[type='checkbox']:checked {
   text-transform: uppercase;
 }
 
-.menu h1:not(.game-title):not(.logo)::after {
-  content: '';
-  display: block;
-  width: 96px;
-  height: 10px;
-  margin: 10px auto 2px;
-  background: var(--ui-divider) no-repeat 0 0 / 96px 10px;
-  image-rendering: pixelated;
-}
+
 
 /* Переключатели в гардеробе — тем же размером, что и остальные кнопки окна. */
 .btn.seg,
@@ -901,74 +909,85 @@ input[type='checkbox']:checked {
   background-color: rgba(32, 20, 13, 0.9);
 }
 
-/* Название: крупный Pixeloid Sans Bold, кремовые буквы с золотой «толщиной» снизу и тёмным краем. */
-.logo {
-  margin: 4px 0 0;
-  font-family: var(--font-ui);
-  font-weight: 700;
-  font-size: 45px;
-  line-height: 1.15;
-  letter-spacing: 0.22em;
-  padding-left: 0.22em; /* выравнивает разрядку по центру */
-  color: var(--ui-cream);
-  text-shadow:
-    0 3px 0 var(--ui-gold-hi),
-    0 6px 0 var(--ui-gold),
-    0 9px 0 var(--ui-edge),
-    3px 9px 0 var(--ui-edge),
-    -3px 9px 0 var(--ui-edge);
+/* Название PAINTED SEVEN — над рамкой меню, крупно (в 3 раза больше прежнего), Pixeloid Sans Bold:
+   кремовые буквы с золотой «толщиной» снизу и тёмным краем; под ним — полоска длиной с текст. */
+.menu {
+  flex-direction: column;
+  gap: 18px;
 }
 
-.logo span {
+.menu .logo {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 135px;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  padding-left: 0.12em; /* разрядка не сдвигает надпись с центра */
+  text-align: center;
+  color: var(--ui-cream);
+  text-shadow:
+    0 9px 0 var(--ui-gold-hi),
+    0 18px 0 var(--ui-gold),
+    0 27px 0 var(--ui-edge),
+    9px 27px 0 var(--ui-edge),
+    -9px 27px 0 var(--ui-edge);
+}
+
+.menu .logo span {
+  /* Каждое слово — своей строкой: ширина надписи (и полоски под ней) — по самому длинному слову. */
+  display: block;
   white-space: nowrap;
 }
 
-/* Полоска под названием: золотая лента с пиксельными краями-дизерингом и значками мастей. */
-.logo-strip {
-  --n: 0px;
-  position: relative;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 14px;
-  margin: 10px auto 6px;
-  padding: 6px 28px;
-  width: fit-content;
-  background: var(--ui-gold-hi);
-  box-shadow:
-    inset 0 0 0 3px var(--ui-edge),
-    inset 0 -4px 0 3px #b0731f;
-}
-
-.logo-strip::before,
-.logo-strip::after {
+/* Полоска под названием: золотая лента с тёмным краем и пиксельными концами, длиной с текст. */
+.menu .logo::after {
   content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 18px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' shape-rendering='crispEdges'%3E%3Cpath fill='%23e5a832' d='M0 0h1v1H0zM2 0h1v1H2zM4 0h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM5 1h1v1H5zM0 2h1v1H0zM2 2h1v1H2zM4 2h1v1H4zM1 3h1v1H1zM3 3h1v1H3zM5 3h1v1H5zM0 4h1v1H0zM2 4h1v1H2zM4 4h1v1H4zM1 5h1v1H1zM3 5h1v1H3zM5 5h1v1H5z'/%3E%3C/svg%3E")
-    repeat 0 0 / 6px 6px;
-  image-rendering: pixelated;
+  display: block;
+  height: 18px;
+  margin: 40px 0.12em 0 0;
+  background:
+    linear-gradient(var(--ui-edge), var(--ui-edge)) 0 0 / 100% 3px no-repeat,
+    linear-gradient(var(--ui-edge), var(--ui-edge)) 0 100% / 100% 3px no-repeat,
+    linear-gradient(#b0731f, #b0731f) 0 calc(100% - 3px) / 100% 4px no-repeat,
+    var(--ui-gold-hi);
+  clip-path: polygon(0 6px, 6px 6px, 6px 0, calc(100% - 6px) 0, calc(100% - 6px) 6px, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 6px calc(100% - 6px), 0 calc(100% - 6px));
 }
 
-.logo-strip::before {
-  right: 100%;
+/* Средние экраны и телефон: название меньше, но всё равно крупнее рамки меню. */
+@media (max-width: 1100px) {
+  .menu .logo {
+    font-size: 90px;
+    text-shadow:
+      0 6px 0 var(--ui-gold-hi),
+      0 12px 0 var(--ui-gold),
+      0 18px 0 var(--ui-edge),
+      6px 18px 0 var(--ui-edge),
+      -6px 18px 0 var(--ui-edge);
+  }
+
+  .menu .logo::after {
+    height: 15px;
+    margin-top: 28px;
+  }
 }
 
-.logo-strip::after {
-  left: 100%;
-}
+@media (max-width: 700px) {
+  .menu .logo {
+    font-size: 54px;
+    text-shadow:
+      0 3px 0 var(--ui-gold-hi),
+      0 6px 0 var(--ui-gold),
+      0 9px 0 var(--ui-edge),
+      3px 9px 0 var(--ui-edge),
+      -3px 9px 0 var(--ui-edge);
+  }
 
-.logo-strip .suit-icon {
-  height: calc(var(--h, 22px) * 1);
-}
-
-@media (max-width: 460px) {
-  .logo {
-    font-size: 36px;
-    letter-spacing: 0.14em;
-    padding-left: 0.14em;
+  .menu .logo::after {
+    height: 12px;
+    margin-top: 16px;
   }
 }
 
