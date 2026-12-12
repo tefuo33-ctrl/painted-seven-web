@@ -1,0 +1,103 @@
+{
+ "units": "высота фигуры = 1, центр — середина, лицом к +z (glTF); цвета — в вершинах",
+ "style": "кубики: масти — из ref_suits Тима 1 в 1 (выдавлены на 4 кубика), стрелка и корона — кубики по моделям Tripo, цвет — с их текстуры",
+ "script": "D:/Dev/p7-source/tripo/suit_effect/vox_effect.py",
+ "models": {
+  "suit_spades": {
+   "file": "models/effects/suit_spades.glb",
+   "cubes": 896,
+   "grid": [
+    19,
+    4,
+    22
+   ],
+   "size": [
+    0.864,
+    0.182,
+    1.0
+   ],
+   "triangles": 1704,
+   "bytes": 134060
+  },
+  "suit_hearts": {
+   "file": "models/effects/suit_hearts.glb",
+   "cubes": 904,
+   "grid": [
+    19,
+    4,
+    19
+   ],
+   "size": [
+    1.0,
+    0.211,
+    1.0
+   ],
+   "triangles": 1624,
+   "bytes": 127788
+  },
+  "suit_diamonds": {
+   "file": "models/effects/suit_diamonds.glb",
+   "cubes": 692,
+   "grid": [
+    17,
+    4,
+    22
+   ],
+   "size": [
+    0.773,
+    0.182,
+    1.0
+   ],
+   "triangles": 1368,
+   "bytes": 107856
+  },
+  "suit_clubs": {
+   "file": "models/effects/suit_clubs.glb",
+   "cubes": 964,
+   "grid": [
+    19,
+    4,
+    23
+   ],
+   "size": [
+    0.826,
+    0.174,
+    1.0
+   ],
+   "triangles": 1796,
+   "bytes": 141236
+  },
+  "arrow": {
+   "file": "models/effects/arrow.glb",
+   "cubes": 104,
+   "grid": [
+    8,
+    4,
+    10
+   ],
+   "size": [
+    0.8,
+    0.4,
+    1.0
+   ],
+   "triangles": 376,
+   "bytes": 30456
+  },
+  "crown": {
+   "file": "models/effects/crown.glb",
+   "cubes": 1024,
+   "grid": [
+    16,
+    16,
+    10
+   ],
+   "size": [
+    1.6,
+    1.6,
+    1.0
+   ],
+   "triangles": 1868,
+   "bytes": 146836
+  }
+ }
+}
