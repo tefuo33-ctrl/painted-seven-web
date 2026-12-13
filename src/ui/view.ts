@@ -572,9 +572,10 @@ export function sheetHtml(game: GameState): string {
 
 // ---------- Окна ----------
 
-function modalHtml(title: string, body: string, buttons: string, wide = false, extra = ''): string {
+function modalHtml(title: string, body: string, buttons: string, wide = false, extra = '', sub = ''): string {
+  // sub — вторая строка заголовка (например, название раунда под «Раунд 1»), уже экранированная.
   return `<div class="overlay"><div class="modal ${wide ? 'wide' : ''} ${extra}" role="dialog" aria-label="${title}">
-    <h2>${title}</h2>
+    <h2>${title}${sub ? `<span class="h2-sub">${sub}</span>` : ''}</h2>
     <div class="modal-body">${body}</div>
     <div class="modal-buttons">${buttons}</div>
   </div></div>`;
@@ -705,7 +706,8 @@ function roundEndHtml(ui: UiState, game: GameState): string {
     action = `<button class="btn primary" data-action="next-round">${last ? t('result.final') : t('result.next')}</button>`;
   }
   const buttons = `<button class="btn" data-action="open-sheet">${t('result.sheet')}</button>${action}`;
-  return modalHtml(t('result.title', { n: game.roundIndex + 1, name: roundTitle(row.round) }), body, buttons);
+  // Заголовок в две строки: «Раунд 1», под ним «1 карта».
+  return modalHtml(t('result.title', { n: game.roundIndex + 1 }), body, buttons, false, 'stack result-modal', `«${escapeHtml(roundTitle(row.round))}»`);
 }
 
 function gameOverHtml(game: GameState): string {

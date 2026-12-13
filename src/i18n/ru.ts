@@ -152,7 +152,7 @@ export const ru = {
   'joker.suitWhat': 'старшую карту масти',
 
   // Итоги
-  'result.title': 'Раунд {n} «{name}» сыгран',
+  'result.title': 'Раунд {n}',
   'result.player': 'Игрок',
   'result.bid': 'Заказ',
   'result.taken': 'Взято',

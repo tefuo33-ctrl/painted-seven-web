@@ -256,9 +256,14 @@ export function playPenaltySound(): void {
   tone(165, 0.45, 0.09, 0.16, 'sawtooth');
 }
 
-/** Нажатие кнопки, подтверждение готовности. */
+/**
+ * Нажатие кнопки меню: мягкий деревянный стук (короткий шум через полосовой фильтр, как по дереву стола)
+ * и тихий звон в два тона — тёплый, не резкий.
+ */
 export function playClickSound(): void {
-  tone(660, 0.08, 0.04);
+  noiseHit(1500, 0.05, 0.14);
+  tone(740, 0.1, 0.05, 0, 'triangle');
+  tone(1110, 0.14, 0.03, 0.035, 'triangle');
 }
 
 export function stopAmbience(): void {

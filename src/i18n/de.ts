@@ -144,7 +144,7 @@ export const de: Dictionary = {
   'joker.showTitle': 'Welche Farbe zeigen?',
   'joker.suitWhat': 'Die höchste Karte einer Farbe',
 
-  'result.title': 'Runde {n} „{name}“ beendet',
+  'result.title': 'Runde {n}',
   'result.player': 'Spieler',
   'result.bid': 'Ansage',
   'result.taken': 'Stiche',
