@@ -1,0 +1,42 @@
+{
+ "note": "Фон за пределами комнаты запечён в картинки (Blender, background.blend). Координаты — метры сцены glTF, как у остальных моделей в models/scene. Картинки рисовать без освещения: MeshBasicMaterial(map), toneMapped=false, depthWrite=false, fog=false, обе стороны.",
+ "files": {
+  "sunset": "panorama_sunset.glb",
+  "night": "panorama_night.glb"
+ },
+ "radius_m": 4000,
+ "lighting": {
+  "sunset": {
+   "sun_direction": [
+    0,
+    65.5,
+    -3500
+   ],
+   "sun_color": [
+    0.99,
+    0.5475,
+    0.25875
+   ],
+   "ambient": "#8a2c44",
+   "loading_sky": "#5a2f55"
+  },
+  "night": {
+   "sun_direction": [
+    -0.0354,
+    0.0531,
+    -0.998
+   ],
+   "sun_color": [
+    0.55,
+    0.65,
+    1.0
+   ],
+   "sun_strength_vs_sunset": 0.26,
+   "ambient": "#1c2448",
+   "hemisphere_sky": "#4a5a9a",
+   "hemisphere_ground": "#141020",
+   "loading_sky": "#0d1230",
+   "note": "луна над морем, чуть левее; свет холодный и слабый, фонари и люстра — главный тёплый свет"
+  }
+ }
+}
