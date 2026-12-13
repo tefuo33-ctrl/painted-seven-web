@@ -29,7 +29,26 @@ const SCENE_SIDE = 0.65;
  * видна своя сторона комнаты. Задняя часть («back_room») прячется, пока игрок смотрит на море: она за спиной.
  */
 const NEAR_FILES = ['terrace', 'fireplace_wall', 'left_wall', 'ceiling', 'back_room'];
-const FAR_FILES = ['bg_sky', 'bg_sea', 'bg_sun', 'bg_clouds', 'bg_far', 'bg_left_island', 'bg_right_town', 'bg_sailboat'];
+/**
+ * Время суток за окнами — закат или ночь, случайно при каждом запуске игры (по слову Тима).
+ * «?sky=night» / «?sky=sunset» в адресе — выбрать явно (для проверки).
+ */
+export type Sky = 'sunset' | 'night';
+export const SKY: Sky = (() => {
+  try {
+    const wanted = new URLSearchParams(window.location.search).get('sky');
+    if (wanted === 'night' || wanted === 'sunset') return wanted;
+  } catch {
+    // нет адресной строки (тесты) — выбираем случайно
+  }
+  return Math.random() < 0.5 ? 'night' : 'sunset';
+})();
+/**
+ * Всё за пределами комнаты (небо, солнце или луна, море, остров, город, горы, сад за окнами) —
+ * одна запечённая панорама (models/scene/panorama_<время>.glb, описание — panorama.json):
+ * полосы-картинки на R ≈ 4 км и запасной куб за ними. Раньше было восемь моделей.
+ */
+const FAR_FILES = [`panorama_${SKY}`];
 
 /** Перевод из метров сцены в координаты игры. */
 function sceneRoot(): { outer: THREE.Group; inner: THREE.Group } {
@@ -46,10 +65,31 @@ export function fromScene(x: number, y: number, z: number): THREE.Vector3 {
   return new THREE.Vector3((x + SCENE_SIDE) * METRE, (y - 0.72) * METRE, (z - 2.3 - SCENE_SHIFT) * METRE);
 }
 
-/** Свет заката (из layout.json → lighting_sunset). Солнце — низко над морем, за столом. */
-export const SUN_DIRECTION = new THREE.Vector3(0, 65.5, -3500).normalize();
-export const SUN_COLOR = new THREE.Color(0.99, 0.5475, 0.25875);
-export const AMBIENT_COLOR = new THREE.Color('#8a2c44');
+/** Свет по времени суток (panorama.json → lighting). Закат: солнце низко над морем; ночь: луна, холодный слабый свет. */
+const LIGHTING: Record<Sky, { sunDirection: THREE.Vector3; sunColor: THREE.Color; sunStrength: number; ambient: THREE.Color; skyTop: THREE.Color; skyGround: THREE.Color; loadingSky: THREE.Color }> = {
+  sunset: {
+    sunDirection: new THREE.Vector3(0, 65.5, -3500).normalize(),
+    sunColor: new THREE.Color(0.99, 0.5475, 0.25875),
+    sunStrength: 1,
+    ambient: new THREE.Color('#8a2c44'),
+    skyTop: new THREE.Color(0xffb48a),
+    skyGround: new THREE.Color(0x3a2440),
+    loadingSky: new THREE.Color('#5a2f55'),
+  },
+  night: {
+    sunDirection: new THREE.Vector3(-0.0354, 0.0531, -0.998).normalize(),
+    sunColor: new THREE.Color(0.55, 0.65, 1.0),
+    sunStrength: 0.26,
+    ambient: new THREE.Color('#1c2448'),
+    skyTop: new THREE.Color('#4a5a9a'),
+    skyGround: new THREE.Color('#141020'),
+    loadingSky: new THREE.Color('#0d1230'),
+  },
+};
+export const LIGHT = LIGHTING[SKY];
+export const SUN_DIRECTION = LIGHT.sunDirection;
+export const SUN_COLOR = LIGHT.sunColor;
+export const AMBIENT_COLOR = LIGHT.ambient;
 /** Тёплые огни двух фонарей на тумбах балюстрады (layout.json → terrace.lantern_lights). */
 export const LANTERN_POSITIONS = [fromScene(-2.74, 1.35, 0), fromScene(2.74, 1.35, 0)];
 
@@ -61,11 +101,29 @@ export interface SunsetScene {
 /** Общие материалы светящихся частей фона (небо — отдельно: его видно изнутри). */
 const GLOW_MATERIALS: { sky?: THREE.MeshBasicMaterial; glow?: THREE.MeshBasicMaterial } = {};
 
+/** Материалы панорамы: картинка без освещения (по одному на картинку). */
+const PANORAMA_MATERIALS = new Map<string, THREE.MeshBasicMaterial>();
+
 function prepare(model: THREE.Object3D, near: boolean): void {
   model.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
     const material = mesh.material as THREE.MeshStandardMaterial;
+    if (material.name.startsWith('Pano_')) {
+      // Панорама — готовая картинка: без света, тумана и тонирования, видна изнутри.
+      // Запасной куб (Pano_<время>_b…) — за полосами: рисуется первым.
+      let basic = PANORAMA_MATERIALS.get(material.uuid);
+      if (!basic) {
+        if (material.map) material.map.colorSpace = THREE.SRGBColorSpace;
+        basic = new THREE.MeshBasicMaterial({ map: material.map, toneMapped: false, depthWrite: false, fog: false, side: THREE.DoubleSide });
+        PANORAMA_MATERIALS.set(material.uuid, basic);
+      }
+      mesh.material = basic;
+      mesh.renderOrder = /_b[pn][xyz]$/.test(material.name) ? -2 : -1;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      return;
+    }
     const glowColors = mesh.geometry.getAttribute('color_1');
     if (glowColors) {
       // Небо, море с дорожкой, солнце и облака светятся сами: их цвет — во втором наборе

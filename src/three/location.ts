@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { createLoader } from './loader';
 import { gfx, smooth } from './gfx';
-import { AMBIENT_COLOR, LANTERN_POSITIONS, SUN_COLOR, SUN_DIRECTION, loadSunsetScene, mergeStatic } from './sunset';
+import { AMBIENT_COLOR, LANTERN_POSITIONS, LIGHT, SUN_COLOR, SUN_DIRECTION, loadSunsetScene, mergeStatic } from './sunset';
 import { METRE } from './table';
 
 /** Низ потолочных балок в координатах игры: (3.4 м − 0.72 м) · METRE; до него доходит цепь люстры. */
@@ -22,8 +22,6 @@ const SUN_LIGHT = 2.2;
 const AMBIENT_LIGHT = 1.6;
 const SKY_LIGHT = 0.9;
 const LANTERN_LIGHT = 30;
-/** Цвет неба, пока сцена заката грузится. */
-const LOADING_SKY = 0x5a2f55;
 
 export interface Location {
   group: THREE.Group;
@@ -85,7 +83,7 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
   group.add(light);
 
   // Пока сцена заката грузится — тёплое закатное небо и мягкий общий свет вокруг стола.
-  scene.background = new THREE.Color(LOADING_SKY);
+  scene.background = LIGHT.loadingSky.clone();
   const loadingLight = new THREE.HemisphereLight(0xffd0b8, 0x4a3a58, 1.25);
   group.add(loadingLight);
 
@@ -98,11 +96,11 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
       background.add(far);
       // Свет заката: низкое солнце со стороны моря и общий тёплый свет неба — в обеих сценах.
       for (const target of [group, background]) {
-        const sun = new THREE.DirectionalLight(SUN_COLOR, SUN_LIGHT);
+        const sun = new THREE.DirectionalLight(SUN_COLOR, SUN_LIGHT * LIGHT.sunStrength);
         sun.position.copy(SUN_DIRECTION).multiplyScalar(60);
         target.add(sun);
         target.add(new THREE.AmbientLight(AMBIENT_COLOR, AMBIENT_LIGHT));
-        target.add(new THREE.HemisphereLight(0xffb48a, 0x3a2440, SKY_LIGHT));
+        target.add(new THREE.HemisphereLight(LIGHT.skyTop, LIGHT.skyGround, SKY_LIGHT));
       }
       if (!mobile) {
         for (const position of LANTERN_POSITIONS) {
