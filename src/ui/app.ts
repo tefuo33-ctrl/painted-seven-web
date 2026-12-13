@@ -201,6 +201,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
    * Зовётся при старте и когда приходит состояние партии (в сетевой игре — первое).
    */
   function seatPlayers(game: GameState): void {
+    // Карта партии (закат / ночь) — её выбрали правила или случай при создании партии.
+    if (game.sky) stage.setSky(game.sky);
     // Внешность каждого игрока: в сети — из комнаты (места там по порядку от меня, как игроки
     // в партии), с ботами — сохранённая при начале партии.
     const bySeat: (Skin | null)[] = [null, null, null, null];

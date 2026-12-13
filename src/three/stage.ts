@@ -69,6 +69,8 @@ export interface Stage {
   warmUp(objects: THREE.Object3D[]): Promise<void>;
   /** Игрок сидит на месте `seat` (0…3 по часовой): комната поворачивается вокруг стола, и он смотрит со своего места. */
   setRoomSeat(seat: number): void;
+  /** Время суток за окнами (закат / ночь) — по партии. */
+  setSky(sky: 'sunset' | 'night'): void;
   /** Окружение (терраса, небо, люстра) загрузилось. */
   ready: Promise<void>;
   /**
@@ -464,6 +466,7 @@ export function createStage(container: HTMLElement): Stage {
       }
     },
     setRoomSeat: turnRoom,
+    setSky: (sky) => location.setSky(sky),
     ready: location.ready,
   };
 }

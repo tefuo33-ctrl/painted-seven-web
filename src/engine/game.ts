@@ -25,7 +25,7 @@ import {
   trickWinner,
 } from './rules';
 import { scoreRound } from './scoring';
-import { DEFAULT_SETTINGS, type RuleSettings } from './settings';
+import { DEFAULT_SETTINGS, type RuleSettings, type Sky } from './settings';
 
 /**
  * Фаза игры — чего игра сейчас ждёт:
@@ -61,6 +61,11 @@ export interface SheetRow {
 
 export interface GameState {
   settings: RuleSettings;
+  /**
+   * Карта этой партии — закат или ночь (выбрана при создании: по правилам или случайно). Одна на всех
+   * игроков: в сети партию создаёт сервер. У старых сохранений поля нет — тогда как получится.
+   */
+  sky?: Sky;
   rng: Rng;
   playerNames: string[];
   rounds: RoundSpec[];
@@ -117,6 +122,11 @@ export function playerCount(state: Pick<GameState, 'playerNames'>): number {
   return state.playerNames.length;
 }
 
+/** «Случайная» карта — из зерна партии (не трогает раздачу: зерно не сдвигается). */
+export function skyFromSeed(seed: number): Sky {
+  return ((seed >>> 3) & 1) === 1 ? 'night' : 'sunset';
+}
+
 function next(state: GameState, player: number): number {
   return (player + 1) % playerCount(state);
 }
@@ -129,6 +139,7 @@ export function createGame(options: NewGameOptions = {}): GameState {
   const players = playerNames.length;
   const state: GameState = {
     settings,
+    sky: settings.map === 'sunset' || settings.map === 'night' ? settings.map : skyFromSeed(rng.seed),
     rng,
     playerNames,
     rounds: buildRoundSequence(settings.gameLength, players),

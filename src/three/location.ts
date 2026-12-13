@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { createLoader } from './loader';
 import { gfx, smooth } from './gfx';
-import { AMBIENT_COLOR, LANTERN_POSITIONS, LIGHT, SUN_COLOR, SUN_DIRECTION, loadSunsetScene, mergeStatic } from './sunset';
+import { LANTERN_POSITIONS, SKY, type Sky, URL_SKY, lightingFor, loadPanorama, loadSunsetScene, mergeStatic } from './sunset';
 import { METRE } from './table';
 
 /** Низ потолочных балок в координатах игры: (3.4 м − 0.72 м) · METRE; до него доходит цепь люстры. */
@@ -29,6 +29,8 @@ export interface Location {
   ready: Promise<void>;
   /** Вызывать каждый кадр: мерцание света. `time` — в секундах. */
   update(time: number): void;
+  /** Сменить время суток за окнами (закат / ночь) и свет под него; «?sky=» в адресе важнее. */
+  setSky(sky: Sky): void;
 }
 
 /**
@@ -83,25 +85,56 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
   group.add(light);
 
   // Пока сцена заката грузится — тёплое закатное небо и мягкий общий свет вокруг стола.
-  scene.background = LIGHT.loadingSky.clone();
+  let sky: Sky = SKY;
+  scene.background = lightingFor(sky).loadingSky.clone();
   const loadingLight = new THREE.HemisphereLight(0xffd0b8, 0x4a3a58, 1.25);
   group.add(loadingLight);
 
   const lanterns: THREE.PointLight[] = [];
-  const ready = loadSunsetScene()
-    .then(({ near, far }) => {
+  // Свет неба (солнце или луна, общий, небесный) — в обеих сценах; меняется со временем суток.
+  const suns: THREE.DirectionalLight[] = [];
+  const ambients: THREE.AmbientLight[] = [];
+  const hemis: THREE.HemisphereLight[] = [];
+  const applyLight = (value: Sky) => {
+    const light = lightingFor(value);
+    for (const sun of suns) {
+      sun.color.copy(light.sunColor);
+      sun.intensity = SUN_LIGHT * light.sunStrength;
+      sun.position.copy(light.sunDirection).multiplyScalar(60);
+    }
+    for (const ambient of ambients) ambient.color.copy(light.ambient);
+    for (const hemi of hemis) {
+      hemi.color.copy(light.skyTop);
+      hemi.groundColor.copy(light.skyGround);
+    }
+  };
+  // Панорамы — по одной на время суток, грузятся один раз.
+  const panoramas = new Map<Sky, Promise<THREE.Group>>();
+  let far: THREE.Group | null = null;
+  const showPanorama = (value: Sky, group3d: THREE.Group) => {
+    if (far) background.remove(far);
+    far = group3d;
+    background.add(far);
+    applyLight(value);
+  };
+  const ready = loadSunsetScene(sky)
+    .then(({ near, far: first }) => {
       group.remove(loadingLight);
       scene.background = null; // небо теперь рисуется дальним фоном
       group.add(near);
-      background.add(far);
-      // Свет заката: низкое солнце со стороны моря и общий тёплый свет неба — в обеих сценах.
+      panoramas.set(sky, Promise.resolve(first));
       for (const target of [group, background]) {
-        const sun = new THREE.DirectionalLight(SUN_COLOR, SUN_LIGHT * LIGHT.sunStrength);
-        sun.position.copy(SUN_DIRECTION).multiplyScalar(60);
+        const sun = new THREE.DirectionalLight();
+        suns.push(sun);
         target.add(sun);
-        target.add(new THREE.AmbientLight(AMBIENT_COLOR, AMBIENT_LIGHT));
-        target.add(new THREE.HemisphereLight(LIGHT.skyTop, LIGHT.skyGround, SKY_LIGHT));
+        const ambient = new THREE.AmbientLight(0xffffff, AMBIENT_LIGHT);
+        ambients.push(ambient);
+        target.add(ambient);
+        const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, SKY_LIGHT);
+        hemis.push(hemi);
+        target.add(hemi);
       }
+      showPanorama(sky, first);
       if (!mobile) {
         for (const position of LANTERN_POSITIONS) {
           const lantern = new THREE.PointLight(0xffb35a, LANTERN_LIGHT, 45, 1.2);
@@ -116,6 +149,24 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
   return {
     group,
     ready,
+    setSky(next) {
+      const wanted = URL_SKY ?? next;
+      if (wanted === sky) return;
+      sky = wanted;
+      if (!far) scene.background = lightingFor(sky).loadingSky.clone(); // комната ещё грузится
+      void ready.then(() => {
+        let panorama = panoramas.get(wanted);
+        if (!panorama) {
+          panorama = loadPanorama(wanted);
+          panoramas.set(wanted, panorama);
+        }
+        panorama
+          .then((loaded) => {
+            if (sky === wanted) showPanorama(wanted, loaded); // пока грузилась, могли выбрать другое
+          })
+          .catch((error) => console.warn('Панорама не загрузилась', error));
+      });
+    },
     update(time) {
       // Мерцание пламени: несколько волн разной частоты.
       const flicker = 1 + Math.sin(time * 9.1) * 0.04 + Math.sin(time * 23.7) * 0.03 + Math.sin(time * 3.3) * 0.05;

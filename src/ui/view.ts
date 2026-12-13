@@ -184,6 +184,11 @@ function menuHtml(ui: UiState): string {
           ['short', t('rule.length.short')],
         ], s)}
         ${ruleSelect('botLevel', t('rule.bots'), botLevelOptions(), s)}
+        ${ruleSelect('map', t('rule.map'), [
+          ['random', t('rule.map.random')],
+          ['sunset', t('rule.map.sunset')],
+          ['night', t('rule.map.night')],
+        ], s)}
         ${ruleSelect('turnSeconds', t('rule.timer'), [
           ['30', t('rule.timer.seconds', { n: 30 })],
           ['60', t('rule.timer.seconds', { n: 60 })],

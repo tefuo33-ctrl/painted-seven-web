@@ -45,6 +45,7 @@ export function cleanSettings(raw: unknown): Partial<RuleSettings> {
     botLevel: oneOf(raw.botLevel, BOT_LEVELS),
     jokerRequests: bool(raw.jokerRequests),
     gameLength: oneOf(raw.gameLength, ['full', 'short'] as const),
+    map: oneOf(raw.map, ['random', 'sunset', 'night'] as const),
   };
   for (const key of Object.keys(settings) as (keyof RuleSettings)[]) {
     if (settings[key] === undefined) delete settings[key];

@@ -3,6 +3,11 @@
 
 export type BotLevel = 'easy' | 'normal' | 'hard' | 'expert';
 
+/** Время суток за окнами («карта»): закат или ночь. */
+export type Sky = 'sunset' | 'night';
+/** Выбор карты в правилах партии: случайно, закат или ночь. */
+export type MapChoice = 'random' | Sky;
+
 export interface RuleSettings {
   /**
    * Недобор: 'perMissing' — −10 за каждую недобранную взятку (новый текст Тима),
@@ -34,6 +39,8 @@ export interface RuleSettings {
   jokerRequests: boolean;
   /** Длина партии: полная (28 раундов) или короткая (7 раундов для знакомства). */
   gameLength: 'full' | 'short';
+  /** Карта (время суток за окнами): случайно при каждой партии, закат или ночь. */
+  map: MapChoice;
 }
 
 export const DEFAULT_SETTINGS: RuleSettings = {
@@ -51,4 +58,5 @@ export const DEFAULT_SETTINGS: RuleSettings = {
   botLevel: 'normal',
   jokerRequests: true,
   gameLength: 'full',
+  map: 'random',
 };

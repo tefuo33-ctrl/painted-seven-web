@@ -30,25 +30,28 @@ const SCENE_SIDE = 0.65;
  */
 const NEAR_FILES = ['terrace', 'fireplace_wall', 'left_wall', 'ceiling', 'back_room'];
 /**
- * Время суток за окнами — закат или ночь, случайно при каждом запуске игры (по слову Тима).
- * «?sky=night» / «?sky=sunset» в адресе — выбрать явно (для проверки).
+ * Время суток за окнами («карта») — закат или ночь. Его задаёт партия (правила: случайно, закат, ночь);
+ * до начала партии — случайно. «?sky=night» / «?sky=sunset» в адресе — выбрать явно (для проверки),
+ * тогда правила партии на фон не влияют.
  */
-export type Sky = 'sunset' | 'night';
-export const SKY: Sky = (() => {
+export type { Sky } from '../engine/settings';
+import type { Sky } from '../engine/settings';
+export const URL_SKY: Sky | null = (() => {
   try {
     const wanted = new URLSearchParams(window.location.search).get('sky');
     if (wanted === 'night' || wanted === 'sunset') return wanted;
   } catch {
-    // нет адресной строки (тесты) — выбираем случайно
+    // нет адресной строки (тесты)
   }
-  return Math.random() < 0.5 ? 'night' : 'sunset';
+  return null;
 })();
+export const SKY: Sky = URL_SKY ?? (Math.random() < 0.5 ? 'night' : 'sunset');
 /**
  * Всё за пределами комнаты (небо, солнце или луна, море, остров, город, горы, сад за окнами) —
  * одна запечённая панорама (models/scene/panorama_<время>.glb, описание — panorama.json):
  * полосы-картинки на R ≈ 4 км и запасной куб за ними. Раньше было восемь моделей.
  */
-const FAR_FILES = [`panorama_${SKY}`];
+const panoramaFile = (sky: Sky) => `panorama_${sky}`;
 
 /** Перевод из метров сцены в координаты игры. */
 function sceneRoot(): { outer: THREE.Group; inner: THREE.Group } {
@@ -86,10 +89,10 @@ const LIGHTING: Record<Sky, { sunDirection: THREE.Vector3; sunColor: THREE.Color
     loadingSky: new THREE.Color('#0d1230'),
   },
 };
-export const LIGHT = LIGHTING[SKY];
-export const SUN_DIRECTION = LIGHT.sunDirection;
-export const SUN_COLOR = LIGHT.sunColor;
-export const AMBIENT_COLOR = LIGHT.ambient;
+export type SkyLighting = (typeof LIGHTING)[Sky];
+export function lightingFor(sky: Sky): SkyLighting {
+  return LIGHTING[sky];
+}
 /** Тёплые огни двух фонарей на тумбах балюстрады (layout.json → terrace.lantern_lights). */
 export const LANTERN_POSITIONS = [fromScene(-2.74, 1.35, 0), fromScene(2.74, 1.35, 0)];
 
@@ -153,26 +156,27 @@ function prepare(model: THREE.Object3D, near: boolean): void {
   });
 }
 
-/** Загрузить сцену заката. Если хоть один файл не загрузился — ошибка (останется прежняя локация). */
-export async function loadSunsetScene(): Promise<SunsetScene> {
+/** Панорама за окнами для времени суток `sky` (в координатах игры). */
+export async function loadPanorama(sky: Sky): Promise<THREE.Group> {
+  const gltf = await createLoader().loadAsync(`${BASE}${panoramaFile(sky)}.glb`);
+  const far = sceneRoot();
+  prepare(gltf.scene, false);
+  far.inner.add(mergeStatic(gltf.scene));
+  return far.outer;
+}
+
+/** Загрузить комнату и панораму. Если хоть один файл не загрузился — ошибка (останется закатный фон). */
+export async function loadSunsetScene(sky: Sky): Promise<SunsetScene> {
   const loader = createLoader();
   const load = (file: string) => loader.loadAsync(`${BASE}${file}.glb`).then((gltf) => gltf.scene);
-  const [nearModels, farModels] = await Promise.all([
-    Promise.all(NEAR_FILES.map(load)),
-    Promise.all(FAR_FILES.map(load)),
-  ]);
+  const [nearModels, far] = await Promise.all([Promise.all(NEAR_FILES.map(load)), loadPanorama(sky)]);
   const near = sceneRoot();
   nearModels.forEach((model, i) => {
     model.name = NEAR_FILES[i]; // по имени (например, «ceiling») сцена находит часть комнаты
     prepare(model, true);
     near.inner.add(mergeStatic(model));
   });
-  const far = sceneRoot();
-  farModels.forEach((model) => {
-    prepare(model, false);
-    far.inner.add(mergeStatic(model));
-  });
-  return { near: near.outer, far: far.outer };
+  return { near: near.outer, far };
 }
 
 /**
