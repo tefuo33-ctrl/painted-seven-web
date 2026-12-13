@@ -77,6 +77,7 @@ export const ru = {
 
   // Раунды и режимы
   'intro.round': 'Раунд {n}',
+  'intro.roundWord': 'Раунд',
   'round.label': 'Раунд {n}/{total}',
   'round.cards.one': '{n} карта',
   'round.cards.few': '{n} карты',

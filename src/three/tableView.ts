@@ -1024,12 +1024,19 @@ export class TableView {
   }
 }
 
-/** Цвета мастей для переливов покера в руке (светлые тона цветов моделей мастей). */
-const SHIMMER = [0x5a78c8, 0xe8453c, 0xc0405e, 0x3f9a5a].map((c) => new THREE.Color(c));
+/** Цвета мастей для переливов покера в руке: синий (пики), вишнёвый (бубны), красный (черви), зелёный (трефы). */
+const SHIMMER = [0x5a78c8, 0xc0405e, 0xe8453c, 0x3f9a5a].map((c) => new THREE.Color(c));
 const SHIMMER_PERIOD = 4; // с на полный круг из четырёх цветов
+const SHIMMER_DARK = new THREE.Color(0x140c06);
 
+/**
+ * Цвет каймы покера: каждый цвет масти держится, а смена идёт через затемнение — без смеси соседних
+ * цветов (синий с красным давали бы фиолетовый, которого у мастей нет).
+ */
 function shimmerColor(time: number, out: THREE.Color): THREE.Color {
   const x = ((time / SHIMMER_PERIOD) % 1) * SHIMMER.length;
   const i = Math.floor(x);
-  return out.copy(SHIMMER[i]).lerp(SHIMMER[(i + 1) % SHIMMER.length], x - i);
+  const t = x - i; // 0…1 внутри своего цвета
+  const fade = t < 0.15 ? 1 - t / 0.15 : t > 0.85 ? (t - 0.85) / 0.15 : 0; // гаснет к краям отрезка
+  return out.copy(SHIMMER[i]).lerp(SHIMMER_DARK, fade * 0.85);
 }

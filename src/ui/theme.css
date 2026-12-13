@@ -922,18 +922,18 @@ input[type='checkbox']:checked {
   margin: 0 auto;
   font-family: var(--font-ui);
   font-weight: 700;
-  font-size: 135px;
+  font-size: 72px;
   line-height: 1;
   letter-spacing: 0.12em;
   padding-left: 0.12em; /* разрядка не сдвигает надпись с центра */
   text-align: center;
   color: var(--ui-cream);
   text-shadow:
-    0 9px 0 var(--ui-gold-hi),
-    0 18px 0 var(--ui-gold),
-    0 27px 0 var(--ui-edge),
-    9px 27px 0 var(--ui-edge),
-    -9px 27px 0 var(--ui-edge);
+    0 4px 0 var(--ui-gold-hi),
+    0 8px 0 var(--ui-gold),
+    0 12px 0 var(--ui-edge),
+    4px 12px 0 var(--ui-edge),
+    -4px 12px 0 var(--ui-edge);
 }
 
 .menu .logo span {
@@ -942,39 +942,22 @@ input[type='checkbox']:checked {
   white-space: nowrap;
 }
 
-/* Полоска под названием: золотая лента с тёмным краем и пиксельными концами, длиной с текст. */
+/* Полоска под названием — как под заголовками окон: золотая линия длиной с текст,
+   по центру — значок пики (public/ui/suits/spade.png). */
 .menu .logo::after {
   content: '';
   display: block;
-  height: 18px;
-  margin: 40px 0.12em 0 0;
+  height: 22px;
+  margin: 24px 0.12em 0 0;
   background:
-    linear-gradient(var(--ui-edge), var(--ui-edge)) 0 0 / 100% 3px no-repeat,
-    linear-gradient(var(--ui-edge), var(--ui-edge)) 0 100% / 100% 3px no-repeat,
-    linear-gradient(#b0731f, #b0731f) 0 calc(100% - 3px) / 100% 4px no-repeat,
-    var(--ui-gold-hi);
-  clip-path: polygon(0 6px, 6px 6px, 6px 0, calc(100% - 6px) 0, calc(100% - 6px) 6px, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 6px calc(100% - 6px), 0 calc(100% - 6px));
+    url('/ui/suits/spade.png') center / 19px 22px no-repeat,
+    linear-gradient(var(--ui-gold), var(--ui-gold)) left center / calc(50% - 20px) 3px no-repeat,
+    linear-gradient(var(--ui-gold), var(--ui-gold)) right center / calc(50% - 20px) 3px no-repeat;
+  image-rendering: pixelated;
 }
 
-/* Средние экраны и телефон: название меньше, но всё равно крупнее рамки меню. */
+/* Средние экраны и телефон: название меньше. */
 @media (max-width: 1100px) {
-  .menu .logo {
-    font-size: 90px;
-    text-shadow:
-      0 6px 0 var(--ui-gold-hi),
-      0 12px 0 var(--ui-gold),
-      0 18px 0 var(--ui-edge),
-      6px 18px 0 var(--ui-edge),
-      -6px 18px 0 var(--ui-edge);
-  }
-
-  .menu .logo::after {
-    height: 15px;
-    margin-top: 28px;
-  }
-}
-
-@media (max-width: 700px) {
   .menu .logo {
     font-size: 54px;
     text-shadow:
@@ -986,12 +969,267 @@ input[type='checkbox']:checked {
   }
 
   .menu .logo::after {
-    height: 12px;
-    margin-top: 16px;
+    margin-top: 18px;
+  }
+}
+
+@media (max-width: 700px) {
+  .menu .logo {
+    font-size: 45px;
   }
 }
 
 /* Козырь — в одну строку (на телефоне не переносится). */
 .trump-box {
   white-space: nowrap;
+}
+
+/* ==========================================================================
+   Телефон: таблички, козырь и раунд компактнее, чтобы не наезжали друг на друга и на счёт.
+   12px CSS при плотности экрана ×3 — 36 физических пикселей, ровно 4 клетки сетки шрифта: буквы чёткие.
+   ========================================================================== */
+@media (max-width: 700px) {
+  .plate,
+  .trump-box,
+  .round-info,
+  .status-text,
+  .top-buttons .btn.small {
+    font-size: 12px;
+  }
+
+  .plate {
+    padding: 4px 8px 5px;
+  }
+
+  .plate-bid b {
+    font-size: 12px;
+  }
+
+  /* Длинное имя — с многоточием, табличка не растёт. */
+  .plate-name {
+    display: inline-block;
+    max-width: 7.5em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+
+  .plate-played img:not(.suit-icon) {
+    width: 16px;
+    height: 24px;
+  }
+
+  .plate .suit-icon,
+  .trump-box .suit-icon {
+    --suit-scale: 0.6667; /* ×3 плотности — ровно ×2 пикселя картинки */
+  }
+
+  .trump-box {
+    padding: 5px 10px 5px 6px;
+    gap: 6px;
+  }
+
+  .trump-card {
+    width: 30px;
+    height: 45px;
+  }
+}
+
+/* ==========================================================================
+   Заставка раунда: широкая деревянная лента с золотыми кромками, крупный номер раунда
+   с объёмом, масти по бокам, название раунда на золотой табличке, блик по ленте.
+   Все части — по одной шкале времени заставки (--intro-dur / --intro-delay).
+   ========================================================================== */
+.round-intro .round-intro-band {
+  position: relative;
+  overflow: hidden;
+  padding: 22px 16px 26px;
+  border: 0;
+  background:
+    linear-gradient(var(--ui-edge), var(--ui-edge)) 0 0 / 100% 3px no-repeat,
+    linear-gradient(var(--ui-gold-hi), var(--ui-gold-hi)) 0 3px / 100% 3px no-repeat,
+    linear-gradient(var(--ui-bronze), var(--ui-bronze)) 0 6px / 100% 2px no-repeat,
+    linear-gradient(var(--ui-bronze), var(--ui-bronze)) 0 calc(100% - 6px) / 100% 2px no-repeat,
+    linear-gradient(var(--ui-gold-hi), var(--ui-gold-hi)) 0 calc(100% - 3px) / 100% 3px no-repeat,
+    linear-gradient(var(--ui-edge), var(--ui-edge)) 0 100% / 100% 3px no-repeat,
+    linear-gradient(90deg, rgba(20, 12, 6, 0) 0, rgba(28, 17, 10, 0.93) 16%, rgba(36, 23, 15, 0.95) 50%, rgba(28, 17, 10, 0.93) 84%, rgba(20, 12, 6, 0) 100%);
+  animation: intro-band var(--intro-dur, 2.2s) cubic-bezier(0.2, 0.8, 0.2, 1) var(--intro-delay, 0s) both;
+  transform-origin: center;
+}
+
+/* Блик, пробегающий по ленте слева направо. */
+.round-intro-shine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 22%;
+  left: -30%;
+  background: linear-gradient(100deg, transparent, rgba(255, 230, 170, 0.16), transparent);
+  animation: intro-shine var(--intro-dur, 2.2s) linear var(--intro-delay, 0s) both;
+  pointer-events: none;
+}
+
+.round-intro .round-intro-game {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 27px;
+  letter-spacing: 0.3em;
+  padding-left: 0.3em;
+  margin-bottom: 4px;
+  color: var(--ui-gold-hi);
+  text-shadow: 3px 3px 0 var(--ui-edge);
+  animation: intro-rise var(--intro-dur, 2.2s) ease var(--intro-delay, 0s) both;
+}
+
+.round-intro-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+}
+
+.round-intro-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.round-intro-label {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: 0.4em;
+  padding-left: 0.4em;
+  text-transform: uppercase;
+  color: var(--ui-beige);
+  text-shadow: 2px 2px 0 var(--ui-edge);
+}
+
+/* Номер раунда — крупно, с объёмом, как название в меню; «падает» на ленту. */
+.round-intro-number {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 81px;
+  line-height: 1;
+  color: var(--ui-cream);
+  text-shadow:
+    0 4px 0 var(--ui-gold-hi),
+    0 8px 0 var(--ui-gold),
+    0 12px 0 var(--ui-edge),
+    4px 12px 0 var(--ui-edge),
+    -4px 12px 0 var(--ui-edge);
+  margin-bottom: 12px;
+  animation: intro-number var(--intro-dur, 2.2s) cubic-bezier(0.3, 1.6, 0.5, 1) var(--intro-delay, 0s) both;
+}
+
+.round-intro-side {
+  display: flex;
+  gap: 14px;
+  animation: intro-side-left var(--intro-dur, 2.2s) ease var(--intro-delay, 0s) both;
+}
+
+.round-intro-side.right {
+  animation-name: intro-side-right;
+}
+
+.round-intro-suit .suit-icon {
+  --suit-scale: 2;
+}
+
+/* Название раунда — на золотой табличке с тёмным краем. */
+.round-intro .round-intro-mode {
+  margin-top: 10px;
+  animation: intro-rise var(--intro-dur, 2.2s) ease var(--intro-delay, 0s) both;
+}
+
+.round-intro .round-intro-mode span {
+  --n: 4px;
+  display: inline-block;
+  padding: 7px 22px 10px;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--ui-deep);
+  background: linear-gradient(to bottom, #f0b83f 0, var(--ui-gold-hi) 50%, var(--ui-gold-hi) calc(100% - 5px), #a86d1f calc(100% - 5px));
+  box-shadow:
+    inset 0 0 0 3px var(--ui-deep),
+    inset 0 0 0 5px #f7d27e;
+  clip-path: polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
+}
+
+@keyframes intro-band {
+  0% { opacity: 0; transform: scaleX(0.2) scaleY(0.6); }
+  12% { opacity: 1; transform: scaleX(1) scaleY(1); }
+  82% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: scaleY(0.85); }
+}
+
+@keyframes intro-shine {
+  0%, 14% { left: -30%; }
+  48% { left: 110%; }
+  100% { left: 110%; }
+}
+
+@keyframes intro-number {
+  0%, 8% { opacity: 0; transform: translateY(-40px) scale(1.4); }
+  22% { opacity: 1; transform: none; }
+  100% { opacity: 1; transform: none; }
+}
+
+@keyframes intro-rise {
+  0%, 14% { opacity: 0; transform: translateY(10px); }
+  28% { opacity: 1; transform: none; }
+  100% { opacity: 1; transform: none; }
+}
+
+@keyframes intro-side-left {
+  0%, 10% { opacity: 0; transform: translateX(-60px); }
+  26% { opacity: 1; transform: none; }
+  100% { opacity: 1; transform: none; }
+}
+
+@keyframes intro-side-right {
+  0%, 10% { opacity: 0; transform: translateX(60px); }
+  26% { opacity: 1; transform: none; }
+  100% { opacity: 1; transform: none; }
+}
+
+@media (max-width: 700px) {
+  .round-intro-number {
+    font-size: 54px;
+    text-shadow:
+      0 3px 0 var(--ui-gold-hi),
+      0 6px 0 var(--ui-gold),
+      0 9px 0 var(--ui-edge),
+      3px 9px 0 var(--ui-edge),
+      -3px 9px 0 var(--ui-edge);
+  }
+
+  .round-intro-row {
+    gap: 14px;
+  }
+
+  .round-intro-side {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .round-intro-suit .suit-icon {
+    --suit-scale: 1;
+  }
+
+  .round-intro .round-intro-game {
+    font-size: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .round-intro .round-intro-band,
+  .round-intro-shine,
+  .round-intro .round-intro-game,
+  .round-intro-number,
+  .round-intro-side,
+  .round-intro .round-intro-mode {
+    animation: none;
+  }
 }

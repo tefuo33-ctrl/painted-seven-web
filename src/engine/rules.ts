@@ -192,5 +192,6 @@ export function jokerDemands(
 ): JokerDemand[] {
   if (plays.length > 0 || !settings.jokerRequests) return [];
   // Старшую карту выбранной масти можно потребовать всегда; «козырь» — только когда он есть.
-  return trump !== null ? ['trump', 'suit', 'strongest', 'weakest'] : ['suit', 'strongest', 'weakest'];
+  // Требований «самая сильная / самая слабая карта» в игре больше нет (по слову Тима, 2026-12-13).
+  return trump !== null ? ['trump', 'suit'] : ['suit'];
 }

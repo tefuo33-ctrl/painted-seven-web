@@ -492,11 +492,23 @@ function introHtml(ui: UiState): string {
   if (!intro) return '';
   // Перерисовка интерфейса не должна запускать появление заново: продолжаем с того же места.
   const elapsed = Math.max(0, performance.now() - intro.start);
-  return `<div class="round-intro" aria-live="polite" style="animation-duration:${Math.round(intro.duration)}ms;animation-delay:-${Math.round(elapsed)}ms">
+  // Все части заставки анимируются по одной шкале времени (--intro-dur, --intro-delay): перерисовка
+  // продолжает их с того же места, а не запускает заново.
+  const timing = `--intro-dur:${Math.round(intro.duration)}ms;--intro-delay:-${Math.round(elapsed)}ms`;
+  const suits = (['spades', 'hearts', 'diamonds', 'clubs'] as const).map((suit) => `<span class="round-intro-suit">${suitIconSvg(suit)}</span>`);
+  return `<div class="round-intro" aria-live="polite" style="${timing};animation-duration:${Math.round(intro.duration)}ms;animation-delay:-${Math.round(elapsed)}ms">
     <div class="round-intro-band">
+      <div class="round-intro-shine"></div>
       ${intro.game ? `<div class="round-intro-game">PAINTED SEVEN</div>` : ''}
-      <div class="round-intro-round">${t('intro.round', { n: intro.round })}</div>
-      <div class="round-intro-mode">«${escapeHtml(intro.title)}»</div>
+      <div class="round-intro-row">
+        <div class="round-intro-side left">${suits[0]}${suits[1]}</div>
+        <div class="round-intro-center">
+          <div class="round-intro-label">${t('intro.roundWord')}</div>
+          <div class="round-intro-number">${intro.round}</div>
+        </div>
+        <div class="round-intro-side right">${suits[2]}${suits[3]}</div>
+      </div>
+      <div class="round-intro-mode"><span>${escapeHtml(intro.title)}</span></div>
     </div>
   </div>`;
 }

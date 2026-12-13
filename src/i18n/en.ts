@@ -72,6 +72,7 @@ export const en: Dictionary = {
   'settings.dealSpeed.veryFast': 'Very fast',
 
   'intro.round': 'Round {n}',
+  'intro.roundWord': 'Round',
   'round.label': 'Round {n}/{total}',
   'round.cards.one': '{n} card',
   'round.cards.few': '{n} cards',

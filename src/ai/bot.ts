@@ -175,10 +175,8 @@ function chooseJokerPlay(state: GameState, player: number, takeTrick: boolean): 
     }
     choice.demand = 'suit';
     choice.suit = best;
-  } else {
-    // Пусть все сбросят крупные карты: потом легче взять своё или не взять лишнего.
-    choice.demand = 'strongest';
   }
+  // Иначе — без требования (требований «самая сильная / слабая карта» больше нет).
   return choice;
 }
 
