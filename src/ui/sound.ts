@@ -147,7 +147,7 @@ function playGull(): void {
 }
 
 /** Короткий шум с фильтром — основа карточных звуков. */
-function noiseHit(frequency: number, duration: number, volume: number, delay = 0, type: BiquadFilterType = 'bandpass'): void {
+function noiseHit(frequency: number, duration: number, volume: number, delay = 0, type: BiquadFilterType = 'bandpass', q = 1.1): void {
   if (!context || !sfxGain) return;
   const start = context.currentTime + delay;
   const source = context.createBufferSource();
@@ -155,7 +155,7 @@ function noiseHit(frequency: number, duration: number, volume: number, delay = 0
   const filter = context.createBiquadFilter();
   filter.type = type;
   filter.frequency.value = frequency;
-  filter.Q.value = 1.1;
+  filter.Q.value = q;
   const gain = context.createGain();
   gain.gain.setValueAtTime(volume, start);
   gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
@@ -163,12 +163,13 @@ function noiseHit(frequency: number, duration: number, volume: number, delay = 0
   source.start(start);
 }
 
-function tone(frequency: number, duration: number, volume: number, delay = 0, type: OscillatorType = 'sine'): void {
+function tone(frequency: number, duration: number, volume: number, delay = 0, type: OscillatorType = 'sine', slideTo?: number): void {
   if (!context || !sfxGain) return;
   const start = context.currentTime + delay;
   const osc = context.createOscillator();
   osc.type = type;
-  osc.frequency.value = frequency;
+  osc.frequency.setValueAtTime(frequency, start);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, start + duration);
   const gain = context.createGain();
   gain.gain.setValueAtTime(0.0001, start);
   gain.gain.exponentialRampToValueAtTime(volume, start + 0.012);
@@ -256,14 +257,22 @@ export function playPenaltySound(): void {
   tone(165, 0.45, 0.09, 0.16, 'sawtooth');
 }
 
-/**
- * Нажатие кнопки меню: мягкий деревянный стук (короткий шум через полосовой фильтр, как по дереву стола)
- * и тихий звон в два тона — тёплый, не резкий.
- */
+/** Нажатие кнопки меню: фишка о стол — короткий глухой стук (выбор Тима, вариант 1). */
 export function playClickSound(): void {
-  noiseHit(1500, 0.05, 0.14);
-  tone(740, 0.1, 0.05, 0, 'triangle');
-  tone(1110, 0.14, 0.03, 0.035, 'triangle');
+  noiseHit(2400, 0.035, 0.5, 0, 'bandpass', 3);
+  tone(420, 0.05, 0.12, 0, 'triangle', 300);
+}
+
+/** Заказ взяток: короткий светлый колокольчик (выбор Тима, вариант 6). */
+export function playBidSound(): void {
+  tone(1568, 0.25, 0.06);
+  tone(3136, 0.12, 0.02);
+}
+
+/** Возврат в меню, выход из игры: пиксельный «блип» (выбор Тима, вариант 4). */
+export function playBackSound(): void {
+  tone(880, 0.05, 0.08, 0, 'square');
+  tone(1320, 0.06, 0.06, 0.05, 'square');
 }
 
 export function stopAmbience(): void {

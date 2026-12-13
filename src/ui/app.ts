@@ -50,6 +50,8 @@ import { createReactions } from './reactions';
 import {
   applySoundSettings,
   playCardSound,
+  playBackSound,
+  playBidSound,
   playClickSound,
   playJokerSound,
   playPenaltySound,
@@ -1300,7 +1302,11 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   root.addEventListener('click', (event) => {
     const element = (event.target as HTMLElement).closest<HTMLElement>('[data-action]');
     if (!element || (element as HTMLButtonElement).disabled) return;
-    playClickSound();
+    // Звук по смыслу кнопки: заказ — колокольчик, выход в меню — «блип», остальное — фишка о стол.
+    const action = element.dataset.action ?? '';
+    if (action === 'bid') playBidSound();
+    else if (action === 'to-menu' || action === 'leave-lobby' || action === 'close-wardrobe') playBackSound();
+    else playClickSound();
     handleAction(element.dataset.action ?? '', element.dataset.value ?? '');
   });
 
