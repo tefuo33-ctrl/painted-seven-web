@@ -1021,7 +1021,7 @@ input[type='checkbox']:checked {
 
   .plate .suit-icon,
   .trump-box .suit-icon {
-    --suit-scale: 0.6667; /* ×3 плотности — ровно ×2 пикселя картинки */
+    --suit-scale: 0.6667; /* при плотности ×3 — ровно ×4 пикселя картинки */
   }
 
   .trump-box {

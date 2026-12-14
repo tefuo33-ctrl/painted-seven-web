@@ -144,7 +144,7 @@ body.scene-only #app {
 .suit-icon {
   display: inline-block;
   width: auto;
-  /* --h — высота картинки (suitIcons.ts), --suit-scale — целый множитель. */
+  /* --h — базовая высота значка (suitIcons.ts), --suit-scale — множитель. */
   height: calc(var(--h, 22px) * var(--suit-scale, 1));
   /* Середина значка — на середине строки (значки разной высоты стоят ровно). */
   vertical-align: middle;
@@ -166,7 +166,7 @@ body.scene-only #app {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 48px;
+  height: 56px;
 }
 
 /* ---------- Меню ---------- */
