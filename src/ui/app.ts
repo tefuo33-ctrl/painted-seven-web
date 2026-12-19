@@ -8,6 +8,12 @@ import { chooseBid, chooseMove } from '../ai/bot';
 import {
   type BotLevel,
   type GameState,
+  type ItemId,
+  type ItemRequest,
+  giveItem,
+  isBlindfolded,
+  needsTarget,
+  useItem,
   type JokerDemand,
   type JokerMode,
   type RuleSettings,
@@ -28,7 +34,7 @@ import {
   timeoutStrike,
   totals,
 } from '../engine';
-import { type Language, getLanguage, localName, onLanguageChange, setLanguage, t } from '../i18n';
+import { type Language, getLanguage, localName, onLanguageChange, setLanguage, t, tKey } from '../i18n';
 import { type Net, clientId, connect, serverUrl } from '../net/client';
 import type { ServerMessage } from '../net/protocol';
 import { DEAL_TIMING, dealSpread } from '../shared/dealTiming';
@@ -62,7 +68,7 @@ import {
   setSoundScene,
   unlockSound,
 } from './sound';
-import { type UiState, HUMAN, appHtml, escapeHtml, roundTitle } from './view';
+import { type UiState, DEV_ITEMS, HUMAN, appHtml, escapeHtml, roundTitle } from './view';
 
 /** Сохранённая партия: состояние движка и внешний вид игроков за столом. */
 interface SavedTable {
@@ -284,7 +290,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   /** Что видит человек за столом (его карты — в выбранном им порядке). */
   function tableState(game: GameState) {
     const state = tableStateFromGame(game, HUMAN);
-    state.hands[0] = orderHand(state.hands[0]);
+    // Шёлковая повязка: пока я не заказал, мои карты лежат рубашкой вверх (их значений у меня и нет).
+    state.hands[0] = isBlindfolded(game, HUMAN) ? state.hands[0].map(() => null) : orderHand(state.hands[0]);
     return state;
   }
 
@@ -901,6 +908,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         rememberRoom(null);
       }
       if (ui.screen === 'lobby') lobbyError(message.message);
+      else if (message.message.startsWith('item.')) showNotice(tKey(message.message)); // предмет отклонён сервером
       else console.error(message.message);
       return;
     }
@@ -1020,6 +1028,26 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     ui.selected = null;
     window.clearTimeout(turnTimer);
     void advance();
+  }
+
+  /** Применить предмет: по сети — просьба серверу (он проверит), с ботами — сразу в партии. */
+  function requestItem(request: ItemRequest): void {
+    const game = ui.game;
+    ui.modal = { kind: 'none' };
+    if (!game) return;
+    if (net) {
+      net.send({ t: 'useItem', request });
+      render();
+      return;
+    }
+    try {
+      useItem(game, HUMAN, request);
+      playClickSound();
+    } catch (error) {
+      showNotice(tKey(error instanceof Error ? error.message : String(error)));
+    }
+    render();
+    syncTable();
   }
 
   function myTurnToPlay(): GameState | null {
@@ -1279,6 +1307,32 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       case 'joker-show':
         if (ui.modal.kind === 'joker' && ui.modal.mode && ui.modal.showFor !== undefined) {
           playJoker(ui.modal.mode, ui.modal.showFor || undefined, undefined, value as Suit);
+        }
+        break;
+      case 'item': {
+        // Предмет: на противника или сигара — сначала окно выбора; остальные — сразу.
+        const item = value as ItemId;
+        if (needsTarget(item) || item === 'ITEM_CIGAR') {
+          ui.modal = { kind: 'item', item };
+          render();
+        } else {
+          requestItem({ item });
+        }
+        break;
+      }
+      case 'item-target':
+        if (ui.modal.kind === 'item') requestItem({ item: ui.modal.item, target: Number(value) });
+        break;
+      case 'item-option':
+        if (ui.modal.kind === 'item') requestItem({ item: ui.modal.item, option: value === '1' ? 1 : -1 });
+        break;
+      case 'dev-give-item':
+        // Только при разработке (?devitems): выдать себе предмет.
+        if (!DEV_ITEMS || !game) break;
+        if (net) net.send({ t: 'devGiveItem', item: value });
+        else {
+          giveItem(game, HUMAN, value as ItemId);
+          render();
         }
         break;
       case 'joker-suit':

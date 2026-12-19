@@ -3,6 +3,13 @@
 
 import {
   type GameState,
+  type ItemId,
+  ITEM_IDS,
+  isBidHidden,
+  isBlindfolded,
+  isPressed,
+  itemBlock,
+  needsTarget,
   type JokerDemand,
   type JokerMode,
   type RoundSpec,
@@ -40,6 +47,8 @@ export type Modal =
   | { kind: 'quit' }
   | { kind: 'settings' }
   | { kind: 'play' }
+  /** Предмет: выбрать цель (противника) или направление сигары. */
+  | { kind: 'item'; item: ItemId }
   | { kind: 'joker'; mode: JokerMode | null; pickSuit: boolean; showFor?: JokerDemand | '' };
 
 export interface OnlineState {
@@ -407,12 +416,92 @@ function plateHtml(game: GameState, player: number): string {
   // Таймер хода: время подставляет app.ts каждый кадр.
   const timer = active && game.settings.turnSeconds > 0 && !game.autoPlay[player] ? '<span class="timer" data-timer></span>' : '';
   const penalty = game.penalties[player] < 0 ? `<span class="plate-penalty">⏱ ${plain(game.penalties[player])}</span>` : '';
+  const items = itemBadgesHtml(game, player);
   const seat = seatOfPlayer(game, player);
   return `<div class="plate ${active ? 'active' : ''} ${player === HUMAN ? 'mine' : ''}" data-seat="${seat}">
     <span class="plate-head"><span class="plate-name${dealer ? ' dealer' : ''}"${dealer ? ` title="${t('hud.dealer')}"` : ''}>${playerName(game, player)}</span>${auto}<span class="plate-score">${plain(totals(game)[player])}</span></span>
     <span class="plate-bid" title="${t('hud.bidTaken')}">${bidLine(game, player)}</span>
-    ${playedHtml(game, player)}${penalty}${timer}
+    ${playedHtml(game, player)}${penalty}${items}${timer}
   </div>`;
+}
+
+/** Значки предметов на табличке: конверт (заказ скрыт), повязка, пресс (7♠ без «самой сильной»). */
+function itemBadgesHtml(game: GameState, player: number): string {
+  const items = game.items;
+  if (!items) return '';
+  const badges: string[] = [];
+  if (isBidHidden(game, player) || (items.envelope[player] && game.bids[player] === null && game.phase === 'playing')) badges.push(`<span class="item-badge" title="${t('item.ITEM_ENVELOPE')}">✉</span>`);
+  if (items.blindfold[player] || items.pendingBlindfold[player]) badges.push(`<span class="item-badge" title="${t('item.ITEM_BLINDFOLD')}">◉</span>`);
+  if (items.press[player] || items.pendingPress[player]) badges.push(`<span class="item-badge press" title="${t('item.ITEM_CARD_PRESS')}">7♠✕</span>`);
+  return badges.length ? `<span class="item-badges">${badges.join('')}</span>` : '';
+}
+
+/** Мои предметы — ряд кнопок (только если они есть). */
+function itemsBarHtml(game: GameState): string {
+  const inventory = game.items?.inventory[HUMAN] ?? [];
+  if (inventory.length === 0) return '';
+  const opponent = HUMAN === 0 ? 1 : 0;
+  const buttons = [...new Set(inventory)]
+    .map((item) => {
+      const count = inventory.filter((i) => i === item).length;
+      // Доступность без выбранной цели: цель и направление выбираются потом.
+      const block = itemBlock(game, HUMAN, { item, target: needsTarget(item) ? opponent : undefined, option: 1 });
+      const usable = block === null || block === 'item.outOfRange' || block === 'item.badTarget';
+      return `<button class="btn small item-btn" data-action="item" data-value="${item}" ${usable ? '' : 'disabled'} title="${t(`item.${item}.about` as TextKey)}">${t(`item.${item}` as TextKey)}${count > 1 ? ` ×${count}` : ''}</button>`;
+    })
+    .join('');
+  return `<div class="items-bar">${buttons}</div>`;
+}
+
+/** Личные результаты предметов этого раунда (монокль, конь, очки) — видит только применивший. */
+function itemRevealsHtml(game: GameState): string {
+  const reveals = game.items?.reveals ?? [];
+  if (reveals.length === 0) return '';
+  const lines = reveals.map((reveal) => {
+    if (reveal.item === 'ITEM_MONOCLE') {
+      return `<li><img class="reveal-card" src="${cardImage(reveal.card)}" alt="">${t('reveal.monocle', { name: playerName(game, reveal.target) })}</li>`;
+    }
+    if (reveal.item === 'ITEM_CHESS_KNIGHT') {
+      return `<li>${reveal.owner === null ? t('reveal.knightNobody') : t('reveal.knight', { name: playerName(game, reveal.owner) })}</li>`;
+    }
+    const counts = reveal.counts
+      .map((count, p) => (count === null ? '' : `${playerName(game, p)}: <b class="${reveal.most.includes(p) ? 'most' : ''}">${count}</b>`))
+      .filter(Boolean)
+      .join(', ');
+    return `<li>${t('reveal.glasses')} ${counts}</li>`;
+  });
+  return `<ul class="item-reveals">${lines.join('')}</ul>`;
+}
+
+/** Выдача предметов — только при разработке, с «?devitems» в адресе. */
+export const DEV_ITEMS = import.meta.env.DEV && new URLSearchParams(window.location.search).has('devitems');
+
+function devItemsHtml(): string {
+  if (!DEV_ITEMS) return '';
+  const buttons = ITEM_IDS.map((item) => `<button class="btn small" data-action="dev-give-item" data-value="${item}">+ ${t(`item.${item}` as TextKey)}</button>`).join('');
+  return `<div class="dev-items"><b>DEV</b>${buttons}</div>`;
+}
+
+/** Окно предмета: выбрать противника или направление сигары. */
+function itemModalHtml(game: GameState, item: ItemId): string {
+  const cancel = `<button class="btn" data-action="close-modal">${t('common.cancel')}</button>`;
+  if (item === 'ITEM_CIGAR') {
+    const options = ([1, -1] as const)
+      .map((option) => {
+        const block = itemBlock(game, HUMAN, { item, option });
+        return `<button class="btn ${option === 1 ? 'primary' : ''}" data-action="item-option" data-value="${option}" ${block ? 'disabled' : ''}>${t(option === 1 ? 'item.cigarUp' : 'item.cigarDown')}</button>`;
+      })
+      .join('');
+    return modalHtml(t('item.ITEM_CIGAR'), `<p>${t('item.ITEM_CIGAR.about')}</p>`, options + cancel, false, 'stack');
+  }
+  const targets = game.playerNames
+    .map((_, player) => {
+      if (player === HUMAN) return '';
+      const block = itemBlock(game, HUMAN, { item, target: player });
+      return `<button class="btn" data-action="item-target" data-value="${player}" ${block ? 'disabled' : ''}>${playerName(game, player)}</button>`;
+    })
+    .join('');
+  return modalHtml(t(`item.${item}` as TextKey), `<p>${t(`item.${item}.about` as TextKey)}</p><p class="hint">${t('item.chooseTarget')}</p>`, targets + cancel, false, 'stack');
 }
 
 function demandText(demand: JokerDemand, suit?: Suit): string {
@@ -526,15 +615,21 @@ function hudHtml(ui: UiState, game: GameState): string {
   for (let player = 1; player < game.playerNames.length; player++) plates += plateHtml(game, player);
   const hasJoker = game.hands[HUMAN]?.some(isJoker) ?? false;
   const kicked = game.autoPlay[HUMAN] ? `<p class="kicked">${t('hud.kicked')}</p>` : '';
+  // Повязка на мне: экран затемнён, карты скрыты, заказ доступен.
+  const blind = isBlindfolded(game, HUMAN) ? `<div class="blindfold-veil"><span>${t('item.blindfolded')}</span></div>` : '';
   return `<div class="hud${ui.dealing ? ' dealing' : ''}${ui.topView ? ' top-view' : ''}">
+    ${blind}
     ${introHtml(ui)}
     ${topbarHtml(ui, game)}
+    ${itemRevealsHtml(game)}
+    ${devItemsHtml()}
     ${cornerButtonsHtml(ui)}
     ${plates}
     <div class="bottom">
       ${kicked}
       <p class="status-text${ui.notice ? ' notice' : ''}">${statusText(ui, game)}</p>
       <div class="actions">${actionsHtml(ui, game)}</div>
+      ${itemsBarHtml(game)}
       <div class="mine-row">
         ${plateHtml(game, HUMAN)}
         ${hasJoker ? `<span class="joker-badge">★ ${t('hud.joker')}</span>` : ''}
@@ -640,7 +735,7 @@ function jokerModalHtml(game: GameState, mode: JokerMode | null, pickSuit: boole
   const cancel = `<button class="btn" data-action="close-modal">${t('common.cancel')}</button>`;
   if (mode === null) {
     const body = `<div class="choice">
-      ${choiceButton('joker-mode', 'high', t('joker.high'), t('joker.highNote'))}
+      ${isPressed(game, HUMAN) ? `<p class="hint">${t('item.pressedNote')}</p>` : choiceButton('joker-mode', 'high', t('joker.high'), t('joker.highNote'))}
       ${choiceButton('joker-mode', 'low', t('joker.low'), t('joker.lowNote'))}
     </div>`;
     return modalHtml(t('joker.title'), body, cancel);
@@ -737,6 +832,8 @@ function overlayHtml(ui: UiState): string {
       return modalHtml(t('settings.title'), settingsHtml(), closeButton());
     case 'sheet':
       return game ? modalHtml(t('sheet.title'), sheetHtml(game), closeButton(), true) : '';
+    case 'item':
+      return game ? itemModalHtml(game, ui.modal.item) : '';
     case 'play':
       // «Играть»: новая партия с ботами, продолжить сохранённую, игра с друзьями.
       return modalHtml(
