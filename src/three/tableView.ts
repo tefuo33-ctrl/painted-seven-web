@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { type Card, type JokerEffect, type Suit, cardLabel, isJoker } from '../engine';
 import { SuitEffect } from './suitEffect';
+import { ItemFx, type ItemShow } from './itemFx';
 import { CARD_H, CARD_SIZE, CARD_T, CARD_W, Card3D, type MoveOptions, type Pose, type PoseSource } from './card3d';
 import { THROW_RELEASE, THROW_SPEED } from './character';
 import { GoldBars } from './goldBars';
@@ -21,6 +22,10 @@ export interface TableState {
   trick: { seat: number; card: Card }[];
   /** Эффект покера на столе (масть и стрелка или корона) — решает игра; нет покера — null. */
   jokerEffect?: JokerEffect | null;
+  /** Применения предметов этого раунда — для показа анимаций (места уже в моей картинке). */
+  itemShows?: ItemShow[];
+  /** Места, где заказ сейчас скрыт конвертом (там лежит закрытый конверт). */
+  envelopeSeats?: number[];
   /** Сколько карт лежит в колоде. */
   deckCount: number;
   trumpCard: Card | null;
@@ -183,6 +188,10 @@ export class TableView {
   private trumpTimer = 0;
   /** Масть над покером на столе (вместо прежнего жёлтого ромба). */
   private suitEffect = new SuitEffect();
+  /** Анимации предметов на столе. */
+  private itemFx = new ItemFx();
+  /** Последнее показанное событие предмета; −1 — ещё не синхронизировались (старое не проигрываем). */
+  private lastItemSeq = -1;
   private state: TableState | null = null;
   /** Веер сейчас убран (см. TableState.handAway). */
   private handAway = false;
@@ -226,6 +235,7 @@ export class TableView {
 
     // Эффект покера: большая масть над покером, когда им сходили (в руке — только переливы каймы).
     this.group.add(this.suitEffect.group);
+    this.group.add(this.itemFx.group);
 
     // Тень под летящей картой: мягкое тёмное пятно на сукне. Видна и без теней рендера (телефон).
     const shadowCanvas = document.createElement('canvas');
@@ -576,6 +586,7 @@ export class TableView {
    */
   sync(state: TableState, options: { deal?: boolean; firstSeat?: number; pickup?: number } = {}): void {
     this.state = state;
+    this.syncItems(state);
     // Пока карты раздаются по одной (и пока раздача готовится), раскладку не трогаем:
     // раздача сама кладёт карты по местам.
     if (this.dealRun || this.dealHold) return;
@@ -1021,6 +1032,21 @@ export class TableView {
       this.suitEffect.hide();
     }
     this.suitEffect.update(delta);
+    this.itemFx.update(delta);
+  }
+
+  /** Новые применения предметов — показать; раскрытые конверты — открыть. */
+  private syncItems(state: TableState): void {
+    const shows = state.itemShows ?? [];
+    const newest = shows.reduce((max, show) => Math.max(max, show.seq), 0);
+    if (this.lastItemSeq < 0) {
+      // Первая синхронизация (например, продолжили сохранённую партию): прошлое не проигрываем.
+      this.lastItemSeq = newest;
+    } else {
+      for (const show of shows) if (show.seq > this.lastItemSeq) this.itemFx.play(show);
+      this.lastItemSeq = Math.max(this.lastItemSeq, newest);
+    }
+    this.itemFx.revealEnvelopes(state.envelopeSeats ?? []);
   }
 }
 

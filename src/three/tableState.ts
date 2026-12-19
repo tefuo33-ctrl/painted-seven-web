@@ -1,6 +1,6 @@
 // Переводит состояние партии из движка в то, что видит один игрок за 3D-столом.
 
-import { type Card, type GameState, currentRound, hasBidding, jokerEffect, legalCardsFor } from '../engine';
+import { type Card, type GameState, currentRound, hasBidding, isBidHidden, jokerEffect, legalCardsFor } from '../engine';
 import type { TableState } from './tableView';
 
 /** `me` — номер игрока, глазами которого смотрим. Его место — 0, остальные по часовой стрелке. */
@@ -58,6 +58,21 @@ export function tableStateFromGame(game: GameState, me: number): TableState {
     trick: game.trick.map((play) => ({ seat: seatOf(play.player), card: play.card })),
     // Эффект покера на столе — из ходов партии (у всех игроков одинаково, по данным сервера).
     jokerEffect: jokerEffect(game.trick, game.trump),
+    // Предметы: применения этого раунда (для анимаций) и закрытые конверты.
+    itemShows: (game.items?.log ?? [])
+      .filter((entry) => entry.type === 'ITEM_USE_STARTED')
+      .map((entry) => {
+        const knight = entry.item === 'ITEM_CHESS_KNIGHT' && entry.player === me ? game.items!.reveals.find((r) => r.item === 'ITEM_CHESS_KNIGHT' && r.player === me) : undefined;
+        const owner = knight && knight.item === 'ITEM_CHESS_KNIGHT' ? knight.owner : undefined;
+        return {
+          seq: entry.seq,
+          item: entry.item,
+          seat: seatOf(entry.player),
+          ...(entry.target === undefined ? {} : { targetSeat: seatOf(entry.target) }),
+          ...(owner === undefined ? {} : { ownerSeat: owner === null ? null : seatOf(owner) }),
+        };
+      }),
+    envelopeSeats: game.playerNames.flatMap((_, player) => (isBidHidden(game, player) || (game.items?.envelope[player] && game.bids[player] === null) ? [seatOf(player)] : [])),
     // До раздачи колода целая; после — остаток (в раундах по 9 карт вчетвером он пуст).
     deckCount: game.dealt ? 36 - currentRoundCards(game) * count : 36,
     trumpCard: game.trumpCard,
