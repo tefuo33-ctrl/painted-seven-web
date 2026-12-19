@@ -7,3 +7,4 @@ export * from './rules';
 export * from './scoring';
 export * from './settings';
 export * from './game';
+export * from './items';

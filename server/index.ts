@@ -19,6 +19,8 @@ import {
   cleanCard,
   cleanClientId,
   cleanInt,
+  cleanItemId,
+  cleanItemRequest,
   cleanJoker,
   cleanRoomCode,
   cleanToken,
@@ -216,6 +218,18 @@ wss.on('connection', (socket: LiveSocket, request) => {
         const card = cleanCard(message.card);
         if (!card) throw new Error('err.badRequest');
         room?.play(clientId, card, cleanJoker(message.joker));
+        break;
+      }
+      case 'useItem': {
+        const request = cleanItemRequest(message.request);
+        if (!request) throw new Error('err.badRequest');
+        room?.useItem(clientId, request);
+        break;
+      }
+      case 'devGiveItem': {
+        const item = cleanItemId(message.item);
+        if (!item) throw new Error('err.badRequest');
+        room?.devGiveItem(clientId, item);
         break;
       }
       case 'ready':

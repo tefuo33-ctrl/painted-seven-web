@@ -1,7 +1,8 @@
 // Общие для браузера и сервера типы сообщений и «вид игрока» — состояние партии,
 // в котором чужие карты скрыты. Правила исполняет сервер; браузер получает только свой вид.
 
-import type { BotLevel, Card, GameState, JokerChoice, RuleSettings } from '../engine';
+import type { BotLevel, Card, GameState, ItemReveal, ItemRequest, ItemsState, JokerChoice, RuleSettings } from '../engine';
+import { allowedBids, isBidHidden, isBlindfolded } from '../engine';
 import type { Skin } from '../shared/skin';
 
 export const PLAYER_COUNT = 4;
@@ -30,6 +31,10 @@ export type ClientMessage =
   | { t: 'ready' }
   | { t: 'bid'; bid: number }
   | { t: 'play'; card: Card; joker?: JokerChoice }
+  /** Применить предмет (проверяет и применяет сервер). */
+  | { t: 'useItem'; request: ItemRequest }
+  /** Выдать себе предмет — только на сервере, запущенном для разработки (P7_DEV_ITEMS=1). */
+  | { t: 'devGiveItem'; item: string }
   /** Пропустить анимацию раздачи — у всех за столом. */
   | { t: 'skipDeal' }
   /** Сесть на место `seat` (0…3, номер места в комнате) или на случайное свободное (без номера) — до начала игры. */
@@ -84,10 +89,12 @@ export function viewFor(game: GameState, me: number): GameState {
     playerNames: rotate(game.playerNames, me),
     dealer: seatOf(game.dealer),
     turn: seatOf(game.turn),
-    hands: rotate(game.hands, me).map((hand, seat) => (seat === 0 ? hand.slice() : hand.map(() => HIDDEN_CARD))),
-    bids: rotate(game.bids, me),
+    // Свои карты видны всегда, кроме повязки (до своего заказа): тогда и свои — заглушки.
+    hands: rotate(game.hands, me).map((hand, seat) => (seat === 0 && !isBlindfolded(game, me) ? hand.slice() : hand.map(() => HIDDEN_CARD))),
+    // Заказ под конвертом другим не виден до первой карты раунда (и пасы подряд его бы выдали).
+    bids: rotate(game.bids.map((bid, p) => (p !== me && isBidHidden(game, p) ? null : bid)), me),
     taken: rotate(game.taken, me),
-    passStreak: rotate(game.passStreak, me),
+    passStreak: rotate(game.passStreak.map((streak, p) => (p !== me && isBidHidden(game, p) ? 0 : streak)), me),
     penalties: rotate(game.penalties, me),
     autoPlay: rotate(game.autoPlay, me),
     trick: game.trick.map((play) => ({ ...play, player: seatOf(play.player) })),
@@ -98,6 +105,37 @@ export function viewFor(game: GameState, me: number): GameState {
       dealer: seatOf(row.dealer),
       cells: rotate(row.cells, me),
     })),
+    items: game.items ? itemsView(game, me, seatOf) : undefined,
+  };
+}
+
+/**
+ * Предметы глазами игрока `me`: свои предметы — свои, чужие не видны; личные результаты — только свои;
+ * все номера игроков повёрнуты. Если сейчас мой заказ — разрешённые заказы посчитаны по полному
+ * состоянию (скрытые конвертом заказы влияют на запрет суммы, а у меня их нет).
+ */
+function itemsView(game: GameState, me: number, seatOf: (player: number) => number): ItemsState {
+  const items = game.items!;
+  const turn = <T>(list: T[]) => rotate(list, me);
+  const reveals: ItemReveal[] = items.reveals
+    .filter((reveal) => reveal.player === me)
+    .map((reveal) => {
+      if (reveal.item === 'ITEM_MONOCLE') return { ...reveal, player: 0, target: seatOf(reveal.target), card: { ...reveal.card } };
+      if (reveal.item === 'ITEM_CHESS_KNIGHT') return { ...reveal, player: 0, owner: reveal.owner === null ? null : seatOf(reveal.owner) };
+      return { ...reveal, player: 0, counts: turn(reveal.counts), most: reveal.most.map(seatOf) };
+    });
+  return {
+    inventory: turn(items.inventory.map((list, p) => (p === me ? list.slice() : []))),
+    used: turn(items.used),
+    pendingBlindfold: turn(items.pendingBlindfold),
+    pendingPress: turn(items.pendingPress),
+    blindfold: turn(items.blindfold),
+    press: turn(items.press),
+    envelope: turn(items.envelope),
+    reveals,
+    log: items.log.map((entry) => ({ ...entry, player: seatOf(entry.player), ...(entry.target === undefined ? {} : { target: seatOf(entry.target) }) })),
+    seq: items.seq,
+    ...(game.phase === 'bidding' && game.turn === me ? { allowedBids: allowedBids(game, me) } : {}),
   };
 }
 

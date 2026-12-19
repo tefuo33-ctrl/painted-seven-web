@@ -7,6 +7,7 @@
 
 import { type Card, type Suit, SUITS, createDeck, isJoker, sameCard } from './cards';
 import { type Rng, deal, randomInt, shuffle } from './deck';
+import { type ItemsState, isPressed, startRoundItems } from './items';
 import {
   type RoundSpec,
   MIN_PLAYERS,
@@ -105,6 +106,8 @@ export interface GameState {
    * (вдвоём напротив друг друга). Куда смотрит камера и где комната — определяет место игрока.
    */
   layout?: number[];
+  /** Предметы (docs/gameplay/ITEM_CATALOG.md); нет поля — предметов в партии нет. */
+  items?: ItemsState;
 }
 
 export interface NewGameOptions {
@@ -208,6 +211,7 @@ function startRound(state: GameState): void {
   state.seen = [];
   state.penalties = Array.from({ length: playerCount(state) }, () => 0);
   state.autoPlay = Array.from({ length: playerCount(state) }, () => false);
+  startRoundItems(state); // эффекты прошлого раунда снимаются, отложенные (повязка, пресс) вступают в силу
   // В «Тёмной» сначала заказ, потом раздача.
   state.phase = bidsBeforeDeal(round.mode) ? 'bidding' : 'deal';
   newTurn(state, state.phase === 'bidding' ? firstBidder(state) : firstPlayer(state));
@@ -317,8 +321,10 @@ export function playCard(
   // В партию попадают только масть и ранг: лишние поля (например, из сообщения браузера) отбрасываются.
   const play: Play = { player, card: { suit: card.suit, rank: card.rank } };
   if (isJoker(card)) {
-    const choice = joker ?? { mode: 'high' };
+    const choice = joker ?? { mode: isPressed(state, player) ? 'low' : 'high' };
     if (choice.mode !== 'high' && choice.mode !== 'low') throw new Error('Неизвестный режим джокера');
+    // Карточный пресс: в этом раунде игрок не может сыграть 7♠ как «самую сильную».
+    if (choice.mode === 'high' && isPressed(state, player)) throw new Error('item.pressed');
     play.joker = { mode: choice.mode };
     // Масть для эффекта — только на заходе (при ответе масть эффекта — масть первой карты).
     if (state.trick.length === 0 && choice.show && SUITS.includes(choice.show)) play.joker.show = choice.show;

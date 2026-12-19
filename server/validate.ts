@@ -1,7 +1,7 @@
 // Проверка всего, что присылает браузер. Браузеру нельзя доверять: его код можно поменять,
 // поэтому сервер принимает только данные правильного вида и в разумных пределах.
 
-import { type BotLevel, type Card, type JokerChoice, type JokerDemand, type RuleSettings, RANKS, SUITS } from '../src/engine';
+import { type BotLevel, type Card, type ItemId, type ItemRequest, type JokerChoice, type JokerDemand, type RuleSettings, ITEM_IDS, RANKS, SUITS } from '../src/engine';
 
 const BOT_LEVELS: BotLevel[] = ['easy', 'normal', 'hard', 'expert'];
 const JOKER_DEMANDS: JokerDemand[] = ['trump', 'strongest', 'weakest', 'suit'];
@@ -121,3 +121,18 @@ export function clientIp(headers: Record<string, string | string[] | undefined>,
 }
 
 export { isObject };
+
+/** Предмет из сообщения браузера: только известный ID; цель и направление — проверенные числа. */
+export function cleanItemRequest(raw: unknown): ItemRequest | undefined {
+  if (!isObject(raw)) return undefined;
+  const item = cleanItemId(raw.item);
+  if (!item) return undefined;
+  const target = raw.target === undefined ? undefined : cleanInt(raw.target, 0, 3);
+  if (raw.target !== undefined && target === undefined) return undefined;
+  const option = raw.option === 1 || raw.option === -1 ? raw.option : undefined;
+  return { item, ...(target === undefined ? {} : { target }), ...(option === undefined ? {} : { option }) };
+}
+
+export function cleanItemId(raw: unknown): ItemId | undefined {
+  return typeof raw === 'string' && (ITEM_IDS as readonly string[]).includes(raw) ? (raw as ItemId) : undefined;
+}

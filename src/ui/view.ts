@@ -467,7 +467,10 @@ function actionsHtml(ui: UiState, game: GameState): string {
   let buttons = '';
   const notes: string[] = [];
   for (let bid = 0; bid <= max; bid++) {
-    const ban = bidBan(game, HUMAN, bid);
+    // По сети разрешённые заказы считает сервер (скрытые конвертом заказы мне не видны, а запрет суммы их учитывает).
+    const allowed = game.items?.allowedBids;
+    let ban = bidBan(game, HUMAN, bid);
+    if (allowed) ban = allowed.includes(bid) ? null : (ban ?? 'sum');
     if (ban === 'sum') notes.push(t('bid.banSum', { n: bid }));
     if (ban === 'pass') notes.push(t('bid.banPass'));
     buttons += `<button class="btn bid" data-action="bid" data-value="${bid}" ${ban ? 'disabled' : ''}>${bid}</button>`;

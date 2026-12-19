@@ -20,6 +20,8 @@ import {
   SUITS,
   allowedBids,
   createDeck,
+  isBlindfolded,
+  isPressed,
   currentRound,
   finishTrick,
   firstPlayer,
@@ -130,6 +132,8 @@ function winsNow(state: GameState, player: number, card: Card): boolean {
 
 /** Выбор режима джокера. `takeTrick` — хочет ли бот забрать взятку. */
 function chooseJoker(state: GameState, player: number, takeTrick: boolean): JokerChoice {
+  // Карточный пресс: «самой сильной» 7♠ этому игроку в этом раунде нельзя — только «самая слабая».
+  if (isPressed(state, player)) takeTrick = false;
   const choice = chooseJokerPlay(state, player, takeTrick);
   // Заход с покера — бот, как и человек, выбирает масть для эффекта: свою самую длинную
   // (при требовании масти — её же). На правила это не влияет.
@@ -407,8 +411,9 @@ export function chooseBid(state: GameState, player: number, level?: BotLevel, ra
   const search = SEARCH[depth];
 
   // «Тёмная»: карт ещё нет. В среднем на игрока приходится четверть взяток;
-  // сильные боты учитывают, сколько уже заказали другие.
-  if (!state.dealt) {
+  // сильные боты учитывают, сколько уже заказали другие. Так же заказывает бот под шёлковой повязкой:
+  // свою руку он не читает.
+  if (!state.dealt || isBlindfolded(state, player)) {
     let wanted = round.cards / playerCount(state);
     if (depth === 'hard' || depth === 'expert') {
       const placed = state.bids.filter((b): b is number => b !== null);

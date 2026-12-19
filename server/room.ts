@@ -7,9 +7,13 @@ import {
   type BotLevel,
   type Card,
   type GameState,
+  type ItemId,
+  type ItemRequest,
   type JokerChoice,
   type RuleSettings,
   createGame,
+  giveItem,
+  useItem,
   currentRound,
   dealCards,
   finishTrick,
@@ -248,6 +252,23 @@ export class Room {
     // Только масть и ранг: лишние поля из браузера в партию не попадают.
     playCard(game, game.turn, { suit: card.suit, rank: card.rank }, joker);
     this.schedule();
+  }
+
+  /** Применить предмет: проверяет и применяет сервер; всем уходит новое состояние (каждому — своё). */
+  useItem(clientId: string, request: ItemRequest): void {
+    const index = this.seatOf(clientId);
+    if (!this.game || index < 0) throw new Error('err.notInGame');
+    useItem(this.game, index, request);
+    this.broadcastState();
+  }
+
+  /** Выдать себе предмет — только на сервере для разработки (P7_DEV_ITEMS=1). */
+  devGiveItem(clientId: string, item: ItemId): void {
+    if (process.env.P7_DEV_ITEMS !== '1') throw new Error('err.badRequest');
+    const index = this.seatOf(clientId);
+    if (!this.game || index < 0) throw new Error('err.notInGame');
+    giveItem(this.game, index, item);
+    this.broadcastState();
   }
 
   /** Игрок подтвердил, что готов к следующему раунду. Раунд начнётся, когда готовы все люди на связи. */
