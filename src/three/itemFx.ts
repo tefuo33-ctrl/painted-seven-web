@@ -9,6 +9,7 @@ import type { ItemId } from '../engine';
 import { createLoader } from './loader';
 import { loadTemplate as loadGoldBar } from './goldBars';
 import { FELT_RADIUS, METRE, seatPoint } from './table';
+import { CigarSmoke } from './cigarSmoke';
 import { MouthSmoke } from './mouthSmoke';
 
 /**
@@ -72,9 +73,11 @@ const USE_SEQUENCE: Partial<Record<ItemId, string[]>> = {
 
 /** Сигара: огонёк не светится, пока не зажгли; зажигалка касается его на этой секунде Cigar_Light. */
 const CIGAR_LIT_AT = 1.5;
+/** Сигара: на этой секунде Cigar_Puff огонёк вспыхивает при затяжке — выходит группа дыма. */
+const CIGAR_PUFF_AT = 1.1;
 /**
  * Сигара в руке персонажа: за время Cigar_Puff (≈3 с) рука подносит её ко рту, он затягивается
- * (огонёк вспыхивает), опускает руку к груди и выдыхает дым изо рта, потом
+ * (огонёк вспыхивает на CIGAR_PUFF_AT), опускает руку к груди и выдыхает дым изо рта, потом
  * возвращает сигару туда, откуда её положат (Cigar_PutDown). Секунды от начала Cigar_Puff.
  */
 const PUFF_RAISE = 0.7;
@@ -123,6 +126,8 @@ interface Live {
   barsFrom?: number;
   closeAt?: number;
   closeClip?: THREE.AnimationClip | null;
+  /** Сигара: дым из огонька. */
+  smoke?: CigarSmoke;
   /** Сигара в руке персонажа: место, рука, части модели, когда началась затяжка. */
   hand?: { seat: number; side: 'L' | 'R'; body: THREE.Object3D; grip: THREE.Object3D; puffAt: number; exhaled: boolean };
   /** Конь: куда перебраться к концу прыжков. */
@@ -250,6 +255,14 @@ export class ItemFx {
       root.lookAt(new THREE.Vector3(0, position.y, 0));
       this.group.add(root);
       const mixer = new THREE.AnimationMixer(model);
+      // Сигара: свой дым (кубики в Three.js); кубики дыма из модели прячем — они ехали одной колонной.
+      let smoke: CigarSmoke | undefined;
+      if (show.item === 'ITEM_CIGAR') {
+        const ember = model.getObjectByName('Cigar_Ember');
+        const gltfSmoke = model.getObjectByName('Cigar_Smoke');
+        if (gltfSmoke) gltfSmoke.visible = false;
+        if (ember) smoke = new CigarSmoke(model, ember);
+      }
       const clips = (USE_SEQUENCE[show.item] ?? [USE_ACTION[show.item]])
         .map((name) => THREE.AnimationClip.findByName(gltf.animations, name))
         .filter((clip): clip is THREE.AnimationClip => !!clip);
@@ -284,7 +297,9 @@ export class ItemFx {
             ember.emissiveIntensity = 0;
             queue.push({ at: duration + CIGAR_LIT_AT, run: () => (ember.emissiveIntensity = 1) });
           }
+          if (smoke) queue.push({ at: duration + CIGAR_LIT_AT, run: () => smoke.setLit(true) });
         }
+        if (clip.name === 'Cigar_Puff' && smoke) queue.push({ at: duration + CIGAR_PUFF_AT, run: () => smoke.puff() });
         if (clip.name === 'Cigar_Puff') puffAt = duration;
         duration += clip.duration;
       }
@@ -295,7 +310,7 @@ export class ItemFx {
       }
       queue.sort((a, b) => a.at - b.at);
       if (clips.length === 0) duration = 2;
-      const live: Live = { root, mixer, left: show.item === 'ITEM_ENVELOPE' ? Infinity : duration + HOLD, age: 0, leaving: 0, queue, owned };
+      const live: Live = { root, mixer, left: show.item === 'ITEM_ENVELOPE' ? Infinity : duration + HOLD, age: 0, leaving: 0, queue, owned, smoke };
       const body = model.getObjectByName('Cigar_Body');
       const grip = model.getObjectByName('Cigar_Grip');
       if (handSide && body && grip && puffAt >= 0) live.hand = { seat: show.seat, side: handSide, body, grip, puffAt, exhaled: false };
@@ -380,6 +395,11 @@ export class ItemFx {
         live.root.position.lerpVectors(live.from, live.to, k * k * (3 - 2 * k));
       }
       const appear = Math.min(1, live.age / FADE);
+      if (live.smoke) {
+        // Сигару убирают — гаснет: новых кубиков нет, летящие дотаивают.
+        if (live.left <= 0) live.smoke.setLit(false);
+        live.smoke.update(delta);
+      }
       if (live.hand) this.holdCigar(live, live.hand);
       if (live.left <= 0) live.leaving += delta;
       const vanish = 1 - Math.min(1, live.leaving / FADE);
@@ -390,6 +410,7 @@ export class ItemFx {
       live.mixer.stopAllAction();
       live.root.removeFromParent();
       for (const material of live.owned ?? []) material.dispose();
+      live.smoke?.dispose();
       if (live.hand) {
         this.actors?.reach(live.hand.seat, live.hand.side, null);
         this.actors?.inhale(live.hand.seat, false);
