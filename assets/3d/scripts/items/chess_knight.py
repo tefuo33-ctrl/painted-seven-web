@@ -51,8 +51,8 @@ MATS = {   # имя: (шероховатость, металл)
     "Pedestal Wood": (0.68, 0.0),
     "Stone": (0.85, 0.0),
 }
-DARK_WOOD = [rgb(h) for h in ("#2c1d14", "#271a12", "#33231a", "#2c1d14")]
-BLACK_BROWN = [rgb(h) for h in ("#170f0b", "#1e140e")]
+DARK_WOOD = [rgb(h) for h in ("#15100d", "#110d0b", "#1a1410", "#15100d")]   # тёмные тона (Тим)
+BLACK_BROWN = [rgb(h) for h in ("#080605", "#0c0907")]
 GOLD = [rgb("#b08430"), rgb("#97702a")]
 BRONZE = rgb("#7a5a34")
 
