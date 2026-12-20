@@ -1,0 +1,128 @@
+{
+ "socket": "HEAD_GLASSES_SOCKET",
+ "notes": "Одна модель pink_glasses.glb на всех. Создать пустышку HEAD_GLASSES_SOCKET дочерней кости M_head с этими position/rotation(рад)/scale (glTF, метры модели) и положить в неё PinkGlasses_Root. hide — свои очки персонажа, спрятать на время. Новому персонажу — новая строка.",
+ "default": {
+  "parent": "M_head",
+  "position": [
+   0.0,
+   0.23,
+   0.178
+  ],
+  "rotation": [
+   0,
+   0,
+   0
+  ],
+  "scale": [
+   1.06,
+   1.0,
+   1.0
+  ],
+  "hide": [
+   "M_purple_glasses__head"
+  ]
+ },
+ "characters": {
+  "purple_suit": {
+   "parent": "M_head",
+   "position": [
+    0.0,
+    0.23,
+    0.178
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1.06,
+    1.0,
+    1.0
+   ],
+   "hide": [
+    "M_purple_glasses__head"
+   ]
+  },
+  "young_woman_cubes": {
+   "parent": "M_head",
+   "position": [
+    0.0,
+    0.16,
+    0.128
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    0.75,
+    0.6,
+    0.7
+   ],
+   "hide": []
+  },
+  "young_woman": {
+   "parent": "M_head",
+   "position": [
+    -0.01,
+    0.16,
+    0.128
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    0.75,
+    0.6,
+    0.7
+   ],
+   "hide": []
+  },
+  "male_solid": {
+   "parent": "M_head",
+   "position": [
+    0.0,
+    0.26,
+    0.188
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1.25,
+    1.0,
+    1.15
+   ],
+   "hide": [
+    "M_glasses_sunglasses__head"
+   ]
+  },
+  "male_base": {
+   "parent": "M_head",
+   "position": [
+    0.0,
+    0.26,
+    0.188
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1.25,
+    1.0,
+    1.15
+   ],
+   "hide": [
+    "M_glasses_sunglasses__head"
+   ]
+  }
+ }
+}
