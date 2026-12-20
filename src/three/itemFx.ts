@@ -36,7 +36,7 @@ const USE_ACTION: Record<ItemId, string> = {
   ITEM_BLINDFOLD: 'Blindfold_Use',
   ITEM_ENVELOPE: 'Envelope_Open',
   ITEM_WHISKEY: 'Whiskey_Pour',
-  ITEM_CIGAR: 'Cigar_Use',
+  ITEM_CIGAR: 'Cigar_PickUp',
   ITEM_MONOCLE: 'Monocle_Inspect',
   ITEM_CHESS_KNIGHT: 'ChessKnight_Jump',
   ITEM_PINK_GLASSES: 'PinkGlasses_Inspect',
@@ -49,7 +49,11 @@ const USE_ACTION: Record<ItemId, string> = {
  */
 const USE_SEQUENCE: Partial<Record<ItemId, string[]>> = {
   ITEM_WHISKEY: ['Whiskey_Uncork', 'Whiskey_Pour', 'Whiskey_Toast'],
+  ITEM_CIGAR: ['Cigar_PickUp', 'Cigar_Light', 'Cigar_Puff', 'Cigar_PutDown'],
 };
+
+/** Сигара: огонёк не светится, пока не зажгли; зажигалка касается его на этой секунде Cigar_Light. */
+const CIGAR_LIT_AT = 1.5;
 
 /**
  * Во сколько раз предмет крупнее настоящего. Модели и так крупные (конь 32 см, виски 41 см) и читаются
@@ -77,7 +81,9 @@ interface Live {
   age: number;
   leaving: number;
   /** Анимации, которые ещё ждут своей очереди: когда начать (с от начала показа). */
-  queue?: { at: number; action: THREE.AnimationAction }[];
+  queue?: { at: number; run: () => void }[];
+  /** Материалы только этой копии (освободить, когда предмет уйдёт). */
+  owned?: THREE.Material[];
   /** Конверт: слитки, которые падают внутрь, и когда закрывать клапан (с от начала показа). */
   bars?: THREE.Mesh[];
   barsFrom?: number;
@@ -111,6 +117,18 @@ function itemMaterial(source: THREE.Material, item: ItemId): THREE.Material {
     MATERIALS.set(source.uuid, material);
   }
   return material;
+}
+
+/** Свой материал огонька сигары у этой копии модели (общий светился бы у всех сразу). */
+function emberMaterial(model: THREE.Object3D): THREE.MeshStandardMaterial | null {
+  let found: THREE.MeshStandardMaterial | null = null;
+  model.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || (mesh.material as THREE.Material).name !== 'Cigar_EmberOrange') return;
+    found ??= (mesh.material as THREE.MeshStandardMaterial).clone();
+    mesh.material = found;
+  });
+  return found;
 }
 
 export class ItemFx {
@@ -170,18 +188,42 @@ export class ItemFx {
       const clips = (USE_SEQUENCE[show.item] ?? [USE_ACTION[show.item]])
         .map((name) => THREE.AnimationClip.findByName(gltf.animations, name))
         .filter((clip): clip is THREE.AnimationClip => !!clip);
-      const queue: { at: number; action: THREE.AnimationAction }[] = [];
+      const queue: { at: number; run: () => void }[] = [];
+      const running: THREE.AnimationAction[] = [];
+      const owned: THREE.Material[] = [];
       let duration = 0;
       for (const clip of clips) {
         const action = mixer.clipAction(clip);
         action.setLoop(THREE.LoopOnce, 1);
         action.clampWhenFinished = true;
-        if (duration === 0) action.play();
-        else queue.push({ at: duration, action });
+        // Следующая анимация сменяет прошлые, если двигает те же части (сигару берут, а потом
+        // подносят ко рту); прошлые с другими частями остаются в последнем кадре (пробка на столе).
+        const start = (): void => {
+          const tracks = new Set(clip.tracks.map((track) => track.name));
+          for (let i = running.length - 1; i >= 0; i--) {
+            if (!running[i].getClip().tracks.some((track) => tracks.has(track.name))) continue;
+            running[i].stop();
+            running.splice(i, 1);
+          }
+          action.play();
+          running.push(action);
+        };
+        if (duration === 0) start();
+        else queue.push({ at: duration, run: start });
+        if (clip.name === 'Cigar_Light') {
+          // Огонёк загорается, когда к нему поднесли зажигалку, и дальше тлеет.
+          const ember = emberMaterial(model);
+          if (ember) {
+            owned.push(ember);
+            ember.emissiveIntensity = 0;
+            queue.push({ at: duration + CIGAR_LIT_AT, run: () => (ember.emissiveIntensity = 1) });
+          }
+        }
         duration += clip.duration;
       }
+      queue.sort((a, b) => a.at - b.at);
       if (clips.length === 0) duration = 2;
-      const live: Live = { root, mixer, left: show.item === 'ITEM_ENVELOPE' ? Infinity : duration + HOLD, age: 0, leaving: 0, queue };
+      const live: Live = { root, mixer, left: show.item === 'ITEM_ENVELOPE' ? Infinity : duration + HOLD, age: 0, leaving: 0, queue, owned };
       if (show.item === 'ITEM_CHESS_KNIGHT' && show.ownerSeat !== undefined && show.ownerSeat !== null && show.ownerSeat !== show.seat) {
         live.from = position.clone();
         live.to = this.spotFor(show.ownerSeat);
@@ -233,7 +275,7 @@ export class ItemFx {
     for (const live of this.live) {
       live.mixer.update(delta);
       live.age += delta;
-      while (live.queue?.length && live.age >= live.queue[0].at) live.queue.shift()!.action.play();
+      while (live.queue?.length && live.age >= live.queue[0].at) live.queue.shift()!.run();
       live.left -= delta;
       if (live.bars && live.barsFrom !== undefined) {
         // Слитки сверху опускаются в открытый конверт и пропадают в кармане.
@@ -271,6 +313,7 @@ export class ItemFx {
       if (live.leaving < FADE) return true;
       live.mixer.stopAllAction();
       live.root.removeFromParent();
+      for (const material of live.owned ?? []) material.dispose();
       return false;
     });
   }
