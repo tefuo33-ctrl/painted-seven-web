@@ -495,8 +495,35 @@ function loadTemplate(model: string): Promise<Template | null> {
 const outfits = new Map<string, THREE.Object3D>();
 
 /** Модель в нужном костюме, с нужным цветом кожи и с очками или без: детали склеены по шарнирам. */
+function outfitKeyOf(loaded: Template, skin: Skin, seated: boolean): string {
+  return `${loaded.model}:${seated ? 's' : 'u'}:${skinKey(skin)}`;
+}
+
+/** Сколько персонажей сейчас пользуется каждой собранной моделью. */
+const outfitUsers = new Map<string, number>();
+/** Сколько неиспользуемых собранных моделей держать про запас (вдруг внешность вернут). */
+const SPARE_OUTFITS = 4;
+
+function acquireOutfit(key: string): void {
+  outfitUsers.set(key, (outfitUsers.get(key) ?? 0) + 1);
+}
+
+/**
+ * Персонаж больше не пользуется моделью. Неиспользуемые модели сверх запаса освобождаются (геометрия
+ * в видеокарте): у ботов в каждой партии новые цвета — без этого кэш рос бы всю игру.
+ */
+function releaseOutfit(key: string): void {
+  outfitUsers.set(key, Math.max(0, (outfitUsers.get(key) ?? 1) - 1));
+  const unused = [...outfits.keys()].filter((k) => (outfitUsers.get(k) ?? 0) === 0);
+  for (const k of unused.slice(0, Math.max(0, unused.length - SPARE_OUTFITS))) {
+    outfits.get(k)?.traverse((object) => (object as THREE.Mesh).isMesh && (object as THREE.Mesh).geometry.dispose());
+    outfits.delete(k);
+    outfitUsers.delete(k);
+  }
+}
+
 function outfitModel(loaded: Template, skin: Skin, seated: boolean): THREE.Object3D {
-  const key = `${loaded.model}:${seated ? 's' : 'u'}:${skinKey(skin)}`;
+  const key = outfitKeyOf(loaded, skin, seated);
   const ready = outfits.get(key);
   if (ready) return ready;
   const preset =
@@ -752,17 +779,45 @@ export class Character {
     this.mount();
   }
 
+  /** Ключ собранной модели, которой сейчас пользуется персонаж (для освобождения кэша). */
+  private outfitKey: string | null = null;
+
+  /**
+   * Персонаж больше не нужен (новая рассадка): освободить его скелет (текстура костей в видеокарте)
+   * и отпустить собранную модель — её геометрия общая с кэшем, кэш сам решает, когда её освободить.
+   */
+  dispose(): void {
+    this.skin = { ...this.skin }; // недогруженная модель уже не встанет (mount проверяет внешность)
+    this.mixer?.stopAllAction();
+    if (this.model) {
+      this.mixer?.uncacheRoot(this.model);
+      this.model.traverse((object) => (object as THREE.SkinnedMesh).isSkinnedMesh && (object as THREE.SkinnedMesh).skeleton.dispose());
+      this.model.removeFromParent();
+      this.model = null;
+    }
+    if (this.outfitKey) releaseOutfit(this.outfitKey);
+    this.outfitKey = null;
+  }
+
   /** Поставить модель с текущей внешностью (после загрузки или смены костюма). */
   private mount(): void {
     const skin = this.skin;
     void loadTemplate(modelOf(skin)).then((loaded) => {
       if (!loaded || skin !== this.skin) return; // пока грузилось, внешность уже сменили
       const previous = this.model;
-      if (previous) this.root.remove(previous);
+      if (previous) {
+        this.root.remove(previous);
+        // У клона свой скелет с текстурой костей — её надо освободить, иначе каждая смена внешности
+        // (у ботов — каждая новая партия) оставляла текстуру в видеокарте.
+        previous.traverse((object) => (object as THREE.SkinnedMesh).isSkinnedMesh && (object as THREE.SkinnedMesh).skeleton.dispose());
+      }
+      if (this.outfitKey) releaseOutfit(this.outfitKey);
       // Высота бёдер у каждой модели своя: иначе персонаж тонул бы в стуле или висел над ним.
       if (this.seated) this.root.position.y = (HIP_HEIGHT - loaded.hip * SCALE) * METRE;
       // Клон со своим скелетом: кости нового персонажа — его собственные шарниры.
+      this.outfitKey = outfitKeyOf(loaded, skin, this.seated);
       const model = cloneSkinned(outfitModel(loaded, skin, this.seated));
+      acquireOutfit(this.outfitKey);
       this.grip = loaded.grip;
       this.socket = loaded.socket;
       this.model = model;
