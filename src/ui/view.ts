@@ -73,6 +73,8 @@ export interface UiState {
   screen: 'menu' | 'game' | 'lobby' | 'wardrobe';
   /** Подсветка ячейки с только что полученным предметом (номер ячейки и когда началась). */
   itemFlash?: { slot: number; start: number } | null;
+  /** Когда я надел розовые очки (performance.now): экран ненадолго розовеет. */
+  pinkTint?: number | null;
   /** Игра с друзьями: состояние комнаты (null — играем одни против ботов). */
   online: OnlineState | null;
   /** Код комнаты, который человек вводит сам. */
@@ -411,6 +413,29 @@ function playedHtml(game: GameState, player: number): string {
   return `<span class="plate-played"><img src="${cardImage(play.card)}" alt="">${label}</span>`;
 }
 
+/** Сколько длится розовый оттенок экрана после розовых очков (мс). */
+export const PINK_TINT_MS = 6000;
+
+/**
+ * Розовые очки: число козырей соперника — на его табличке над головой (видно только мне).
+ * Больше всех — подсвечено; при равенстве подсвечены все.
+ */
+function plateTrumpsHtml(game: GameState, player: number): string {
+  const reveal = [...(game.items?.reveals ?? [])].reverse().find((r) => r.item === 'ITEM_PINK_GLASSES');
+  if (!reveal || reveal.item !== 'ITEM_PINK_GLASSES') return '';
+  const count = reveal.counts[player];
+  if (count === null || count === undefined) return '';
+  const suit = game.trump ? suitHtml(game.trump) : '';
+  return `<span class="plate-trumps${reveal.most.includes(player) ? ' most' : ''}" title="${t('reveal.glasses')}">${suit}<b>${count}</b></span>`;
+}
+
+/** Розовый оттенок экрана: анимация продолжается с того места, где была до перерисовки. */
+function pinkTintHtml(ui: UiState): string {
+  if (!ui.pinkTint) return '';
+  const passed = (performance.now() - ui.pinkTint) / 1000;
+  return `<div class="pink-tint" style="animation-delay:-${passed.toFixed(2)}s"></div>`;
+}
+
 /** Табличка игрока. Для соперников её положение задаёт 3D-сцена (см. app.ts). */
 function plateHtml(game: GameState, player: number): string {
   const active = (game.phase === 'bidding' || game.phase === 'playing') && game.turn === player;
@@ -425,7 +450,7 @@ function plateHtml(game: GameState, player: number): string {
   return `<div class="plate ${active ? 'active' : ''} ${player === HUMAN ? 'mine' : ''}" data-seat="${seat}">
     <span class="plate-head"><span class="plate-name${dealer ? ' dealer' : ''}"${dealer ? ` title="${t('hud.dealer')}"` : ''}>${playerName(game, player)}</span>${auto}<span class="plate-score">${plain(totals(game)[player])}</span></span>
     <span class="plate-bid" title="${t('hud.bidTaken')}">${bidLine(game, player)}</span>
-    ${playedHtml(game, player)}${penalty}${items}${timer}
+    ${playedHtml(game, player)}${plateTrumpsHtml(game, player)}${penalty}${items}${timer}
   </div>`;
 }
 
@@ -635,6 +660,7 @@ function hudHtml(ui: UiState, game: GameState): string {
   const blind = isBlindfolded(game, HUMAN) ? `<div class="blindfold-veil"><span>${t('item.blindfolded')}</span></div>` : '';
   return `<div class="hud${ui.dealing ? ' dealing' : ''}${ui.topView ? ' top-view' : ''}">
     ${blind}
+    ${pinkTintHtml(ui)}
     ${introHtml(ui)}
     ${topbarHtml(ui, game)}
     ${itemRevealsHtml(game)}

@@ -68,7 +68,7 @@ import {
   setSoundScene,
   unlockSound,
 } from './sound';
-import { type UiState, DEV_ITEMS, HUMAN, appHtml, escapeHtml, roundTitle, setItemIconListener } from './view';
+import { type UiState, DEV_ITEMS, HUMAN, PINK_TINT_MS, appHtml, escapeHtml, roundTitle, setItemIconListener } from './view';
 
 /** Сохранённая партия: состояние движка и внешний вид игроков за столом. */
 interface SavedTable {
@@ -185,6 +185,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     mouth: (seat, mouth, forward) => players.mouth(seat, mouth, forward),
     inhale: (seat, on) => players.inhale(seat, on),
     drunk: (seat, seconds) => players.drunk(seat, seconds),
+    wearOnHead: (seat, object, fits) => players.wearOnHead(seat, object, fits),
   };
   table.throwCardPoseOf = (seat) => players.throwCardPose(seat);
   table.throwReleaseIn = (seat) => players.throwReleaseIn(seat);
@@ -254,8 +255,17 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   setItemIconListener(() => render());
   /** Сколько предметов было у меня при прошлой перерисовке: новый предмет подсвечивает свою ячейку. */
   let lastItemCount = 0;
+  /** Сколько раз я уже надевал розовые очки в этом раунде: новые — розовый оттенок экрана. */
+  let lastGlasses = 0;
 
   function render(): void {
+    const glasses = ui.game?.items?.reveals.filter((reveal) => reveal.item === 'ITEM_PINK_GLASSES').length ?? 0;
+    if (glasses > lastGlasses) {
+      ui.pinkTint = performance.now();
+      setTimeout(render, PINK_TINT_MS + 50); // убрать оттенок, когда он погаснет
+    }
+    lastGlasses = glasses;
+    if (ui.pinkTint && performance.now() - ui.pinkTint > PINK_TINT_MS) ui.pinkTint = null;
     const count = ui.game?.items?.inventory[HUMAN]?.length ?? 0;
     if (count > lastItemCount) ui.itemFlash = { slot: count - 1, start: performance.now() };
     if (ui.itemFlash && performance.now() - ui.itemFlash.start > 1600) ui.itemFlash = null;

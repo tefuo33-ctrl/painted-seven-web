@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { type CharacterEvent, type Feeling, personalityOf } from './behavior';
-import { type Activity, type CardPose, Character, type Skin } from './character';
+import { type Activity, type CardPose, Character, type HeadFits, type Skin } from './character';
 export type { ShuffleStyle } from './character';
 import { type Stage } from './stage';
 import { FLOOR_Y, SEATS } from './table';
@@ -198,6 +198,11 @@ export class Players {
   }
 
   /** Выпил виски: на `seconds` секунд навеселе. */
+  /** Надеть предмет на голову персонажа (розовые очки); null — снять. false — персонажа нет. */
+  wearOnHead(seat: number, object: THREE.Object3D | null, fits: HeadFits | null): boolean {
+    return this.characters.get(seat)?.wearOnHead(object, fits) ?? false;
+  }
+
   drunk(seat: number, seconds: number): void {
     this.characters.get(seat)?.drunk(seconds);
   }

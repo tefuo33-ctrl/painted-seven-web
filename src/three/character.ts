@@ -33,6 +33,21 @@ function modelOf(skin: Skin): string {
   return FORCED_MODEL ?? (skin.model && /^[a-z0-9_]+$/.test(skin.model) ? skin.model : DEFAULT_MODEL);
 }
 
+/** Посадка предмета на голову (pink_glasses_fit.json): позиция, поворот (рад), масштаб в пространстве шарнира. */
+export interface HeadFit {
+  parent: string;
+  position: [number, number, number];
+  rotation: [number, number, number];
+  scale: [number, number, number];
+  /** Свои вещи персонажа, которые на это время прячутся (его очки). */
+  hide: string[];
+}
+export interface HeadFits {
+  socket: string;
+  default: HeadFit;
+  characters: Record<string, HeadFit>;
+}
+
 /** Высота бёдер над полом, когда персонаж сидит (м): на сиденье стула с небольшим утоплением. */
 const HIP_HEIGHT = 0.5;
 /** Высота шарнира бёдер у стоящего персонажа (м), если в описании модели нет hip_m. */
@@ -300,6 +315,15 @@ function mergeJoints(scene: THREE.Object3D, paint: Paint, solid = false, lips?: 
       joint.remove(node);
       if (!node.visible || COVERED_BODY.test(node.name)) continue;
       const item = node.name.slice(2, node.name.indexOf('__'));
+      if (item.includes('glasses')) {
+        // Свои очки — отдельным мешем (не в общий скелетный): их прячут, когда надеты розовые очки.
+        const own = mergeParts(
+          itemMeshes(node).map(({ mesh, matrix }) => bakePart(mesh, 0, paint).applyMatrix4(matrix)),
+          node.name,
+        );
+        if (own) joint.add(own);
+        continue;
+      }
       const layer = item.startsWith('jacket') || item.startsWith('hair') ? OUTER_LAYER : LAYERS[item] ?? 1;
       for (const { mesh, matrix } of itemMeshes(node)) {
         parts.push(bakePart(mesh, solid ? 0 : (OUTER_LAYER - layer) * LAYER_GAP, paint).applyMatrix4(matrix));
@@ -816,6 +840,10 @@ export class Character {
     this.mount();
   }
 
+  /** Пустышка с предметом на голове (розовые очки) и спрятанные на это время свои очки. */
+  private headSocket: THREE.Object3D | null = null;
+  private hiddenForHead: THREE.Object3D[] = [];
+
   /** Ключ собранной модели, которой сейчас пользуется персонаж (для освобождения кэша). */
   private outfitKey: string | null = null;
 
@@ -1212,6 +1240,40 @@ export class Character {
     forward.subVectors(mouth, forward).setY(0);
     if (forward.lengthSq() < 1e-8) forward.set(0, 0, -1).applyQuaternion(this.group.quaternion);
     forward.normalize();
+    return true;
+  }
+
+  /**
+   * Надеть предмет на голову (розовые очки): в пустышку HEAD_GLASSES_SOCKET на M_head, посадка — из
+   * `fits` по модели персонажа (pink_glasses_fit.json); свои очки персонажа на это время прячутся.
+   * null — снять. false — модели нет.
+   */
+  wearOnHead(object: THREE.Object3D | null, fits: HeadFits | null): boolean {
+    if (this.headSocket) {
+      this.headSocket.removeFromParent();
+      this.headSocket = null;
+    }
+    for (const mesh of this.hiddenForHead) mesh.visible = true;
+    this.hiddenForHead = [];
+    if (!object || !fits || !this.model) return object === null;
+    const fit = fits.characters[modelOf(this.skin)] ?? fits.default;
+    const parent = this.joints.get(fit.parent) ?? this.joints.get('M_head');
+    if (!parent) return false;
+    const socket = new THREE.Object3D();
+    socket.name = fits.socket || 'HEAD_GLASSES_SOCKET';
+    socket.position.fromArray(fit.position);
+    socket.rotation.set(fit.rotation[0], fit.rotation[1], fit.rotation[2]);
+    socket.scale.fromArray(fit.scale);
+    socket.add(object);
+    parent.add(socket);
+    this.headSocket = socket;
+    for (const name of fit.hide) {
+      const mesh = this.model.getObjectByName(name);
+      if (mesh?.visible) {
+        mesh.visible = false;
+        this.hiddenForHead.push(mesh);
+      }
+    }
     return true;
   }
 

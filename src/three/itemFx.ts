@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ItemId } from '../engine';
+import type { HeadFits } from './character';
 import { createLoader } from './loader';
 import { loadTemplate as loadGoldBar } from './goldBars';
 import { FELT_RADIUS, METRE, seatPoint } from './table';
@@ -27,6 +28,8 @@ export interface ItemActors {
   inhale(seat: number, on: boolean): void;
   /** Выпил: навеселе на `seconds` секунд. */
   drunk(seat: number, seconds: number): void;
+  /** Надеть предмет на голову персонажа (розовые очки); null — снять. false — персонажа нет. */
+  wearOnHead(seat: number, object: THREE.Object3D | null, fits: HeadFits | null): boolean;
 }
 
 /** Событие для показа: кто применил (место за столом), на кого, где 7♠ (конь — только применившему). */
@@ -103,6 +106,9 @@ const SPOT = 0.42;
 const FADE = 0.3;
 /** Сколько предмет стоит после конца анимации (с). */
 const HOLD = 0.8;
+/** Розовые очки на голове соперника: взять → надеть → осмотреться, потом ещё столько секунд в очках. */
+const GLASSES_SEQUENCE = ['PinkGlasses_PickUp', 'PinkGlasses_Wear', 'PinkGlasses_Inspect'];
+const GLASSES_WORN = 2.5;
 /** Конверт: сколько слитков кладут внутрь, с каким промежутком и за сколько каждый опускается (с). */
 const ENVELOPE_BARS = 3;
 const BAR_STAGGER = 0.3;
@@ -121,6 +127,8 @@ interface Live {
   queue?: { at: number; run: () => void }[];
   /** Материалы только этой копии (освободить, когда предмет уйдёт). */
   owned?: THREE.Material[];
+  /** Что сделать, когда показ закончился (снять очки с головы). */
+  onEnd?: () => void;
   /** Конверт: слитки, которые падают внутрь, и когда закрывать клапан (с от начала показа). */
   bars?: THREE.Mesh[];
   barsFrom?: number;
@@ -150,7 +158,7 @@ function itemMaterial(source: THREE.Material, item: ItemId): THREE.Material {
       standard.metalness = 0;
       if (!NO_DARKEN.has(item) && !standard.transparent) standard.color.multiplyScalar(0.8);
       // Стекло не пишет глубину: стенки бокала не закрывают друг друга и жидкость внутри.
-      if (standard.transparent && /glass|crystal/i.test(source.name)) standard.depthWrite = false;
+      if (standard.transparent && /glass|crystal|transparentpink/i.test(source.name)) standard.depthWrite = false;
       // Хрусталь бокалов прозрачнее: при 0,38 бокал был молочным и виски внутри не было видно.
       if (/crystal/i.test(source.name)) standard.opacity = Math.min(standard.opacity, 0.22);
     }
@@ -225,9 +233,72 @@ export class ItemFx {
   }
 
   /** Показать применение предмета. */
+  /** Посадка розовых очков на голову каждой модели персонажа (из 3D-сессии). */
+  private glassesFits: Promise<HeadFits | null> | null = null;
+
+  private loadGlassesFits(): Promise<HeadFits | null> {
+    this.glassesFits ??= fetch(`${import.meta.env.BASE_URL}models/items/pink_glasses_fit.json`)
+      .then((response) => (response.ok ? (response.json() as Promise<HeadFits>) : null))
+      .catch(() => null);
+    return this.glassesFits;
+  }
+
+  /**
+   * Розовые очки на голове соперника: модель в пустышке на M_head, анимации — относительно надетых очков.
+   * false — не вышло (персонажа или посадки нет): тогда очки показываются на столе, как раньше.
+   */
+  private async wearGlasses(show: ItemShow, gltf: GLTF): Promise<boolean> {
+    const fits = await this.loadGlassesFits();
+    const actors = this.actors;
+    if (!fits || !actors) return false;
+    const glasses = gltf.scene.getObjectByName('PinkGlasses_Root')?.clone(true);
+    if (!glasses) return false;
+    glasses.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = false;
+      mesh.material = itemMaterial(mesh.material as THREE.Material, show.item);
+      if ((mesh.material as THREE.Material).transparent) mesh.renderOrder = 2;
+    });
+    if (!actors.wearOnHead(show.seat, glasses, fits)) return false;
+    const mixer = new THREE.AnimationMixer(glasses);
+    const queue: { at: number; run: () => void }[] = [];
+    let duration = 0;
+    for (const name of GLASSES_SEQUENCE) {
+      const clip = THREE.AnimationClip.findByName(gltf.animations, name);
+      if (!clip) continue;
+      const action = mixer.clipAction(clip);
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true;
+      // Клипы двигают одни и те же части — каждый сменяет прошлый.
+      const start = (): void => {
+        mixer.stopAllAction();
+        action.play();
+      };
+      if (duration === 0) start();
+      else queue.push({ at: duration, run: start });
+      duration += clip.duration;
+    }
+    this.live.push({
+      root: new THREE.Group(), // на столе ничего нет: очки на голове
+      mixer,
+      left: duration + GLASSES_WORN,
+      age: 0,
+      leaving: 0,
+      queue,
+      onEnd: () => actors.wearOnHead(show.seat, null, null),
+    });
+    return true;
+  }
+
   play(show: ItemShow): void {
-    void this.load(show.item).then((gltf) => {
+    void this.load(show.item).then(async (gltf) => {
       if (!gltf) return;
+      if (show.item === 'ITEM_PINK_GLASSES') {
+        // Мой персонаж не виден (вид из-за стола): у меня — розовый оттенок экрана и цифры козырей.
+        if (show.seat === 0) return;
+        if (await this.wearGlasses(show, gltf)) return;
+      }
       const at = (show.item === 'ITEM_BLINDFOLD' || show.item === 'ITEM_CARD_PRESS') && show.targetSeat !== undefined ? show.targetSeat : show.seat;
       let position = this.spotFor(at);
       // Виски — между двумя игроками.
@@ -410,6 +481,7 @@ export class ItemFx {
       live.mixer.stopAllAction();
       live.root.removeFromParent();
       for (const material of live.owned ?? []) material.dispose();
+      live.onEnd?.();
       live.smoke?.dispose();
       if (live.hand) {
         this.actors?.reach(live.hand.seat, live.hand.side, null);

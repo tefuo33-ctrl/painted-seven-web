@@ -1354,6 +1354,42 @@ input[type='checkbox']:checked {
   height: 45px;
 }
 
+/* Розовые очки на мне: экран ненадолго розовеет (6 с: проявляется, держится, гаснет). */
+.pink-tint {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: radial-gradient(ellipse at center, rgba(255, 120, 190, 0.1) 40%, rgba(255, 90, 170, 0.26) 100%);
+  mix-blend-mode: screen;
+  pointer-events: none;
+  opacity: 0;
+  animation: pink-tint 6s ease-in-out forwards;
+}
+
+@keyframes pink-tint {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* Розовые очки: число козырей соперника на его табличке. */
+.plate-trumps {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 2px;
+  padding: 1px 6px;
+  color: #ffd6ec;
+  background: rgba(150, 30, 90, 0.75);
+  box-shadow: inset 0 0 0 2px #ff8cc8;
+}
+
+.plate-trumps.most {
+  color: var(--ui-gold-hi);
+  box-shadow: inset 0 0 0 2px var(--ui-gold-hi);
+}
+
 /* Шёлковая повязка на мне: тёмный экран с краями чёрной ткани; заказ доступен. */
 .blindfold-veil {
   position: absolute;
