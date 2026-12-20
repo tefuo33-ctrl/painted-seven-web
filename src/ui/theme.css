@@ -1377,7 +1377,7 @@ input[type='checkbox']:checked {
 .dev-items {
   position: absolute;
   left: 12px;
-  bottom: 12px;
+  bottom: calc(110px + env(safe-area-inset-bottom, 0px));
   z-index: 3;
   display: flex;
   flex-wrap: wrap;
@@ -1391,4 +1391,110 @@ input[type='checkbox']:checked {
 .dev-items b {
   width: 100%;
   color: #ff9a8a;
+}
+
+/* Три ячейки предметов — слева внизу. Пустая ячейка — тёмная рамка; в занятой — значок предмета
+   (снимок 3D-модели). Новый предмет ячейка подсвечивает золотом. */
+.item-slots {
+  position: absolute;
+  left: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.item-slot {
+  --n: 4px;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-ui);
+  color: var(--ui-cream);
+  background: radial-gradient(circle at 50% 45%, rgba(81, 50, 31, 0.95), rgba(30, 19, 12, 0.95) 70%);
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-bronze),
+    inset 0 0 0 7px rgba(20, 12, 6, 0.6);
+  clip-path: polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
+  cursor: pointer;
+}
+
+.item-slot.empty {
+  background: rgba(20, 12, 6, 0.8);
+  cursor: default;
+}
+
+button.item-slot:hover:not(:disabled) {
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-gold-hi),
+    inset 0 0 14px rgba(229, 168, 50, 0.4);
+}
+
+button.item-slot:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+button.item-slot:disabled {
+  cursor: not-allowed;
+}
+
+button.item-slot:disabled img {
+  filter: grayscale(0.4) brightness(0.75);
+}
+
+.item-slot img {
+  width: 60px;
+  height: 60px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.item-slot-name {
+  padding: 4px;
+  font-size: 12px;
+  line-height: 1.1;
+  text-align: center;
+}
+
+/* Новый предмет: ячейка вспыхивает золотом (1,6 с). */
+.item-slot.fresh {
+  animation: item-slot-fresh 1.6s ease-out both;
+}
+
+@keyframes item-slot-fresh {
+  0% { box-shadow: inset 0 0 0 3px var(--ui-edge), inset 0 0 0 5px #fff3dc, inset 0 0 30px rgba(255, 220, 140, 0.95); transform: scale(1.12); }
+  35% { transform: scale(1); }
+  100% { box-shadow: inset 0 0 0 3px var(--ui-edge), inset 0 0 0 5px var(--ui-bronze), inset 0 0 0 7px rgba(20, 12, 6, 0.6); }
+}
+
+@media (max-width: 700px) {
+  /* На телефоне — столбиком у левого края: в ряд ячейки задевали руку с картами. */
+  .item-slots {
+    flex-direction: column;
+    gap: 6px;
+    left: 8px;
+  }
+
+  .item-slot {
+    width: 54px;
+    height: 54px;
+  }
+
+  .item-slot img {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item-slot.fresh {
+    animation: none;
+  }
 }

@@ -244,6 +244,7 @@ export const en: Dictionary = {
   'item.unknown': 'Unknown item',
   'item.badPlayer': 'No such player',
   'item.notOwned': 'You do not have this item',
+  'item.inventoryFull': 'All three slots are full',
   'item.notNow': 'This item cannot be used now',
   'item.onePerRound': 'Only one item per round',
   'item.badTarget': 'Choose an opponent',

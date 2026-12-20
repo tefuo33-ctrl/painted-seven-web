@@ -68,7 +68,7 @@ import {
   setSoundScene,
   unlockSound,
 } from './sound';
-import { type UiState, DEV_ITEMS, HUMAN, appHtml, escapeHtml, roundTitle } from './view';
+import { type UiState, DEV_ITEMS, HUMAN, appHtml, escapeHtml, roundTitle, setItemIconListener } from './view';
 
 /** Сохранённая партия: состояние движка и внешний вид игроков за столом. */
 interface SavedTable {
@@ -242,7 +242,16 @@ export function startApp(root: HTMLElement, stage: Stage): void {
 
   // ---------- Отрисовка ----------
 
+  // Значок предмета дорисовался — перерисовать ячейки.
+  setItemIconListener(() => render());
+  /** Сколько предметов было у меня при прошлой перерисовке: новый предмет подсвечивает свою ячейку. */
+  let lastItemCount = 0;
+
   function render(): void {
+    const count = ui.game?.items?.inventory[HUMAN]?.length ?? 0;
+    if (count > lastItemCount) ui.itemFlash = { slot: count - 1, start: performance.now() };
+    if (ui.itemFlash && performance.now() - ui.itemFlash.start > 1600) ui.itemFlash = null;
+    lastItemCount = count;
     // Не сбиваем ввод: если человек печатает имя или код, поле сохраняет фокус и курсор.
     const focused = document.activeElement as HTMLInputElement | null;
     const focusKey = focused?.dataset?.profile ? 'profile' : focused?.dataset?.joinCode !== undefined ? 'join' : null;
@@ -1331,7 +1340,11 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         if (!DEV_ITEMS || !game) break;
         if (net) net.send({ t: 'devGiveItem', item: value });
         else {
-          giveItem(game, HUMAN, value as ItemId);
+          try {
+            giveItem(game, HUMAN, value as ItemId);
+          } catch (error) {
+            showNotice(tKey(error instanceof Error ? error.message : String(error)));
+          }
           render();
         }
         break;

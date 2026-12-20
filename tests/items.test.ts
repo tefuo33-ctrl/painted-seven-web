@@ -400,3 +400,14 @@ describe('Карточный пресс', () => {
     expect(state.items!.press[1]).toBe(false);
   });
 });
+
+describe('Ячейки предметов', () => {
+  it('больше трёх предметов у игрока быть не может', () => {
+    const state = game();
+    give(state, 0, 'ITEM_CIGAR');
+    give(state, 0, 'ITEM_MONOCLE');
+    give(state, 0, 'ITEM_ENVELOPE');
+    expect(() => give(state, 0, 'ITEM_WHISKEY')).toThrow('item.inventoryFull');
+    expect(state.items!.inventory[0]).toHaveLength(3);
+  });
+});

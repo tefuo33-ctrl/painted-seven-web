@@ -20,6 +20,9 @@ export const ITEM_IDS = [
 ] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
 
+/** Сколько предметов может быть у игрока одновременно (три ячейки в интерфейсе). */
+export const MAX_ITEMS = 3;
+
 /** Предметы, которые применяются на противника. */
 const TARGETED: ReadonlySet<ItemId> = new Set(['ITEM_BLINDFOLD', 'ITEM_WHISKEY', 'ITEM_MONOCLE', 'ITEM_CARD_PRESS']);
 
@@ -98,7 +101,9 @@ export function itemsOf(state: GameState): ItemsState {
 export function giveItem(state: GameState, player: number, item: ItemId): void {
   if (!ITEM_IDS.includes(item)) throw new Error('item.unknown');
   if (!Number.isInteger(player) || player < 0 || player >= playerCount(state)) throw new Error('item.badPlayer');
-  itemsOf(state).inventory[player].push(item);
+  const inventory = itemsOf(state).inventory[player];
+  if (inventory.length >= MAX_ITEMS) throw new Error('item.inventoryFull');
+  inventory.push(item);
 }
 
 /** Повязка действует на игрока сейчас: он ещё не заказал, свои карты ему не показываются. */

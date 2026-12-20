@@ -5,6 +5,7 @@ import {
   type GameState,
   type ItemId,
   ITEM_IDS,
+  MAX_ITEMS,
   isBidHidden,
   isBlindfolded,
   isPressed,
@@ -36,6 +37,7 @@ import { DEAL_SPEEDS, gfx, hex } from '../three/gfx';
 import { LOOKS, lookOf, skinGradient, skinPosition } from '../shared/skin';
 import type { Profile } from './profile';
 import { suitIconSvg } from './suitIcons';
+import { itemIcon } from '../three/itemIcons';
 
 export const HUMAN = 0;
 
@@ -69,6 +71,8 @@ export interface OnlineState {
 
 export interface UiState {
   screen: 'menu' | 'game' | 'lobby' | 'wardrobe';
+  /** Подсветка ячейки с только что полученным предметом (номер ячейки и когда началась). */
+  itemFlash?: { slot: number; start: number } | null;
   /** Игра с друзьями: состояние комнаты (null — играем одни против ботов). */
   online: OnlineState | null;
   /** Код комнаты, который человек вводит сам. */
@@ -436,21 +440,33 @@ function itemBadgesHtml(game: GameState, player: number): string {
   return badges.length ? `<span class="item-badges">${badges.join('')}</span>` : '';
 }
 
-/** Мои предметы — ряд кнопок (только если они есть). */
-function itemsBarHtml(game: GameState): string {
+/** Перерисовать интерфейс, когда дорисуется значок предмета (ставит app.ts). */
+let onIconReady: () => void = () => undefined;
+export function setItemIconListener(listener: () => void): void {
+  onIconReady = listener;
+}
+
+/**
+ * Три ячейки предметов слева внизу: в них появляются мои предметы (значок — снимок 3D-модели).
+ * Нажатие — применить (на противника и сигара — сначала окно выбора). Новый предмет ячейка подсвечивает.
+ */
+function itemSlotsHtml(ui: UiState, game: GameState): string {
   const inventory = game.items?.inventory[HUMAN] ?? [];
-  if (inventory.length === 0) return '';
   const opponent = HUMAN === 0 ? 1 : 0;
-  const buttons = [...new Set(inventory)]
-    .map((item) => {
-      const count = inventory.filter((i) => i === item).length;
-      // Доступность без выбранной цели: цель и направление выбираются потом.
-      const block = itemBlock(game, HUMAN, { item, target: needsTarget(item) ? opponent : undefined, option: 1 });
-      const usable = block === null || block === 'item.outOfRange' || block === 'item.badTarget';
-      return `<button class="btn small item-btn" data-action="item" data-value="${item}" ${usable ? '' : 'disabled'} title="${t(`item.${item}.about` as TextKey)}">${t(`item.${item}` as TextKey)}${count > 1 ? ` ×${count}` : ''}</button>`;
-    })
-    .join('');
-  return `<div class="items-bar">${buttons}</div>`;
+  const flash = ui.itemFlash;
+  const slots = Array.from({ length: MAX_ITEMS }, (_, slot) => {
+    const item = inventory[slot];
+    const fresh = flash && flash.slot === slot ? ` fresh" style="animation-delay:-${Math.round(performance.now() - flash.start)}ms` : '';
+    if (!item) return `<div class="item-slot empty${fresh}"></div>`;
+    // Доступность без выбранной цели: цель и направление выбираются потом.
+    const block = itemBlock(game, HUMAN, { item, target: needsTarget(item) ? opponent : undefined, option: 1 });
+    const usable = block === null || block === 'item.outOfRange' || block === 'item.badTarget';
+    const icon = itemIcon(item, () => onIconReady());
+    const name = t(`item.${item}` as TextKey);
+    const picture = icon ? `<img src="${icon}" alt="">` : `<span class="item-slot-name">${name}</span>`;
+    return `<button class="item-slot${fresh}" data-action="item" data-value="${item}" ${usable ? '' : 'disabled'} title="${name} — ${t(`item.${item}.about` as TextKey)}" aria-label="${name}">${picture}</button>`;
+  });
+  return `<div class="item-slots">${slots.join('')}</div>`;
 }
 
 /** Личные результаты предметов этого раунда (монокль, конь, очки) — видит только применивший. */
@@ -622,6 +638,7 @@ function hudHtml(ui: UiState, game: GameState): string {
     ${introHtml(ui)}
     ${topbarHtml(ui, game)}
     ${itemRevealsHtml(game)}
+    ${itemSlotsHtml(ui, game)}
     ${devItemsHtml()}
     ${cornerButtonsHtml(ui)}
     ${plates}
@@ -629,7 +646,6 @@ function hudHtml(ui: UiState, game: GameState): string {
       ${kicked}
       <p class="status-text${ui.notice ? ' notice' : ''}">${statusText(ui, game)}</p>
       <div class="actions">${actionsHtml(ui, game)}</div>
-      ${itemsBarHtml(game)}
       <div class="mine-row">
         ${plateHtml(game, HUMAN)}
         ${hasJoker ? `<span class="joker-badge">★ ${t('hud.joker')}</span>` : ''}

@@ -255,6 +255,7 @@ export const ru = {
   'item.unknown': 'Неизвестный предмет',
   'item.badPlayer': 'Нет такого игрока',
   'item.notOwned': 'У вас нет этого предмета',
+  'item.inventoryFull': 'Все три ячейки заняты',
   'item.notNow': 'Сейчас этот предмет применить нельзя',
   'item.onePerRound': 'В раунде можно применить только один предмет',
   'item.badTarget': 'Выберите противника',
