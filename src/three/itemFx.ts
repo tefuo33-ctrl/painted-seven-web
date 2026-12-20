@@ -44,6 +44,14 @@ const USE_ACTION: Record<ItemId, string> = {
 };
 
 /**
+ * Предметы, у которых применение — несколько анимаций подряд (каждая двигает свои части, поэтому
+ * прошлые остаются в последнем кадре: пробка лежит на столе, пока наливают и чокаются).
+ */
+const USE_SEQUENCE: Partial<Record<ItemId, string[]>> = {
+  ITEM_WHISKEY: ['Whiskey_Uncork', 'Whiskey_Pour', 'Whiskey_Toast'],
+};
+
+/**
  * Во сколько раз предмет крупнее настоящего. Модели и так крупные (конь 32 см, виски 41 см) и читаются
  * с обычной камеры; у своего места предмет ближе к камере и кажется больше.
  */
@@ -68,6 +76,8 @@ interface Live {
   left: number;
   age: number;
   leaving: number;
+  /** Анимации, которые ещё ждут своей очереди: когда начать (с от начала показа). */
+  queue?: { at: number; action: THREE.AnimationAction }[];
   /** Конверт: слитки, которые падают внутрь, и когда закрывать клапан (с от начала показа). */
   bars?: THREE.Mesh[];
   barsFrom?: number;
@@ -88,9 +98,14 @@ function itemMaterial(source: THREE.Material, item: ItemId): THREE.Material {
   if (!material) {
     const standard = source.clone() as THREE.MeshStandardMaterial;
     if (standard.isMeshStandardMaterial) {
-      standard.roughness = Math.max(standard.roughness, 0.85);
+      // Стекло и жидкость (прозрачные) не затемняем — иначе мутнеют; блик лампы приглушён меньше.
+      standard.roughness = Math.max(standard.roughness, standard.transparent ? 0.6 : 0.85);
       standard.metalness = 0;
-      if (!NO_DARKEN.has(item)) standard.color.multiplyScalar(0.8);
+      if (!NO_DARKEN.has(item) && !standard.transparent) standard.color.multiplyScalar(0.8);
+      // Стекло не пишет глубину: стенки бокала не закрывают друг друга и жидкость внутри.
+      if (standard.transparent && /glass|crystal/i.test(source.name)) standard.depthWrite = false;
+      // Хрусталь бокалов прозрачнее: при 0,38 бокал был молочным и виски внутри не было видно.
+      if (/crystal/i.test(source.name)) standard.opacity = Math.min(standard.opacity, 0.22);
     }
     material = standard;
     MATERIALS.set(source.uuid, material);
@@ -142,6 +157,8 @@ export class ItemFx {
         // Матово и чуть темнее: светлые кубики (стекло, золото, ткань) под лампой над столом
         // засвечивались в слепящее пятно.
         mesh.material = itemMaterial(mesh.material as THREE.Material, show.item);
+        // Прозрачные: сначала жидкость, потом стекло вокруг неё.
+        if ((mesh.material as THREE.Material).transparent) mesh.renderOrder = /liquid|stream/i.test((mesh.material as THREE.Material).name) ? 1 : 2;
       });
       root.add(model);
       root.position.copy(position);
@@ -150,16 +167,21 @@ export class ItemFx {
       root.lookAt(new THREE.Vector3(0, position.y, 0));
       this.group.add(root);
       const mixer = new THREE.AnimationMixer(model);
-      const clip = THREE.AnimationClip.findByName(gltf.animations, USE_ACTION[show.item]);
-      let duration = 2;
-      if (clip) {
+      const clips = (USE_SEQUENCE[show.item] ?? [USE_ACTION[show.item]])
+        .map((name) => THREE.AnimationClip.findByName(gltf.animations, name))
+        .filter((clip): clip is THREE.AnimationClip => !!clip);
+      const queue: { at: number; action: THREE.AnimationAction }[] = [];
+      let duration = 0;
+      for (const clip of clips) {
         const action = mixer.clipAction(clip);
         action.setLoop(THREE.LoopOnce, 1);
         action.clampWhenFinished = true;
-        action.play();
-        duration = clip.duration;
+        if (duration === 0) action.play();
+        else queue.push({ at: duration, action });
+        duration += clip.duration;
       }
-      const live: Live = { root, mixer, left: show.item === 'ITEM_ENVELOPE' ? Infinity : duration + HOLD, age: 0, leaving: 0 };
+      if (clips.length === 0) duration = 2;
+      const live: Live = { root, mixer, left: show.item === 'ITEM_ENVELOPE' ? Infinity : duration + HOLD, age: 0, leaving: 0, queue };
       if (show.item === 'ITEM_CHESS_KNIGHT' && show.ownerSeat !== undefined && show.ownerSeat !== null && show.ownerSeat !== show.seat) {
         live.from = position.clone();
         live.to = this.spotFor(show.ownerSeat);
@@ -211,6 +233,7 @@ export class ItemFx {
     for (const live of this.live) {
       live.mixer.update(delta);
       live.age += delta;
+      while (live.queue?.length && live.age >= live.queue[0].at) live.queue.shift()!.action.play();
       live.left -= delta;
       if (live.bars && live.barsFrom !== undefined) {
         // Слитки сверху опускаются в открытый конверт и пропадают в кармане.
