@@ -178,6 +178,14 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     return position ? { position } : null;
   };
   table.throwPalm = (seat) => players.palmPosition(seat);
+  // Сигару персонаж берёт в свободную руку и затягивается; после виски оба выпивших навеселе.
+  table.itemActors = {
+    freeSide: (seat) => players.freeSide(seat),
+    reach: (seat, side, target) => players.reach(seat, side, target),
+    mouth: (seat, mouth, forward) => players.mouth(seat, mouth, forward),
+    inhale: (seat, on) => players.inhale(seat, on),
+    drunk: (seat, seconds) => players.drunk(seat, seconds),
+  };
   table.throwCardPoseOf = (seat) => players.throwCardPose(seat);
   table.throwReleaseIn = (seat) => players.throwReleaseIn(seat);
   // Шлепок карты о стол — когда она на самом деле легла (у джокера свой звук), а не по таймеру.

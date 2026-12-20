@@ -177,6 +177,31 @@ export class Players {
     for (const [seat, character] of this.characters) character.setEmpty(seats.has(seat));
   }
 
+  /** Рука персонажа, свободная от карт (null — на месте никого). */
+  freeSide(seat: number): 'L' | 'R' | null {
+    return this.characters.get(seat)?.freeSide ?? null;
+  }
+
+  /** Рука персонажа тянется к точке (мир) — каждый кадр, пока держит предмет; null — отпустить. */
+  reach(seat: number, side: 'L' | 'R', target: THREE.Vector3 | null): void {
+    this.characters.get(seat)?.reach(side, target);
+  }
+
+  /** Рот персонажа и куда смотрит лицо (мир). false — персонажа нет или модель ещё грузится. */
+  mouth(seat: number, mouth: THREE.Vector3, forward: THREE.Vector3): boolean {
+    return this.characters.get(seat)?.mouth(mouth, forward) ?? false;
+  }
+
+  /** Затягивается сигарой: глаза прикрыты. */
+  inhale(seat: number, on: boolean): void {
+    this.characters.get(seat)?.setInhale(on);
+  }
+
+  /** Выпил виски: на `seconds` секунд навеселе. */
+  drunk(seat: number, seconds: number): void {
+    this.characters.get(seat)?.drunk(seconds);
+  }
+
   nod(seat: number): void {
     this.characters.get(seat)?.nod();
   }

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { type Card, type JokerEffect, type Suit, cardLabel, isJoker } from '../engine';
 import { SuitEffect } from './suitEffect';
-import { ItemFx, type ItemShow } from './itemFx';
+import { type ItemActors, ItemFx, type ItemShow } from './itemFx';
 import { CARD_H, CARD_SIZE, CARD_T, CARD_W, Card3D, type MoveOptions, type Pose, type PoseSource } from './card3d';
 import { THROW_RELEASE, THROW_SPEED } from './character';
 import { GoldBars } from './goldBars';
@@ -164,6 +164,10 @@ export class TableView {
   fanPoseOf: (seat: number, index: number, count: number) => Pose | null = () => null;
   /** Ладонь бросающей руки соперника (карта при броске сначала в ней). */
   throwPalm: (seat: number) => THREE.Vector3 | null = () => null;
+  /** Персонажи для предметов: сигару берут в руку и затягиваются, после виски — навеселе. */
+  set itemActors(actors: ItemActors | null) {
+    this.itemFx.actors = actors;
+  }
   /** Бросаемая карта целиком (место и поворот) в кисти-кольце бросающего; null — считать по throwPalm. */
   throwCardPoseOf: (seat: number) => Pose | null = () => null;
   /** Через сколько секунд анимации карта вылетит из руки (null — неизвестно: держим по часам). */

@@ -667,6 +667,11 @@ const CLIPS: Clip[] = [...POSE_NAMES, 'pose_loser', 'gesture_scratch', 'throw_r'
 const PALM_R = new THREE.Vector3(0.02, -0.045, 0.01);
 const PALM_L = new THREE.Vector3(-0.02, -0.045, 0.01);
 
+/** Суставы, к которым код добавляет поворот поверх анимации (корпус, IK рук) — каждый кадр от позы клипа. */
+const ARM_RESTORE = ['M_torso', 'M_upperarm_R', 'M_upperarm_L', 'M_forearm_R', 'M_forearm_L'];
+/** Общая геометрия румянца (одна на всех). */
+let blushBox: THREE.BoxGeometry | null = null;
+
 const WORK_HEAD: Record<Exclude<Activity, null>, number> = {
   shuffle_riffle: 0.3,
   shuffle_overhand: 0.2,
@@ -755,6 +760,38 @@ export class Character {
   private empty = false;
   private emptyPose: Empty = EMPTY_POSES[Math.floor(Math.random() * EMPTY_POSES.length)];
   private poseLeft = 18 + Math.random() * 22;
+  /**
+   * Предмет в руке (сигара): свободная от карт рука тянется к точке `reach` (мир) — плечо и локоть
+   * поворачиваются поверх анимации (IK из двух костей). Вес плавно растёт и гаснет.
+   */
+  private reachSide: 'L' | 'R' = 'L';
+  private reachTarget = new THREE.Vector3();
+  private reachWant = false;
+  private reachWeight = 0;
+  /** Затяжка: глаза прикрыты (0…1, плавно). */
+  private inhaleWant = false;
+  private inhale = 0;
+  /** «Навеселе» после виски: сколько секунд осталось и на сколько всего. */
+  private drunkLeft = 0;
+  private drunkTotal = 0;
+  /** Румянец на щеках (два розовых плоских кубика у головы), создаётся при первом виски. */
+  private blush: THREE.Mesh[] = [];
+  private blushMaterial: THREE.MeshBasicMaterial | null = null;
+  /** Рот: деталь «рот» спокойного лица и середина её кубиков (в её системе координат). */
+  private mouthMesh: THREE.Mesh | null = null;
+  private mouthLocal = new THREE.Vector3();
+  // Временные объекты IK и рта (каждый кадр ничего не создаём).
+  private ikA = new THREE.Vector3();
+  private ikB = new THREE.Vector3();
+  private ikC = new THREE.Vector3();
+  private ikT = new THREE.Vector3();
+  private ikDir = new THREE.Vector3();
+  private ikPole = new THREE.Vector3();
+  private ikWant = new THREE.Vector3();
+  private ikQ = new THREE.Quaternion();
+  private ikQ2 = new THREE.Quaternion();
+  private ikParent = new THREE.Quaternion();
+  private ikFrom = new THREE.Quaternion();
 
   private seated: boolean;
   private skin: Skin;
@@ -797,6 +834,9 @@ export class Character {
     }
     if (this.outfitKey) releaseOutfit(this.outfitKey);
     this.outfitKey = null;
+    this.blushMaterial?.dispose();
+    this.blushMaterial = null;
+    this.blush = [];
   }
 
   /** Поставить модель с текущей внешностью (после загрузки или смены костюма). */
@@ -886,6 +926,14 @@ export class Character {
         this.actions.set(name, action);
       }
       this.torsoY = this.joint('M_torso').position.y;
+      // Рот — середина детали «рот» спокойного лица (дым выдоха выходит отсюда).
+      this.mouthMesh = this.faces.get('neutral')?.mouth ?? null;
+      if (this.mouthMesh) {
+        this.mouthMesh.geometry.computeBoundingBox();
+        this.mouthMesh.geometry.boundingBox!.getCenter(this.mouthLocal);
+      }
+      for (const cheek of this.blush) cheek.removeFromParent();
+      this.blush = [];
       this.shownFace = {};
       this.faceFeeling = null;
     });
@@ -960,7 +1008,13 @@ export class Character {
     this.browLift += (look.browRaise - this.browLift) * (1 - Math.exp(-10 * delta));
     if (brow) brow.position.y = this.faceHome.get(brow)!.y + this.browLift * 0.01;
     // Глаза: прищур и моргание — сжимаем по высоте вокруг середины глаз.
-    if (eyes) eyes.scale.y = 1 - 0.85 * Math.max(mind.blink, look.squint * 0.6);
+    if (eyes) eyes.scale.y = 1 - 0.85 * Math.max(mind.blink, look.squint * 0.6, this.lids);
+  }
+
+  /** Веки: прикрыты при затяжке; навеселе — тяжёлые и медленно моргают. */
+  private lidsNow = 0;
+  private get lids(): number {
+    return this.lidsNow;
   }
 
   /** Повернуть голову к точке (в координатах сцены). */
@@ -1133,6 +1187,125 @@ export class Character {
     return { position, quaternion, scale: g.cardScale };
   }
 
+  /** Рука, свободная от карт в нынешней позе (ею берут сигару). */
+  get freeSide(): 'L' | 'R' {
+    return SIT_POSES[this.losing ? 'pose_loser' : this.sitPose] === 'L' ? 'R' : 'L';
+  }
+
+  /**
+   * Рука `side` тянется кистью к точке `target` (мир) — или возвращается в позу (null). Звать каждый
+   * кадр, пока предмет в руке: точка берётся из предмета (Cigar_Grip), рука следует за ним.
+   */
+  reach(side: 'L' | 'R', target: THREE.Vector3 | null): void {
+    this.reachWant = target !== null;
+    if (!target) return;
+    if (side !== this.reachSide && this.reachWeight > 0.02) return; // другая рука ещё не вернулась
+    this.reachSide = side;
+    this.reachTarget.copy(target);
+  }
+
+  /** Середина рта (мир) в `mouth` и куда смотрит лицо (мир, по горизонтали) в `forward`. false — модели нет. */
+  mouth(mouth: THREE.Vector3, forward: THREE.Vector3): boolean {
+    if (!this.mouthMesh) return false;
+    this.mouthMesh.localToWorld(mouth.copy(this.mouthLocal));
+    this.joint('M_head').getWorldPosition(forward);
+    forward.subVectors(mouth, forward).setY(0);
+    if (forward.lengthSq() < 1e-8) forward.set(0, 0, -1).applyQuaternion(this.group.quaternion);
+    forward.normalize();
+    return true;
+  }
+
+  /** Затягивается: глаза прикрыты. */
+  setInhale(on: boolean): void {
+    this.inhaleWant = on;
+  }
+
+  /** Выпил виски: на `seconds` секунд «навеселе» — покачивается, веки тяжёлые, румянец. Проходит сам. */
+  drunk(seconds: number): void {
+    this.drunkTotal = Math.max(seconds, this.drunkLeft);
+    this.drunkLeft = this.drunkTotal;
+    if (this.blush.length === 0) this.makeBlush();
+  }
+
+  /** Насколько сейчас навеселе (0…1): быстро набирается, к концу плавно проходит. */
+  private get tipsy(): number {
+    if (this.drunkLeft <= 0) return 0;
+    const passed = this.drunkTotal - this.drunkLeft;
+    const k = Math.min(1, passed / 1.2, this.drunkLeft / 2.5);
+    return k * k * (3 - 2 * k);
+  }
+
+  /** Два розовых плоских кубика на щеках: дети головы, повёрнуты лицом вперёд. */
+  private makeBlush(): void {
+    const head = this.joints.get('M_head');
+    if (!head || !this.mouthMesh) return;
+    this.root.updateMatrixWorld(true);
+    blushBox ??= new THREE.BoxGeometry(0.03, 0.016, 0.006);
+    this.blushMaterial ??= new THREE.MeshBasicMaterial({ color: 0xe0606a, transparent: true, opacity: 0, depthWrite: false });
+    const mouth = this.mouthMesh.localToWorld(this.ikA.copy(this.mouthLocal));
+    // Оси модели в мире: вправо (x), вверх (y), вперёд (z) — у модели метры, масштаб root.
+    const metre = this.root.getWorldScale(this.scaleTemp).x;
+    this.root.getWorldQuaternion(this.ikQ);
+    head.getWorldQuaternion(this.ikQ2);
+    for (const sign of [-1, 1]) {
+      const cheek = new THREE.Mesh(blushBox, this.blushMaterial);
+      const world = this.ikB.set(sign * 0.034, 0.02, 0.004).multiplyScalar(metre).applyQuaternion(this.ikQ).add(mouth);
+      cheek.position.copy(head.worldToLocal(world));
+      cheek.quaternion.copy(this.ikQ2).invert().multiply(this.ikQ);
+      cheek.renderOrder = 2;
+      cheek.visible = false;
+      head.add(cheek);
+      this.blush.push(cheek);
+    }
+  }
+
+  /**
+   * IK из двух костей: плечо и локоть поворачиваются так, чтобы кисть пришла в `target` (мир), локоть
+   * смотрит вниз и наружу. Вес — доля поворота поверх анимации (0 — поза клипа, 1 — точно к цели).
+   */
+  private solveReach(side: 'L' | 'R', target: THREE.Vector3, weight: number): void {
+    const upper = this.joints.get(`M_upperarm_${side}`);
+    const fore = this.joints.get(`M_forearm_${side}`);
+    const hand = this.joints.get(`M_hand_${side}`);
+    if (!upper || !fore || !hand) return;
+    this.root.updateMatrixWorld(true);
+    const a = upper.getWorldPosition(this.ikA);
+    const b = fore.getWorldPosition(this.ikB);
+    const c = hand.getWorldPosition(this.ikC);
+    const l1 = a.distanceTo(b);
+    const l2 = b.distanceTo(c);
+    const t = this.ikT.copy(target);
+    const dir = this.ikDir.subVectors(t, a);
+    const d = THREE.MathUtils.clamp(dir.length(), Math.abs(l1 - l2) + 1e-4, (l1 + l2) * 0.995);
+    dir.normalize();
+    // Локоть — вниз и наружу (от середины корпуса).
+    this.joint('M_torso').getWorldPosition(this.ikPole);
+    const pole = this.ikPole.subVectors(a, this.ikPole).setY(0).normalize().multiplyScalar(0.6);
+    pole.y -= 1;
+    pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+    const cos = THREE.MathUtils.clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
+    const elbow = this.ikWant.copy(a).addScaledVector(dir, l1 * cos).addScaledVector(pole, l1 * Math.sqrt(1 - cos * cos));
+    // Плечо: локоть — в нужную точку.
+    this.turnBone(upper, b.sub(a).normalize(), elbow.sub(a).normalize(), weight);
+    upper.updateMatrixWorld(true);
+    // Локоть: кисть — в цель (на нужном расстоянии от плеча).
+    fore.getWorldPosition(this.ikB);
+    hand.getWorldPosition(this.ikC);
+    const wrist = this.ikWant.copy(a).addScaledVector(dir, d);
+    this.turnBone(fore, this.ikC.sub(this.ikB).normalize(), wrist.sub(this.ikB).normalize(), weight);
+  }
+
+  /** Повернуть кость так, чтобы её направление `from` (мир) стало `to`, с долей `weight`. */
+  private turnBone(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3, weight: number): void {
+    const turn = this.ikQ.setFromUnitVectors(from, to);
+    bone.parent!.getWorldQuaternion(this.ikParent);
+    bone.getWorldQuaternion(this.ikQ2);
+    // Новый мировой поворот → в систему родителя.
+    const local = this.ikQ2.premultiply(turn).premultiply(this.ikParent.invert());
+    this.ikFrom.copy(bone.quaternion);
+    bone.quaternion.copy(this.ikFrom.slerp(local, weight));
+  }
+
   /** Кивок (взял взятку). */
   nod(): void {
     this.behavior.nod();
@@ -1193,6 +1366,12 @@ export class Character {
     const mind = this.behavior.update(delta);
     this.mind = mind;
     const thinking = mind.feeling === 'thinking' && mind.gaze.kind === 'cards';
+    if (this.drunkLeft > 0) this.drunkLeft = Math.max(0, this.drunkLeft - delta);
+    const tipsy = this.tipsy;
+    this.inhale += ((this.inhaleWant ? 1 : 0) - this.inhale) * (1 - Math.exp(-8 * delta));
+    // Навеселе: веки наполовину опущены и раз в ~2.6 с медленно закрываются почти до конца.
+    const slowBlink = tipsy > 0 ? Math.max(0, Math.sin(t * 2.4) - 0.75) * 4 * 0.45 : 0;
+    this.lidsNow = Math.max(this.inhale * 0.7, tipsy * (0.45 + slowBlink));
     this.updateFace(mind, delta);
 
     // Руки и пальцы — анимации из Blender; какая из них сейчас нужна — плавно набирает вес.
@@ -1225,7 +1404,7 @@ export class Character {
     }
     for (const [name, quaternion] of this.animated) this.joint(name).quaternion.copy(quaternion);
     this.mixer?.update(delta);
-    for (const name of ['M_torso', 'M_upperarm_R']) {
+    for (const name of ARM_RESTORE) {
       const saved = this.animated.get(name) ?? new THREE.Quaternion();
       this.animated.set(name, saved.copy(this.joint(name).quaternion));
     }
@@ -1253,8 +1432,21 @@ export class Character {
     const yaw = this.activity || mind.gaze.kind === 'table' ? 0 : mind.gaze.kind === 'cards' ? cardsYaw : this.targetYaw;
     const nod = mind.nod + Math.sin(t * 0.7) * 0.02;
     head.rotation.y += (headRest.y + yaw + mind.shake - head.rotation.y) * (1 - Math.exp(-3.2 * tempo * delta));
-    head.rotation.x += (headRest.x + this.lean.head + nod - head.rotation.x) * k;
-    head.rotation.z += (headRest.z + this.lean.tilt + Math.sin(t * 0.43) * 0.02 - head.rotation.z) * k;
+    // Навеселе: голова качается вслед за корпусом (с отставанием, сильнее) и чуть свешивается вперёд.
+    // Это цель плавного движения головы, а не добавка за кадр — иначе наклон копился бы.
+    const drunkRoll = tipsy > 0 ? Math.sin(t * 1.15 - 0.9) * 0.14 * tipsy : 0;
+    const drunkDroop = tipsy > 0 ? (0.12 + Math.sin(t * 0.6) * 0.04) * tipsy : 0;
+    head.rotation.x += (headRest.x + this.lean.head + nod + drunkDroop - head.rotation.x) * k;
+    head.rotation.z += (headRest.z + this.lean.tilt + Math.sin(t * 0.43) * 0.02 + drunkRoll - head.rotation.z) * k;
+    if (tipsy > 0) {
+      // Навеселе: корпус медленно качается из стороны в сторону (корпус каждый кадр от позы клипа).
+      torso.rotation.z += Math.sin(t * 1.15) * 0.075 * tipsy;
+      torso.rotation.x += Math.sin(t * 0.8 + 1) * 0.025 * tipsy;
+    }
+    if (this.blushMaterial) {
+      this.blushMaterial.opacity = 0.6 * tipsy;
+      for (const cheek of this.blush) cheek.visible = tipsy > 0.01;
+    }
 
     // Веер карт — в ладони той руки, что держит карты (в жесте — в правой), или между ладонями.
     // При броске свободной рукой веер остаётся в держащей руке; при прежнем броске — в бросающей.
@@ -1270,5 +1462,10 @@ export class Character {
     // Веер всегда в одном кулаке; кто держит обеими (проигрывающий) — в правом, левая рядом.
     this.fanSide = holds === 'L' ? 'L' : 'R';
     this.handAnchor.position.copy(this.fanSide === 'L' ? left : right);
+
+    // Предмет в руке: рука тянется к нему поверх позы (вход ~0.35 с, выход ~0.5 с).
+    this.reachWeight += ((this.reachWant ? 1 : 0) - this.reachWeight) * (1 - Math.exp(-(this.reachWant ? 9 : 6) * delta));
+    if (this.reachWeight > 0.005) this.solveReach(this.reachSide, this.reachTarget, this.reachWeight);
+    else this.reachWeight = 0;
   }
 }
