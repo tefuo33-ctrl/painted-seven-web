@@ -447,17 +447,17 @@ export function setItemIconListener(listener: () => void): void {
 }
 
 /**
- * Три ячейки предметов слева внизу: в них появляются мои предметы (значок — снимок 3D-модели).
- * Нажатие — применить (на противника и сигара — сначала окно выбора). Новый предмет ячейка подсвечивает.
+ * Ячейки предметов слева внизу — по одной на каждый мой предмет (до трёх): нет предметов — нет и ячеек;
+ * новый предмет — новая ячейка, она вспыхивает. Значок — снимок 3D-модели. Нажатие — применить
+ * (на противника и сигара — сначала окно выбора).
  */
 function itemSlotsHtml(ui: UiState, game: GameState): string {
-  const inventory = game.items?.inventory[HUMAN] ?? [];
+  const inventory = (game.items?.inventory[HUMAN] ?? []).slice(0, MAX_ITEMS);
+  if (inventory.length === 0) return '';
   const opponent = HUMAN === 0 ? 1 : 0;
   const flash = ui.itemFlash;
-  const slots = Array.from({ length: MAX_ITEMS }, (_, slot) => {
-    const item = inventory[slot];
+  const slots = inventory.map((item, slot) => {
     const fresh = flash && flash.slot === slot ? ` fresh" style="animation-delay:-${Math.round(performance.now() - flash.start)}ms` : '';
-    if (!item) return `<div class="item-slot empty${fresh}"></div>`;
     // Доступность без выбранной цели: цель и направление выбираются потом.
     const block = itemBlock(game, HUMAN, { item, target: needsTarget(item) ? opponent : undefined, option: 1 });
     const usable = block === null || block === 'item.outOfRange' || block === 'item.badTarget';
