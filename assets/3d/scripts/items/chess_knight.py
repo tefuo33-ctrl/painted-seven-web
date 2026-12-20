@@ -107,7 +107,8 @@ def knight():
     for z in range(6, 19):
         xmin = PROFILE[z][0]
         for y in (0, 1):
-            c[(xmin - 1, y, Z + z)] = ("Black Brown", tone(BLACK_BROWN, xmin, y, z))
+            for dx in (1, 2):                       # грива торчит на 2 кубика (Тим: на 1 длиннее)
+                c[(xmin - dx, y, Z + z)] = ("Black Brown", tone(BLACK_BROWN, xmin - dx, y, z))
     # уши: по одному с каждой стороны, торчат вверх и чуть назад
     for (x, z) in ((-1, 19), (0, 19), (-1, 20), (0, 20), (-1, 21)):
         c[(x, 2, Z + z)] = ("Dark Wood", tone(DARK_WOOD, x, 2, z))
