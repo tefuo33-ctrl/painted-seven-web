@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ItemId } from '../engine';
 import { createLoader } from './loader';
+import { loadTemplate as loadGoldBar } from './goldBars';
 import { FELT_RADIUS, METRE, seatPoint } from './table';
 
 /** Событие для показа: кто применил (место за столом), на кого, где 7♠ (конь — только применившему). */
@@ -53,6 +54,12 @@ const SPOT = 0.42;
 const FADE = 0.3;
 /** Сколько предмет стоит после конца анимации (с). */
 const HOLD = 0.8;
+/** Конверт: сколько слитков кладут внутрь, с каким промежутком и за сколько каждый опускается (с). */
+const ENVELOPE_BARS = 3;
+const BAR_STAGGER = 0.3;
+const BAR_DROP = 0.45;
+/** Слиток в конверте — той же величины, что на столе (9,3 см); модель конверта в метрах. */
+const BAR_IN_ENVELOPE = 1.2;
 
 interface Live {
   root: THREE.Group;
@@ -61,6 +68,11 @@ interface Live {
   left: number;
   age: number;
   leaving: number;
+  /** Конверт: слитки, которые падают внутрь, и когда закрывать клапан (с от начала показа). */
+  bars?: THREE.Mesh[];
+  barsFrom?: number;
+  closeAt?: number;
+  closeClip?: THREE.AnimationClip | null;
   /** Конь: куда перебраться к концу прыжков. */
   from?: THREE.Vector3;
   to?: THREE.Vector3;
@@ -69,14 +81,16 @@ interface Live {
 
 /** Общий матовый материал на каждый материал модели (цвет — в вершинах). */
 const MATERIALS = new Map<string, THREE.Material>();
-function itemMaterial(source: THREE.Material): THREE.Material {
+/** Предметы и так тёмные — их не затемняем (конь почти чёрный, затемнённый терялся на сукне). */
+const NO_DARKEN = new Set<ItemId>(['ITEM_CHESS_KNIGHT']);
+function itemMaterial(source: THREE.Material, item: ItemId): THREE.Material {
   let material = MATERIALS.get(source.uuid);
   if (!material) {
     const standard = source.clone() as THREE.MeshStandardMaterial;
     if (standard.isMeshStandardMaterial) {
       standard.roughness = Math.max(standard.roughness, 0.85);
       standard.metalness = 0;
-      standard.color.multiplyScalar(0.8);
+      if (!NO_DARKEN.has(item)) standard.color.multiplyScalar(0.8);
     }
     material = standard;
     MATERIALS.set(source.uuid, material);
@@ -127,7 +141,7 @@ export class ItemFx {
         mesh.receiveShadow = false;
         // Матово и чуть темнее: светлые кубики (стекло, золото, ткань) под лампой над столом
         // засвечивались в слепящее пятно.
-        mesh.material = itemMaterial(mesh.material as THREE.Material);
+        mesh.material = itemMaterial(mesh.material as THREE.Material, show.item);
       });
       root.add(model);
       root.position.copy(position);
@@ -154,6 +168,20 @@ export class ItemFx {
       if (show.item === 'ITEM_ENVELOPE') {
         this.envelopes.get(show.seat)?.root.removeFromParent();
         this.envelopes.set(show.seat, live);
+        // Открыть → положить слитки → закрыть. Слитков всегда три: настоящее число выдало бы скрытый заказ.
+        live.barsFrom = duration;
+        live.closeAt = duration + ENVELOPE_BARS * BAR_STAGGER + BAR_DROP;
+        live.closeClip = THREE.AnimationClip.findByName(gltf.animations, 'Envelope_Close');
+        void loadGoldBar().then((template) => {
+          if (!template) return;
+          live.bars = Array.from({ length: ENVELOPE_BARS }, () => {
+            const bar = template.clone();
+            bar.scale.setScalar(BAR_IN_ENVELOPE);
+            bar.visible = false;
+            model.add(bar);
+            return bar;
+          });
+        });
       }
       this.live.push(live);
     });
@@ -164,6 +192,7 @@ export class ItemFx {
     for (const [seat, live] of this.envelopes) {
       if (stillHidden.includes(seat)) continue;
       this.envelopes.delete(seat);
+      live.closeAt = undefined; // раскрыли раньше, чем конверт закрылся — сразу открываем
       void this.load('ITEM_ENVELOPE').then((gltf) => {
         const clip = gltf && THREE.AnimationClip.findByName(gltf.animations, 'Envelope_Reveal');
         live.mixer.stopAllAction();
@@ -183,6 +212,28 @@ export class ItemFx {
       live.mixer.update(delta);
       live.age += delta;
       live.left -= delta;
+      if (live.bars && live.barsFrom !== undefined) {
+        // Слитки сверху опускаются в открытый конверт и пропадают в кармане.
+        live.bars.forEach((bar, i) => {
+          const k = (live.age - live.barsFrom! - i * BAR_STAGGER) / BAR_DROP;
+          bar.visible = k > 0 && k < 1;
+          if (!bar.visible) return;
+          const t = k * k;
+          bar.position.set((i - 1) * 0.025, 0.14 - 0.12 * t, 0.01);
+          bar.rotation.set(0, (i - 1) * 0.3, 0);
+          bar.scale.setScalar(BAR_IN_ENVELOPE * (k < 0.75 ? 1 : 1 - (k - 0.75) / 0.25));
+        });
+      }
+      if (live.closeAt !== undefined && live.age >= live.closeAt) {
+        live.closeAt = undefined;
+        if (live.closeClip) {
+          live.mixer.stopAllAction();
+          const action = live.mixer.clipAction(live.closeClip);
+          action.setLoop(THREE.LoopOnce, 1);
+          action.clampWhenFinished = true;
+          action.play();
+        }
+      }
       if (live.from && live.to && live.travel) {
         // Конь перебирается к владельцу 7♠ за время своих прыжков.
         const k = Math.min(1, live.age / live.travel);

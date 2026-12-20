@@ -51,7 +51,8 @@ interface Bar {
 
 let template: Promise<THREE.Mesh | null> | null = null;
 
-function loadTemplate(): Promise<THREE.Mesh | null> {
+/** Модель слитка (общая; клонировать). Нужна и конверту: слитки кладут внутрь. */
+export function loadTemplate(): Promise<THREE.Mesh | null> {
   if (!template) {
     template = createLoader()
       .loadAsync(MODEL_URL)
