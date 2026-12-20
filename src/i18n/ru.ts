@@ -67,6 +67,7 @@ export const ru = {
   'settings.sfxVolume': 'Громкость эффектов',
   'settings.quality': 'Качество графики',
   'settings.quality.high': 'Высокое',
+  'settings.quality.medium': 'Среднее',
   'settings.quality.low': 'Низкое (для слабых телефонов)',
   'settings.sharpness': 'Чёткость',
   'settings.sharpness.full': 'Полная',

@@ -63,6 +63,7 @@ export const en: Dictionary = {
   'settings.sfxVolume': 'SFX volume',
   'settings.quality': 'Graphics quality',
   'settings.quality.high': 'High',
+  'settings.quality.medium': 'Medium',
   'settings.quality.low': 'Low (for slower phones)',
   'settings.sharpness': 'Sharpness',
   'settings.sharpness.full': 'Full',

@@ -7,16 +7,24 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { CameraDirector } from './cameraDirector';
-import { gfx, updateSnap } from './gfx';
+import { QUALITY, gfx, updateSnap } from './gfx';
 import { buildLocation } from './location';
 import { type Obstacle, type OrbitView, OrbitCamera } from './orbit';
 import { FLOOR_Y, SEATS, SEAT_DISTANCE, buildChairs, buildTable } from './table';
 
-/** Виньетка: края кадра слегка темнеют. */
+/**
+ * Цветокоррекция и виньетка — один проход (почти бесплатный): мягкий контраст вокруг среднего серого,
+ * чуть больше насыщенности, тёплые света и прохладные тени (кинематографичный «сплит-тон»),
+ * края кадра слегка темнеют. Работает до OutputPass — в линейном цвете, до тонирования.
+ */
 const VignetteShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     uStrength: { value: 0.5 },
+    uContrast: { value: 1.08 },
+    uSaturation: { value: 1.07 },
+    uWarm: { value: new THREE.Vector3(1.035, 1.0, 0.955) },
+    uCool: { value: new THREE.Vector3(0.965, 0.985, 1.045) },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -27,12 +35,27 @@ const VignetteShader = {
   fragmentShader: `
     uniform sampler2D tDiffuse;
     uniform float uStrength;
+    uniform float uContrast;
+    uniform float uSaturation;
+    uniform vec3 uWarm;
+    uniform vec3 uCool;
     varying vec2 vUv;
     void main() {
       vec4 color = texture2D(tDiffuse, vUv);
+      vec3 c = max(color.rgb, vec3(0.0));
+      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      // Контраст вокруг среднего серого (0.18 в линейном цвете).
+      c = 0.18 * pow(c / 0.18 + 1e-5, vec3(uContrast));
+      // Насыщенность.
+      float l2 = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l2), c, uSaturation);
+      // Сплит-тон: тени прохладнее, света теплее.
+      float w = smoothstep(0.05, 0.6, luma);
+      c *= mix(uCool, uWarm, w);
+      // Виньетка.
       float d = distance(vUv, vec2(0.5));
-      color.rgb *= 1.0 - uStrength * smoothstep(0.35, 0.85, d);
-      gl_FragColor = color;
+      c *= 1.0 - uStrength * smoothstep(0.35, 0.85, d);
+      gl_FragColor = vec4(c, color.a);
     }`,
 };
 
@@ -132,6 +155,8 @@ export function createStage(container: HTMLElement): Stage {
     roomSeat = seat;
   };
   let roomSeat = 0;
+  /** Подстройка разрешения на ходу: 1 — как в настройках, меньше — если кадры долго не успевают. */
+  let adaptiveScale = 1;
   turnRoom(0);
   scene.add(location.group);
   const table = buildTable();
@@ -286,7 +311,8 @@ export function createStage(container: HTMLElement): Stage {
     // Считаем в настоящих пикселях экрана: у телефонов их в 2–3 раза больше, чем «точек» в браузере.
     // На «низком» качестве плотность экрана не учитываем — картинка мельче, зато быстрее.
     // На телефоне — тоже до 2: при 1.5 мелкие индексы карт расплывались и глаза уставали.
-    const ratio = gfx.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const profile = QUALITY[gfx.quality];
+    const ratio = Math.min(window.devicePixelRatio || 1, profile.maxRatio) * adaptiveScale;
     const density = ratio / gfx.pixelScale;
     renderer.domElement.style.imageRendering = gfx.pixelScale > 1.5 ? 'pixelated' : 'auto';
     const renderWidth = Math.max(200, Math.round(width * density));
@@ -313,14 +339,28 @@ export function createStage(container: HTMLElement): Stage {
   }
 
   function applySettings(): void {
-    const high = gfx.quality === 'high';
+    const profile = QUALITY[gfx.quality];
     // Свечение — самый «горячий» эффект; на телефоне выключено.
-    bloom.enabled = gfx.bloom && high && !mobile;
+    bloom.enabled = gfx.bloom && profile.bloom && !mobile;
     bloom.strength = gfx.bloomStrength;
-    vignette.enabled = gfx.vignette > 0 && high;
+    // Виньетка и цветокоррекция — один проход (почти бесплатный): на «низком» выключен.
+    vignette.enabled = profile.vignette;
     vignette.uniforms.uStrength.value = gfx.vignette;
-    renderer.shadowMap.enabled = high && !mobile;
-    key.castShadow = high && !mobile;
+    const shadows = profile.shadowMap > 0 && !mobile;
+    renderer.shadowMap.enabled = shadows;
+    key.castShadow = shadows;
+    if (shadows && key.shadow.mapSize.x !== profile.shadowMap) {
+      key.shadow.mapSize.set(profile.shadowMap, profile.shadowMap);
+      key.shadow.map?.dispose();
+      key.shadow.map = null;
+    }
+    // Сглаживание краёв: число отсчётов MSAA по качеству (цели пересоздаются).
+    for (const target of [composer.renderTarget1, composer.renderTarget2]) {
+      if (target.samples !== profile.samples) {
+        target.samples = profile.samples;
+        target.dispose();
+      }
+    }
     resize();
   }
 
@@ -332,7 +372,7 @@ export function createStage(container: HTMLElement): Stage {
   // Замеры (в разработке или с ?perf в адресе; window.__perf): вызовы отрисовки и треугольники за весь кадр
   // (все проходы композитора и тени), время кадра на процессоре, время загрузки сцены.
   const perf = import.meta.env.DEV || new URLSearchParams(window.location.search).has('perf')
-    ? { frames: 0, cpu: 0, calls: 0, triangles: 0, last: { calls: 0, triangles: 0 }, readyAt: 0, renderer, scene, background, key, composer }
+    ? { frames: 0, cpu: 0, calls: 0, triangles: 0, last: { calls: 0, triangles: 0 }, readyAt: 0, adaptiveScale: 1, renderer, scene, background, key, composer }
     : null;
   if (perf) {
     renderer.info.autoReset = false;
@@ -340,12 +380,91 @@ export function createStage(container: HTMLElement): Stage {
     (window as unknown as { __perf: typeof perf }).__perf = perf;
   }
 
+  /**
+   * Счётчик для разработки — только с «?perf» в адресе: кадры в секунду, средний и худший промежуток
+   * между кадрами за секунду, время процессора, отрисовки, треугольники, ресурсы видеокарты, память
+   * страницы, разрешение и подстройку. Время видеокарты из браузера точно не измеряется — его нет.
+   */
+  const perfHud = perf && new URLSearchParams(window.location.search).has('perf') ? createPerfHud() : null;
+  function createPerfHud(): (now: number, cpu: number) => void {
+    const box = document.createElement('pre');
+    box.style.cssText = 'position:fixed;right:6px;top:60px;z-index:50;margin:0;padding:6px 8px;font:11px/1.35 monospace;color:#9f9;background:rgba(0,0,0,.72);pointer-events:none;white-space:pre';
+    document.body.appendChild(box);
+    let windowStart = 0;
+    let frames = 0;
+    let worst = 0;
+    let cpuSum = 0;
+    let previous = 0;
+    return (now, cpu) => {
+      const gap = previous ? now - previous : 0;
+      previous = now;
+      if (!windowStart) windowStart = now;
+      frames++;
+      cpuSum += cpu;
+      worst = Math.max(worst, gap);
+      if (now - windowStart < 1000) return;
+      const span = now - windowStart;
+      const memory = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+      box.textContent = [
+        `FPS ${(frames / (span / 1000)).toFixed(0)}   кадр ${(span / frames).toFixed(1)} мс   худший ${worst.toFixed(0)} мс`,
+        `CPU ${(cpuSum / frames).toFixed(2)} мс`,
+        `отрисовки ${perf!.last.calls}   треуг. ${(perf!.last.triangles / 1000).toFixed(0)}k`,
+        `геометрии ${renderer.info.memory.geometries}   текстуры ${renderer.info.memory.textures}   шейдеры ${renderer.info.programs?.length ?? 0}`,
+        `холст ${renderer.domElement.width}×${renderer.domElement.height}   подстройка ×${adaptiveScale.toFixed(2)}   ${gfx.quality}`,
+        memory ? `память JS ${(memory.usedJSHeapSize / 1e6).toFixed(0)} МБ` : '',
+      ].join('\n');
+      windowStart = now;
+      frames = 0;
+      worst = 0;
+      cpuSum = 0;
+    };
+  }
+
   let cameraOverride: ((camera: THREE.PerspectiveCamera, delta: number) => void) | null = null;
+
+  /**
+   * Подстройка разрешения на ходу. Раз в 3 с смотрим средний промежуток между кадрами: если два окна
+   * подряд кадры заметно не успевают (дольше цели в 1,35 раза) — плотность пикселей на ступень ниже
+   * (×0,85, не ниже 0,6); если три окна подряд всё легко (быстрее цели в 1,1 раза) — ступень назад.
+   * Решение не чаще раза в 3 с и с запасом (гистерезис): картинка не мигает. Скрытая вкладка не считается.
+   */
+  const ADAPT_WINDOW = 3000;
+  const target = mobile ? 1000 / 30 : 1000 / 60;
+  const adapt = { start: 0, frames: 0, slow: 0, fast: 0, last: 0 };
+  function adaptResolution(now: number): void {
+    const gap = adapt.last ? now - adapt.last : 0;
+    adapt.last = now;
+    if (document.hidden || gap > 250) {
+      adapt.start = now; // вкладку прятали или кадр подвис на загрузке — окно заново
+      adapt.frames = 0;
+      return;
+    }
+    if (!adapt.start) adapt.start = now;
+    adapt.frames++;
+    const span = now - adapt.start;
+    if (span < ADAPT_WINDOW) return;
+    const average = span / adapt.frames;
+    adapt.start = now;
+    adapt.frames = 0;
+    adapt.slow = average > target * 1.35 ? adapt.slow + 1 : 0;
+    adapt.fast = average < target * 1.1 ? adapt.fast + 1 : 0;
+    let next = adaptiveScale;
+    if (adapt.slow >= 2 && adaptiveScale > 0.6) next = Math.max(0.6, adaptiveScale * 0.85);
+    else if (adapt.fast >= 3 && adaptiveScale < 1) next = Math.min(1, adaptiveScale / 0.85);
+    if (next !== adaptiveScale) {
+      adaptiveScale = next;
+      adapt.slow = 0;
+      adapt.fast = 0;
+      resize();
+      if (perf) perf.adaptiveScale = adaptiveScale;
+    }
+  }
 
   function frame(now: number): void {
     if (mobile && now - lastFrame < 1000 / 31) return;
     const started = perf ? performance.now() : 0;
     lastFrame = now;
+    adaptResolution(now);
     const delta = Math.min(clock.getDelta(), 0.1);
     const time = clock.elapsedTime;
     orbit.update(delta);
@@ -403,6 +522,7 @@ export function createStage(container: HTMLElement): Stage {
       perf.calls += perf.last.calls;
       perf.triangles += perf.last.triangles;
       renderer.info.reset();
+      perfHud?.(now, performance.now() - started);
     }
   }
 

@@ -63,6 +63,7 @@ export const de: Dictionary = {
   'settings.sfxVolume': 'Effektlautstärke',
   'settings.quality': 'Grafikqualität',
   'settings.quality.high': 'Hoch',
+  'settings.quality.medium': 'Mittel',
   'settings.quality.low': 'Niedrig (für schwächere Handys)',
   'settings.sharpness': 'Schärfe',
   'settings.sharpness.full': 'Voll',

@@ -3,10 +3,23 @@
 
 import * as THREE from 'three';
 
+export type Quality = 'high' | 'medium' | 'low';
+
+/**
+ * Уровни качества. `maxRatio` — наибольшая плотность пикселей (больше — чётче, но в квадрате дороже),
+ * `samples` — сглаживание краёв MSAA, `shadowMap` — размер карты теней (0 — без теней).
+ * Подстройка разрешения на ходу (adaptive) уменьшает плотность ещё, если кадры долго не успевают.
+ */
+export const QUALITY: Record<Quality, { maxRatio: number; samples: number; bloom: boolean; vignette: boolean; shadowMap: number }> = {
+  high: { maxRatio: 2, samples: 4, bloom: true, vignette: true, shadowMap: 2048 },
+  medium: { maxRatio: 1.25, samples: 2, bloom: true, vignette: true, shadowMap: 1024 },
+  low: { maxRatio: 1, samples: 0, bloom: false, vignette: false, shadowMap: 0 },
+};
+
 /** Настройки картинки. Позже их можно будет менять в меню. */
 export const gfx = {
-  /** Качество: на «низком» выключены блум, виньетка и дрожание вершин, рендер мельче. */
-  quality: 'high' as 'high' | 'low',
+  /** Качество (см. QUALITY): высокое, среднее, низкое. */
+  quality: 'high' as Quality,
   /** Музыка и звуковые эффекты: включены ли и громкость от 0 до 100. */
   music: true,
   musicVolume: 60,
@@ -39,7 +52,7 @@ export function loadGfx(): void {
   try {
     const saved = JSON.parse(localStorage.getItem(GFX_KEY) ?? 'null') as Partial<typeof gfx> | null;
     if (!saved) return;
-    if (saved.quality === 'low' || saved.quality === 'high') gfx.quality = saved.quality;
+    if (saved.quality === 'low' || saved.quality === 'medium' || saved.quality === 'high') gfx.quality = saved.quality;
     if (typeof saved.music === 'boolean') gfx.music = saved.music;
     if (typeof saved.sfx === 'boolean') gfx.sfx = saved.sfx;
     const volume = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 100 ? v : null);

@@ -1483,7 +1483,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       if (data.gfx === 'music') gfx.music = element.value === 'true';
       if (data.gfx === 'sfx') gfx.sfx = element.value === 'true';
       if (data.gfx === 'bloom') gfx.bloom = element.value === 'true';
-      if (data.gfx === 'quality') gfx.quality = element.value === 'low' ? 'low' : 'high';
+      if (data.gfx === 'quality') gfx.quality = element.value === 'low' || element.value === 'medium' ? element.value : 'high';
       if (data.gfx === 'pixelScale') gfx.pixelScale = Number(element.value);
       if (data.gfx === 'dealSpeed') gfx.dealSpeed = Number(element.value);
       if (data.gfx === 'musicVolume' || data.gfx === 'sfxVolume') return; // ползунки обработаны выше

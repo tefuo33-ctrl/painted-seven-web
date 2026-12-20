@@ -729,6 +729,7 @@ function settingsHtml(): string {
     ${sliderHtml('sfxVolume', t('settings.sfxVolume'), gfx.sfxVolume, gfx.sfx)}
     ${selectHtml('data-gfx="quality"', t('settings.quality'), [
       ['high', t('settings.quality.high')],
+      ['medium', t('settings.quality.medium')],
       ['low', t('settings.quality.low')],
     ], gfx.quality)}
     ${selectHtml('data-gfx="pixelScale"', t('settings.sharpness'), [
