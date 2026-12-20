@@ -1,0 +1,120 @@
+{
+ "socket": "HEAD_BLINDFOLD_SOCKET",
+ "notes": "Одна модель blindfold.glb на всех, масштаб 1 (кубики не растягиваются). Пустышка HEAD_BLINDFOLD_SOCKET — дочерняя M_head с position/rotation(рад) (glTF, метры модели); в неё — Blindfold_Root. Клипы надевания свои у каждого персонажа: имя + clips (Blindfold_Position__purple_suit …); без суффикса — purple_suit. Порядок: Idle_Table → PickUp → Position → Wrap → Tighten → Idle_Worn (петля) … Untie. Своих очков персонажа на время повязки не показывать.",
+ "default": {
+  "parent": "M_head",
+  "position": [
+   0.0,
+   0.23,
+   0.185
+  ],
+  "rotation": [
+   0,
+   0,
+   0
+  ],
+  "scale": [
+   1,
+   1,
+   1
+  ],
+  "clips": "__purple_suit"
+ },
+ "characters": {
+  "purple_suit": {
+   "parent": "M_head",
+   "position": [
+    0.0,
+    0.23,
+    0.185
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "clips": "__purple_suit"
+  },
+  "young_woman_cubes": {
+   "parent": "M_head",
+   "position": [
+    0.0,
+    0.165,
+    0.13
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "clips": "__young_woman_cubes"
+  },
+  "young_woman": {
+   "parent": "M_head",
+   "position": [
+    -0.01,
+    0.165,
+    0.13
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "clips": "__young_woman"
+  },
+  "male_solid": {
+   "parent": "M_head",
+   "position": [
+    0.0,
+    0.26,
+    0.19
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "clips": "__male_solid"
+  },
+  "male_base": {
+   "parent": "M_head",
+   "position": [
+    0.0,
+    0.26,
+    0.19
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "clips": "__male_base"
+  }
+ }
+}
