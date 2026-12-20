@@ -44,8 +44,9 @@ def tone(pal, x, y, z):
 
 
 def flap_hw(y):
-    """Полуширина клапана в ряду y (от дальнего края Y1 до острия TIP)."""
-    return max(1, int(round(HX * (y - TIP + 1) / (Y1 - TIP + 1))))
+    """Полуширина клапана в ряду y: ровно на кубик за ряд (линия под 45°, как под линейкой) — от края 12
+    у шарнира до 3 у острия, где печать."""
+    return HX - (Y1 - y)
 
 
 def ring(x, y):
@@ -100,7 +101,7 @@ def parts():
     for y in range(TIP, Y1 + 1):
         hw = flap_hw(y)
         for x in range(hw):
-            edge = x == hw - 1 or y == Y1
+            edge = x >= hw - 2 or y == Y1                 # кромка в 2 кубика — сплошная ступенчатая линия
             z = (back_z(x, y) if not ring(x, y) else 2) + 1
             flap[(x, y, z)] = ("Envelope_GoldTrim", GOLD[0]) if edge else \
                 ("Envelope_BurgundyPaper", tone(BURGUNDY, x, y, 4))
@@ -110,8 +111,6 @@ def parts():
             if x == 2 and y in (TIP - 2, TIP + 3):
                 continue
             seal[(x, y, 5)] = ("Envelope_Wax", WAX[0] if (x + y) % 3 else WAX[1])
-    for y in (TIP, TIP + 1):
-        seal[(0, y, 6)] = ("Envelope_GoldTrim", GOLD[0])
     return [mirror_x(p) for p in (front, body, back, border, flap, seal)]
 
 
