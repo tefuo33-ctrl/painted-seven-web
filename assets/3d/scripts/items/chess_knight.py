@@ -127,8 +127,25 @@ def knight():
     return out
 
 
+ORNAMENT = ["G..",          # узор (Тим): крест без боковых полосок; столбцы — от середины филёнки наружу
+            "gG.",
+            "gG.",
+            "G.."]
+
+
 def pedestal():
     cells = _ns["pedestal"]()
+    # узор переносится с передней филёнки (−y) на ту, куда смотрит конь (+x)
+    for k, col in list(cells.items()):
+        if k[1] == -5 and 3 <= k[2] <= 6 and -4 <= k[0] <= 3:
+            cells[k] = _ns["PANEL"]
+    for r, row in enumerate(ORNAMENT):
+        z = 6 - r
+        for j, ch in enumerate(row):
+            if ch == ".":
+                continue
+            for y in (j, -1 - j):
+                cells[(4, y, z)] = _ns["GOLD"] if ch == "G" else _ns["GOLD_DARK"]
     out = {}
     for k, col in cells.items():
         key = tuple(np.round(col, 3))
