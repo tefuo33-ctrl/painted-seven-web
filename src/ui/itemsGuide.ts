@@ -9,26 +9,26 @@ import { RECIPE_COLOR } from '../shared/recipeColors';
 import { itemIcon } from '../three/itemIcons';
 import { suitIconSvg } from './suitIcons';
 
-/** Пример карт рецепта: ранги и масть каждой карты — у троек пример из ДВУХ мастей (так тоже собирается). */
+/** Пример карт рецепта: ранги и масть каждой карты — у троек пример из пары мастей ♠+♥ или ♣+♦. */
 const EXAMPLE: Record<RecipeId, { ranks: number[]; suits: Suit[] }> = {
-  RECIPE_COURT: { ranks: [11, 12, 13], suits: ['hearts', 'hearts', 'clubs'] },
+  RECIPE_COURT: { ranks: [11, 12, 13], suits: ['clubs', 'clubs', 'diamonds'] },
   RECIPE_CROWN: { ranks: [12, 13, 14], suits: ['spades', 'hearts', 'hearts'] },
-  RECIPE_LOW_STAIR: { ranks: [6, 7, 8], suits: ['diamonds', 'spades', 'diamonds'] },
-  RECIPE_MID_STAIR: { ranks: [7, 8, 9], suits: ['clubs', 'clubs', 'hearts'] },
-  RECIPE_HIGH_STAIR: { ranks: [8, 9, 10], suits: ['hearts', 'diamonds', 'hearts'] },
+  RECIPE_LOW_STAIR: { ranks: [6, 7, 8], suits: ['diamonds', 'clubs', 'diamonds'] },
+  RECIPE_MID_STAIR: { ranks: [7, 8, 9], suits: ['hearts', 'hearts', 'spades'] },
+  RECIPE_HIGH_STAIR: { ranks: [8, 9, 10], suits: ['spades', 'spades', 'spades'] },
   RECIPE_FOUR_KIND: { ranks: [10, 10, 10, 10], suits: ['spades', 'clubs', 'diamonds', 'hearts'] },
 };
 
 /**
- * Как часто рецепт бывает в руке из 9 карт — «примерно одна рука из N». Тройки до двух мастей: 26,1–26,2%
- * (10 000 партий через движок, RECIPES_V2 в tools/item-sim), каре: 1,91% (by_hand_size.csv).
+ * Как часто рецепт бывает в руке из 9 карт — «примерно одна рука из N». Тройки (масть или пара ♠♥/♣♦):
+ * 13,9% (10 000 партий через движок, RECIPES_V3 в tools/item-sim), каре: 1,91% (by_hand_size.csv).
  */
 const ONE_IN: Record<RecipeId, number> = {
-  RECIPE_COURT: 4,
-  RECIPE_CROWN: 4,
-  RECIPE_LOW_STAIR: 4,
-  RECIPE_MID_STAIR: 4,
-  RECIPE_HIGH_STAIR: 4,
+  RECIPE_COURT: 7,
+  RECIPE_CROWN: 7,
+  RECIPE_LOW_STAIR: 7,
+  RECIPE_MID_STAIR: 7,
+  RECIPE_HIGH_STAIR: 7,
   RECIPE_FOUR_KIND: 52,
 };
 
@@ -70,7 +70,7 @@ const RU: GuideText = {
     'Предметы включаются в «Правилах партии»: с ботами по умолчанию включены, в сети — выключены. Выключено — обычная игра без предметов.',
   ],
   recipes: 'Комбинации',
-  recipesLead: 'Тройки собираются из карт одной или двух мастей (например, дама пик, король и туз червей); трёх и четырёх мастей — нет. Хоть одна комбинация бывает примерно в трёх руках из четырёх по 9 карт; в руках поменьше — реже. В среднем с ботами выходит около четырёх предметов на игрока за партию.',
+  recipesLead: 'Тройки собираются из карт одной масти или пары мастей: пики с червами или трефы с бубнами (например, дама пик, король и туз червей). Пики с трефами, черви с бубнами и три масти — не годятся. Хоть одна комбинация бывает примерно в каждой второй руке из 9 карт; в руках поменьше — реже. В среднем с ботами выходит почти три предмета на игрока за партию.',
   oneIn: (n) => `Примерно одна рука из ${n} (9 карт)`,
   example: 'Пример',
   items: 'Предметы',
@@ -146,7 +146,7 @@ const EN: GuideText = {
     'Items are switched in “Game rules”: on by default with bots, off online. Off — the usual game without items.',
   ],
   recipes: 'Combinations',
-  recipesLead: 'The three-card combinations may use one or two suits (for example queen of spades, king and ace of hearts); three or four suits don’t count. At least one combination comes in about three of four 9-card hands; smaller hands get them less often. With bots it is about four items per player per game.',
+  recipesLead: 'The three-card combinations use one suit or a suit pair: spades with hearts or clubs with diamonds (for example queen of spades, king and ace of hearts). Spades with clubs, hearts with diamonds and three suits don’t count. At least one combination comes in about every second 9-card hand; smaller hands get them less often. With bots it is almost three items per player per game.',
   oneIn: (n) => `About one hand in ${n} (9 cards)`,
   example: 'Example',
   items: 'Items',
@@ -222,7 +222,7 @@ const DE: GuideText = {
     'Gegenstände schaltest du in „Partieregeln“: mit Bots standardmäßig an, online aus. Aus — normales Spiel ohne Gegenstände.',
   ],
   recipes: 'Kombinationen',
-  recipesLead: 'Die Dreier-Kombinationen dürfen aus einer oder zwei Farben sein (z. B. Pik-Dame, Herz-König und Herz-Ass); drei oder vier Farben zählen nicht. Mindestens eine Kombination gibt es etwa in drei von vier Händen mit 9 Karten; in kleineren seltener. Mit Bots ergibt das etwa vier Gegenstände pro Spieler und Partie.',
+  recipesLead: 'Die Dreier-Kombinationen sind aus einer Farbe oder einem Farbpaar: Pik mit Herz oder Kreuz mit Karo (z. B. Pik-Dame, Herz-König und Herz-Ass). Pik mit Kreuz, Herz mit Karo und drei Farben zählen nicht. Mindestens eine Kombination gibt es etwa in jeder zweiten Hand mit 9 Karten; in kleineren seltener. Mit Bots ergibt das fast drei Gegenstände pro Spieler und Partie.',
   oneIn: (n) => `Etwa eine von ${n} Händen (9 Karten)`,
   example: 'Beispiel',
   items: 'Gegenstände',

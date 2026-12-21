@@ -15,6 +15,11 @@ const anyAll = (hand: Card[], ranks: number[]) => ranks.every((r) => hand.some((
 function twoAll(hand: Card[], ranks: number[]): boolean {
   return SUITS.some((a) => SUITS.some((b) => ranks.every((r) => hasCard(hand, a, r) || hasCard(hand, b, r))));
 }
+/** Одна масть или пара пики+черви / трефы+бубны (в лоб). */
+function pairAll(hand: Card[], ranks: number[]): boolean {
+  const pairs = [['spades', 'spades'], ['clubs', 'clubs'], ['diamonds', 'diamonds'], ['hearts', 'hearts'], ['spades', 'hearts'], ['clubs', 'diamonds']];
+  return pairs.some(([a, b]) => ranks.every((r) => hasCard(hand, a, r) || hasCard(hand, b, r)));
+}
 function suitedRun(hand: Card[], length: number): boolean {
   for (let low = 6; low + length - 1 <= 14; low++) if (suitedAll(hand, Array.from({ length }, (_, i) => low + i))) return true;
   return false;
@@ -60,6 +65,11 @@ const NAIVE: Record<string, (hand: Card[]) => boolean> = {
   D1t: (h) => twoAll(h, [6, 7, 8]),
   D2t: (h) => twoAll(h, [7, 8, 9]),
   D3t: (h) => twoAll(h, [8, 9, 10]),
+  B1p: (h) => pairAll(h, [11, 12, 13]),
+  B2p: (h) => pairAll(h, [12, 13, 14]),
+  D1p: (h) => pairAll(h, [6, 7, 8]),
+  D2p: (h) => pairAll(h, [7, 8, 9]),
+  D3p: (h) => pairAll(h, [8, 9, 10]),
   E1: (h) => hasCard(h, 'spades', 7),
   E2: (h) => hasCard(h, 'spades', 7) && ofRank(h, 14) >= 1,
   E3: (h) => hasCard(h, 'spades', 6) && hasCard(h, 'spades', 7) && hasCard(h, 'spades', 8),
@@ -89,8 +99,8 @@ for (let n = 0; n < 50000; n++) {
 // Ручные примеры: [рука, какие комбинации должны быть].
 const manual: [string, string[]][] = [
   ['♥В ♣В', ['A1']],
-  ['♥В ♥Д ♥К', ['A5', 'A6', 'A7', 'B1', 'B5', 'B1t']],
-  ['♠7 ♠6 ♠8', ['B5', 'D1s', 'D1m', 'D1t', 'E1', 'E3']],
+  ['♥В ♥Д ♥К', ['A5', 'A6', 'A7', 'B1', 'B5', 'B1t', 'B1p']],
+  ['♠7 ♠6 ♠8', ['B5', 'D1s', 'D1m', 'D1t', 'D1p', 'E1', 'E3']],
   ['♥Т ♣Т ♦Т ♠Т', ['A4', 'B4', 'C2', 'C5']],
   ['♥В ♣Д ♦К', ['B3']],
   ['♠7 ♥Т', ['E1', 'E2']],
