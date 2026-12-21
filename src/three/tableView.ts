@@ -78,6 +78,8 @@ const TRICK_RADIUS = 2.6 * TABLE_GROWTH;
 const HAND_REFERENCE_TAN = Math.tan(THREE.MathUtils.degToRad(37.8));
 /** На каком расстоянии от глаз держится мой веер (ближе ближней плоскости камеры нельзя). */
 const HAND_NEAR = 1.6;
+/** Карта ближе этого к глазам — в моём веере. */
+const CRISP_DISTANCE = 3.2;
 /** Сколько секунд козырь показывается всем после раздачи. */
 const TRUMP_SHOW_SECONDS = 5;
 
@@ -941,6 +943,7 @@ export class TableView {
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
     const raycaster = new THREE.Raycaster();
+    raycaster.layers.enableAll(); // мои карты — на своём слое
     raycaster.setFromCamera(pointer, this.stage.camera);
     const mine = new Set((this.state?.hands[0] ?? []).map((card) => (card ? `c:${cardLabel(card)}` : '')));
     const meshes = this.cards.filter((card) => card.mesh.visible && mine.has(card.key)).map((card) => card.mesh);
@@ -1062,6 +1065,10 @@ export class TableView {
       card.setShimmer(joker && !trickHasJoker ? shimmer : null);
       const colors = card.mesh.visible && card.face && this.comboColors.size > 0 ? this.comboColors.get(cardLabel(card.face)) : undefined;
       card.setCombo(colors ? colors[Math.floor(time / 1.4) % colors.length] : null, pulse, delta);
+    }
+    // Мои карты у самых глаз — чётким слоем, в полном разрешении экрана.
+    for (const card of this.cards) {
+      card.setCrisp(!this.handOnTable && card.mesh.visible && card.key.startsWith('c:') && card.mesh.position.distanceTo(this.stage.camera.position) < CRISP_DISTANCE);
     }
     // Масть над покером на столе: что показать, решает игра (TableState.jokerEffect), здесь — только где.
     const effect = this.state?.jokerEffect ?? null;

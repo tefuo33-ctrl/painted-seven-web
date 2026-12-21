@@ -43,6 +43,55 @@ const LOD_BIAS = -0.9;
 /** Самая большая яркость лица карты (0…1): ниже порога свечения bloom, карта никогда не «горит». */
 const CARD_MAX_LIGHT = 0.84;
 
+/**
+ * Пиксельный рисунок карты без мыла. Мельче своей картинки — выборка из более подробного уровня текстуры
+ * (сдвиг LOD_BIAS): иначе карта смешивалась с вдвое уменьшенной копией. Крупнее — пиксели рисунка ровные и
+ * резкие, а их границы сглажены на одну точку экрана (без этого одни пиксели выходили шире других).
+ */
+function sharpArt(shader: { fragmentShader: string }, map: THREE.Texture): void {
+  const image = map.image as { width: number; height: number };
+  const size = `vec2(${image.width.toFixed(1)}, ${image.height.toFixed(1)})`;
+  const bias = LOD_BIAS.toFixed(2);
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+      vec2 crispUv(vec2 uv, vec2 size) {
+        vec2 texel = uv * size;
+        vec2 width = fwidth(texel);
+        if (max(width.x, width.y) > 1.0) return uv;
+        vec2 seam = floor(texel + 0.5);
+        return (seam + clamp((texel - seam) / max(width, vec2(1e-4)), -0.5, 0.5)) / size;
+      }`,
+    )
+    .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', `texture2D( map, crispUv(vMapUv, ${size}), ${bias} )`))
+    .replace(
+      '#include <emissivemap_fragment>',
+      THREE.ShaderChunk.emissivemap_fragment.replace('texture2D( emissiveMap, vEmissiveMapUv )', `texture2D( emissiveMap, crispUv(vEmissiveMapUv, ${size}), ${bias} )`),
+    );
+}
+
+let handMaterials: Record<Look, THREE.MeshBasicMaterial> | null = null;
+
+/**
+ * Карты в моей руке — без света сцены: на закате они желтели, ночью синели, а те, которыми нельзя ходить,
+ * становились почти чёрными. Здесь цвет рисунка всегда свой, меняется только яркость; недоступные карты
+ * притушены, но читаются.
+ */
+function getHandMaterials(): Record<Look, THREE.MeshBasicMaterial> {
+  if (!handMaterials) {
+    const map = getCardAtlas();
+    const make = (color: number) => {
+      const material = new THREE.MeshBasicMaterial({ map, color, alphaTest: 0.5, toneMapped: false, fog: false });
+      material.onBeforeCompile = (shader) => sharpArt(shader, map);
+      material.customProgramCacheKey = () => 'card-hand';
+      return material;
+    };
+    handMaterials = { normal: make(0xe2ddd3), dim: make(0x8d8a94), lit: make(0xfffaf0), chosen: make(0xffffff) };
+  }
+  return handMaterials;
+}
+
 function getMaterials(): Record<Look, THREE.MeshLambertMaterial> {
   if (!materials) {
     const map = getCardAtlas();
@@ -55,16 +104,7 @@ function getMaterials(): Record<Look, THREE.MeshLambertMaterial> {
       const previous = material.onBeforeCompile;
       material.onBeforeCompile = (shader, renderer) => {
         previous.call(material, shader, renderer);
-        // Чёткость: картинку карты берём из более подробного уровня текстуры (сдвиг LOD_BIAS).
-        // Без него карта, чуть меньшая своей картинки на экране, уже смешивалась с вдвое
-        // уменьшенной копией и выглядела мыльной — и сверху, и из-за стола.
-        const bias = LOD_BIAS.toFixed(2);
-        shader.fragmentShader = shader.fragmentShader
-          .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', `texture2D( map, vMapUv, ${bias} )`))
-          .replace(
-            '#include <emissivemap_fragment>',
-            THREE.ShaderChunk.emissivemap_fragment.replace('texture2D( emissiveMap, vEmissiveMapUv )', `texture2D( emissiveMap, vEmissiveMapUv, ${bias} )`),
-          );
+        sharpArt(shader, map);
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <opaque_fragment>',
           `outgoingLight = min(outgoingLight, vec3(${cap.toFixed(3)}));\n#include <opaque_fragment>`,
@@ -207,9 +247,20 @@ export class Card3D {
     this.uv.needsUpdate = true;
   }
 
+  private crisp = false;
+  /** Рисовать карту чётким слоем (см. CRISP_LAYER в stage.ts): она у меня в руке, у самых глаз. */
+  setCrisp(on: boolean): void {
+    if (on === this.crisp && !on) return;
+    if (on !== this.crisp) {
+      this.crisp = on;
+      this.setLook(this.look);
+    }
+    this.mesh.traverse((object) => object.layers.set(on ? 1 : 0)); // и рамки: они могли появиться позже
+  }
+
   setLook(look: Look): void {
     this.look = look;
-    this.mesh.material = getMaterials()[look];
+    this.mesh.material = (this.crisp ? getHandMaterials() : getMaterials())[look];
     this.applyHalo();
   }
 

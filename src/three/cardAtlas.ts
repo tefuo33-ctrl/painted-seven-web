@@ -386,7 +386,7 @@ export function getCardAtlas(): THREE.Texture {
     // и рябили, карты сливались между собой.
     const texture = new THREE.Texture(sheet);
     texture.colorSpace = THREE.SRGBColorSpace;
-    texture.magFilter = THREE.NearestFilter;
+    texture.magFilter = THREE.LinearFilter; // резкость пикселей держит шейдер карты (crispUv в card3d.ts)
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.generateMipmaps = true;
     // Карты на столе видны под острым углом — без анизотропной фильтрации они размазываются.

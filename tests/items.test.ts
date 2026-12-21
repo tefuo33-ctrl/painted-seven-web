@@ -221,7 +221,7 @@ describe('Бутылка виски', () => {
     expect(() => useItem(state, 1, { item: 'ITEM_WHISKEY', target: 3 })).toThrow('item.onePerRound');
   });
 
-  it('с конвертом недоступен; после первой карты недоступен', () => {
+  it('конверт мешает только до первой карты; потом обмен возможен в любой момент, пока раунд не решён', () => {
     const state = game(9);
     dealCards(state);
     give(state, 2, 'ITEM_ENVELOPE');
@@ -231,6 +231,27 @@ describe('Бутылка виски', () => {
     expect(itemBlock(state, 1, { item: 'ITEM_WHISKEY', target: 2 })).toBe('item.envelopeBlocks');
     const card = legalCardsFor(state, state.turn)[0];
     playCard(state, state.turn, card, isJoker(card) ? { mode: 'low' } : undefined);
+    // Первая карта раскрыла конверт — можно меняться и с его владельцем, прямо посреди взятки.
+    expect(itemBlock(state, 1, { item: 'ITEM_WHISKEY', target: 2 })).toBeNull();
+    expect(itemBlock(state, 1, { item: 'ITEM_WHISKEY', target: 3 })).toBeNull();
+  });
+
+  it('обмен посреди раунда: недобор уходит к противнику, взятые взятки остаются у каждого свои', () => {
+    const state = game(8);
+    dealCards(state);
+    bidAll(state, { 1: 3, 2: 0, 3: 1, 0: 0 });
+    state.taken = [0, 1, 0, 1];
+    const [mine, his] = [state.bids[1], state.bids[3]];
+    const card = legalCardsFor(state, state.turn)[0];
+    playCard(state, state.turn, card, isJoker(card) ? { mode: 'low' } : undefined);
+    give(state, 1, 'ITEM_WHISKEY');
+    useItem(state, 1, { item: 'ITEM_WHISKEY', target: 3 });
+    expect([state.bids[1], state.bids[3]]).toEqual([his, mine]);
+    expect(state.taken).toEqual([0, 1, 0, 1]);
+    // Карты кончились (последняя взятка на столе) — раунд решён, меняться поздно.
+    state.items!.used[1] = false;
+    give(state, 1, 'ITEM_WHISKEY');
+    state.hands = state.hands.map(() => []);
     expect(itemBlock(state, 1, { item: 'ITEM_WHISKEY', target: 3 })).toBe('item.notNow');
   });
 });

@@ -93,9 +93,9 @@ const RU: GuideText = {
       sees: 'Все видят конверт, но ваш заказ скрыт от других до первой карты.',
     },
     ITEM_WHISKEY: {
-      when: 'После всех заказов, до первой карты.',
-      target: 'Противник. Нельзя, если у кого-то из вас двоих конверт.',
-      lasts: 'Сразу и до конца раунда: заказы меняются местами.',
+      when: 'После всех заказов — в любой момент, пока раунд не доигран.',
+      target: 'Противник. Если у кого-то из вас двоих конверт — только после первой карты.',
+      lasts: 'Сразу и до конца раунда: заказы меняются местами, взятые взятки остаются у каждого свои.',
       sees: 'Все видят новые заказы.',
     },
     ITEM_CIGAR: {
@@ -169,9 +169,9 @@ const EN: GuideText = {
       sees: 'Everyone sees the envelope, but your bid is hidden until the first card.',
     },
     ITEM_WHISKEY: {
-      when: 'After all bids, before the first card.',
-      target: 'An opponent. Not if either of you has an envelope.',
-      lasts: 'At once, for the round: the bids swap.',
+      when: 'After all bids — at any moment until the round is played out.',
+      target: 'An opponent. If either of you has an envelope, only after the first card.',
+      lasts: 'At once, for the round: the bids swap; tricks already taken stay with each player.',
       sees: 'Everyone sees the new bids.',
     },
     ITEM_CIGAR: {
@@ -245,9 +245,9 @@ const DE: GuideText = {
       sees: 'Alle sehen den Umschlag, deine Ansage bleibt bis zur ersten Karte verborgen.',
     },
     ITEM_WHISKEY: {
-      when: 'Nach allen Ansagen, vor der ersten Karte.',
-      target: 'Ein Gegner. Nicht, wenn einer von euch einen Umschlag hat.',
-      lasts: 'Sofort, für die Runde: die Ansagen werden getauscht.',
+      when: 'Nach allen Ansagen – jederzeit, bis die Runde ausgespielt ist.',
+      target: 'Ein Gegner. Hat einer von euch einen Umschlag, erst nach der ersten Karte.',
+      lasts: 'Sofort, für die Runde: die Ansagen werden getauscht, genommene Stiche bleiben.',
       sees: 'Alle sehen die neuen Ansagen.',
     },
     ITEM_CIGAR: {

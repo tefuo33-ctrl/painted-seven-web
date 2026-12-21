@@ -2082,3 +2082,10 @@ button.item-slot:disabled img {
     font-size: 22px;
   }
 }
+
+/* Выбор, с кем выпить: под именем — «взял / заказал», чтобы видеть, что получишь. */
+.target-bid {
+  display: block;
+  font-size: 14px;
+  opacity: 0.85;
+}

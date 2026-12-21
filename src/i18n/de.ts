@@ -255,7 +255,7 @@ export const de: Dictionary = {
   'item.ITEM_ENVELOPE': 'Umschlag',
   'item.ITEM_ENVELOPE.about': 'Deine Ansage bleibt bis zur ersten Karte verdeckt.',
   'item.ITEM_WHISKEY': 'Whiskyflasche',
-  'item.ITEM_WHISKEY.about': 'Tausche deine Ansage mit der eines Gegners.',
+  'item.ITEM_WHISKEY.about': 'Trink jederzeit in der Runde mit einem Gegner: eure Ansagen werden getauscht.',
   'item.ITEM_CIGAR': 'Zigarre',
   'item.ITEM_CIGAR.about': 'Deine Ansage +1 oder −1, vor der ersten Karte.',
   'item.ITEM_MONOCLE': 'Monokel',

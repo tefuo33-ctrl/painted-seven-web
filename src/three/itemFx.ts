@@ -94,6 +94,8 @@ const DRUNK_SECONDS = 11;
 const ITEM_SCALE = 1;
 /** Где предмет стоит: на сукне между игроком и центром (доля радиуса сукна от центра). */
 const SPOT = 0.42;
+/** Виски с игроком напротив: на столько сбоку от середины стола. */
+const WHISKEY_ASIDE = 3.4;
 /** Появление и исчезание (с). */
 const FADE = 0.3;
 /** Сколько предмет стоит после конца анимации (с). */
@@ -331,7 +333,11 @@ export class ItemFx {
       const at = (show.item === 'ITEM_BLINDFOLD' || show.item === 'ITEM_CARD_PRESS') && show.targetSeat !== undefined ? show.targetSeat : show.seat;
       let position = this.spotFor(at);
       // Виски — между двумя игроками.
-      if (show.item === 'ITEM_WHISKEY' && show.targetSeat !== undefined) position = position.lerp(this.spotFor(show.targetSeat), 0.5);
+      if (show.item === 'ITEM_WHISKEY' && show.targetSeat !== undefined) {
+        position = position.lerp(this.spotFor(show.targetSeat), 0.5);
+        // Напротив — это середина стола, а там лежит взятка: пьют посреди раунда, поэтому бутылка — сбоку от карт.
+        if (position.length() < 2) position = seatPoint(show.seat, WHISKEY_ASIDE, 0, 0);
+      }
       const fp = show.seat === 0 && this.firstPerson?.ready ? this.firstPerson : null;
       if (fp && (await this.playMine(show, gltf, fp, position))) return;
       if (!fp && show.seat === 0 && show.item === 'ITEM_PINK_GLASSES') {

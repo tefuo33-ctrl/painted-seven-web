@@ -266,7 +266,7 @@ export const ru = {
   'item.ITEM_ENVELOPE': 'Конверт',
   'item.ITEM_ENVELOPE.about': 'Ваш заказ скрыт от других до первой карты раунда.',
   'item.ITEM_WHISKEY': 'Бутылка виски',
-  'item.ITEM_WHISKEY.about': 'Ваш заказ и заказ противника меняются местами.',
+  'item.ITEM_WHISKEY.about': 'Выпейте с противником в любой момент раунда: ваши заказы поменяются местами.',
   'item.ITEM_CIGAR': 'Сигара',
   'item.ITEM_CIGAR.about': 'Ваш заказ +1 или −1 — до первой карты раунда.',
   'item.ITEM_MONOCLE': 'Монокль',

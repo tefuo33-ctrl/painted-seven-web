@@ -13,18 +13,26 @@ import { type Obstacle, type OrbitView, OrbitCamera } from './orbit';
 import { FLOOR_Y, SEATS, SEAT_DISTANCE, buildChairs, buildTable } from './table';
 
 /**
- * Цветокоррекция и виньетка — один проход (почти бесплатный): мягкий контраст вокруг среднего серого,
- * чуть больше насыщенности, тёплые света и прохладные тени (кинематографичный «сплит-тон»),
- * края кадра слегка темнеют. Работает до OutputPass — в линейном цвете, до тонирования.
+ * Цветокоррекция, резкость и виньетка — один проход, до тонирования, в линейном цвете:
+ *  - лёгкая резкость: возвращает чёткость граням кубиков, когда картинка растянута на экран телефона;
+ *  - мягкий контраст вокруг среднего серого;
+ *  - насыщенность по-умному: спокойным цветам чуть больше, а кричащим (бортик стола на закате) — меньше;
+ *  - сплит-тон: тени чуть прохладнее, света почти нейтральные, чтобы белое оставалось белым;
+ *  - края кадра слегка темнеют.
+ *  - пересветы мягко сворачиваются с сохранением оттенка: обрезка по каналам превращала яркое оранжевое
+ *    в плоское красное пятно. Тени и средние тона при этом не меняются (готовые тонирования three.js
+ *    уводили их: сукно и чёрные волосы становились оливковыми).
  */
 const VignetteShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
+    uTexel: { value: new THREE.Vector2(1 / 1024, 1 / 1024) },
+    uSharpen: { value: 0.3 },
     uStrength: { value: 0.5 },
-    uContrast: { value: 1.08 },
-    uSaturation: { value: 1.07 },
-    uWarm: { value: new THREE.Vector3(1.035, 1.0, 0.955) },
-    uCool: { value: new THREE.Vector3(0.965, 0.985, 1.045) },
+    uContrast: { value: 1.05 },
+    uSaturation: { value: new THREE.Vector2(1.04, 0.78) }, // спокойные цвета, кричащие цвета
+    uWarm: { value: new THREE.Vector3(1.0, 1.0, 0.99) },
+    uCool: { value: new THREE.Vector3(0.97, 0.99, 1.05) },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -34,27 +42,44 @@ const VignetteShader = {
     }`,
   fragmentShader: `
     uniform sampler2D tDiffuse;
+    uniform vec2 uTexel;
+    uniform float uSharpen;
     uniform float uStrength;
     uniform float uContrast;
-    uniform float uSaturation;
+    uniform vec2 uSaturation;
     uniform vec3 uWarm;
     uniform vec3 uCool;
     varying vec2 vUv;
     void main() {
       vec4 color = texture2D(tDiffuse, vUv);
-      vec3 c = max(color.rgb, vec3(0.0));
-      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      vec3 around = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb
+        + texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
+      // Резкость — с ограничением, чтобы у огней и бликов не было тёмных ободков.
+      vec3 edge = clamp((color.rgb - around * 0.25) * uSharpen, vec3(-0.06), vec3(0.06));
+      vec3 c = max(color.rgb + edge, vec3(0.0));
       // Контраст вокруг среднего серого (0.18 в линейном цвете).
       c = 0.18 * pow(c / 0.18 + 1e-5, vec3(uContrast));
-      // Насыщенность.
-      float l2 = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = mix(vec3(l2), c, uSaturation);
-      // Сплит-тон: тени прохладнее, света теплее.
-      float w = smoothstep(0.05, 0.6, luma);
-      c *= mix(uCool, uWarm, w);
-      // Виньетка.
+      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      float top = max(c.r, max(c.g, c.b));
+      float purity = top > 1e-4 ? (top - min(c.r, min(c.g, c.b))) / top : 0.0;
+      // Кричащее — и чистое, и яркое: тёмное дерево и ночное небо не трогаем.
+      float loud = smoothstep(0.7, 1.0, purity) * smoothstep(0.12, 0.5, top);
+      // Только красно-оранжевое: золото, пламя и сукно остаются своего цвета.
+      loud *= step(c.b, c.r) * (1.0 - smoothstep(0.2, 0.34, c.g / max(c.r, 1e-4)));
+      // Кричащее приглушаем к тёплому дереву, а не к серому: от серого бортик стола розовел.
+      vec3 calm = luma * mix(vec3(1.0), vec3(1.25, 0.95, 0.5), loud);
+      c = max(mix(calm, c, mix(uSaturation.x, uSaturation.y, loud)), vec3(0.0)) * (1.0 - 0.22 * loud);
+      c *= mix(uCool, uWarm, smoothstep(0.03, 0.4, luma));
       float d = distance(vUv, vec2(0.5));
       c *= 1.0 - uStrength * smoothstep(0.35, 0.85, d);
+      // Свёртка пересветов: выше SHOULDER яркость плавно подходит к единице, оттенок тот же, у самых ярких — к белому.
+      const float SHOULDER = 0.7;
+      float peak = max(c.r, max(c.g, c.b));
+      if (peak > SHOULDER) {
+        float room = 1.0 - SHOULDER;
+        float soft = 1.0 - room * room / (peak + room - SHOULDER);
+        c = mix(c * soft / peak, vec3(soft), 1.0 - 1.0 / (0.12 * (peak - soft) + 1.0));
+      }
       gl_FragColor = vec4(c, color.a);
     }`,
 };
@@ -130,8 +155,15 @@ const LOOK_HEIGHT = 0.5;
 const CEILING_HIDE_Y = 19;
 const VIEW_TURN = THREE.MathUtils.degToRad(18);
 
+/** Слой, который рисуется прямо на холст в полном разрешении (мои карты). */
+export const CRISP_LAYER = 1;
+
 export function createStage(container: HTMLElement): Stage {
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({
+    // Сцена сглаживается в композиторе; прямо на холст рисуются только мои карты и руки. На экране с мелкими
+    // точками лестниц на их краях не видно, а на обычном мониторе сглаживание нужно и здесь.
+    antialias: (window.devicePixelRatio || 1) < 2, powerPreference: 'high-performance',
+  });
   renderer.setPixelRatio(1);
   // PCFSoftShadowMap в three r18x убран (подменялся этим же с предупреждением в консоли).
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -198,14 +230,32 @@ export function createStage(container: HTMLElement): Stage {
   nearPass.clear = false; // поверх дальнего фона
   nearPass.clearDepth = true;
   composer.addPass(nearPass);
-  // Руки от первого лица: поверх всего, глубина очищается — о стол и карты они не режутся.
   const viewmodel = { scene: new THREE.Scene(), active: false };
   const viewCamera = new THREE.PerspectiveCamera(50, 1, 0.05, 60);
-  const viewPass = new RenderPass(viewmodel.scene, viewCamera);
-  viewPass.clear = false;
-  viewPass.clearDepth = true;
-  viewPass.enabled = false;
-  composer.addPass(viewPass);
+
+  /**
+   * Чёткий слой: мои карты (слой CRISP_LAYER) и руки с предметом рисуются прямо на холст в полном разрешении
+   * экрана, после всех эффектов. Сцену ради скорости считаем в меньшем разрешении и растягиваем — карты от
+   * этого мылились; теперь их не трогают ни растягивание, ни подстройка разрешения, ни цветокоррекция.
+   */
+  function drawCrisp(): void {
+    const { background: sky } = scene;
+    scene.background = null; // иначе цвет неба (пока сцена грузится) закрасил бы готовую картинку
+    renderer.autoClear = false;
+    renderer.setRenderTarget(null);
+    renderer.clearDepth();
+    camera.layers.set(CRISP_LAYER);
+    scene.matrixWorldAutoUpdate = false; // матрицы уже посчитаны для основной картинки
+    renderer.render(scene, camera);
+    scene.matrixWorldAutoUpdate = true;
+    camera.layers.set(0);
+    if (viewmodel.active) {
+      renderer.clearDepth(); // рука не режется ни о стол, ни о карты
+      renderer.render(viewmodel.scene, viewCamera);
+    }
+    renderer.autoClear = true;
+    scene.background = sky;
+  }
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), gfx.bloomStrength, 0.5, 0.9);
   composer.addPass(bloom);
   const vignette = new ShaderPass(VignetteShader);
@@ -334,8 +384,11 @@ export function createStage(container: HTMLElement): Stage {
     renderer.domElement.style.imageRendering = gfx.pixelScale > 1.5 ? 'pixelated' : 'auto';
     const renderWidth = Math.max(200, Math.round(width * density));
     const renderHeight = Math.max(150, Math.round(height * density));
-    renderer.setSize(renderWidth, renderHeight, false);
+    // Холст — в полном разрешении экрана (для карт и рук); «ретро»-пиксели — исключение: там крупно всё.
+    const native = gfx.pixelScale > 1.5 ? density : Math.max(density, Math.min(window.devicePixelRatio || 1, 3));
+    renderer.setSize(Math.round(width * native), Math.round(height * native), false);
     composer.setSize(renderWidth, renderHeight);
+    vignette.uniforms.uTexel.value.set(1 / renderWidth, 1 / renderHeight);
     updateSnap(renderWidth, renderHeight);
 
     const aspect = width / height;
@@ -541,13 +594,13 @@ export function createStage(container: HTMLElement): Stage {
     // Своё кресло видно, только когда камера ушла со своего места.
     chairs.own.visible = awayFromSeat();
     for (const callback of callbacks) callback(time, delta);
-    viewPass.enabled = viewmodel.active;
     if (viewmodel.active && (viewCamera.fov !== camera.fov || viewCamera.aspect !== camera.aspect)) {
       viewCamera.fov = camera.fov;
       viewCamera.aspect = camera.aspect;
       viewCamera.updateProjectionMatrix();
     }
     composer.render(delta);
+    drawCrisp();
     if (perf) {
       perf.frames++;
       perf.cpu += performance.now() - started;

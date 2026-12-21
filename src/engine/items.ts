@@ -167,7 +167,15 @@ function beforeFirstCard(state: GameState): boolean {
   return state.seen.length === 0 && state.trick.length === 0;
 }
 
-/** Окно «после заказов, до первой карты»: тут работают виски и сигара. */
+/**
+ * Когда можно обменяться заказами за виски: с момента, как все заказали, и пока у кого-то есть карты —
+ * хоть посреди взятки. Последняя взятка собрана — раунд решён, меняться поздно.
+ */
+function whileRoundUndecided(state: GameState): boolean {
+  return (state.phase === 'playing' || state.phase === 'trickEnd') && hasBidding(currentRound(state).mode) && state.hands.some((hand) => hand.length > 0);
+}
+
+/** Окно «после заказов, до первой карты»: тут работает сигара. */
 function afterBidsBeforePlay(state: GameState): boolean {
   return state.phase === 'playing' && hasBidding(currentRound(state).mode) && beforeFirstCard(state);
 }
@@ -204,10 +212,11 @@ export function itemBlock(state: GameState, player: number, request: ItemRequest
       if (state.phase !== 'bidding' && !afterBidsBeforePlay(state)) return 'item.notNow';
       return items.envelope[player] ? 'item.already' : null;
     case 'ITEM_WHISKEY':
-      if (!afterBidsBeforePlay(state)) return 'item.notNow';
+      if (!whileRoundUndecided(state)) return 'item.notNow';
       if (state.bids[player] === null || state.bids[target!] === null) return 'item.notNow';
       // Обмен раскрыл бы скрытый конвертом заказ — в таком сочетании виски недоступен.
-      if (items.envelope[player] || items.envelope[target!]) return 'item.envelopeBlocks';
+      // С первой картой раунда конверты раскрываются — и обмен снова возможен.
+      if (isBidHidden(state, player) || isBidHidden(state, target!)) return 'item.envelopeBlocks';
       return null;
     case 'ITEM_CIGAR': {
       if (!afterBidsBeforePlay(state)) return 'item.notNow';

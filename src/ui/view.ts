@@ -664,7 +664,7 @@ function itemModalHtml(game: GameState, item: ItemId): string {
     .map((_, player) => {
       if (player === HUMAN) return '';
       const block = itemBlock(game, HUMAN, { item, target: player });
-      return `<button class="btn" data-action="item-target" data-value="${player}" ${block ? 'disabled' : ''}>${playerName(game, player)}</button>`;
+      return `<button class="btn" data-action="item-target" data-value="${player}" ${block ? 'disabled' : ''}>${playerName(game, player)}${item === 'ITEM_WHISKEY' ? `<small class="target-bid">${bidLine(game, player)}</small>` : ''}</button>`;
     })
     .join('');
   return modalHtml(t(`item.${item}` as TextKey), `<p>${t(`item.${item}.about` as TextKey)}</p><p class="hint">${t('item.chooseTarget')}</p>`, targets + cancel, false, 'stack');

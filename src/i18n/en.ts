@@ -255,7 +255,7 @@ export const en: Dictionary = {
   'item.ITEM_ENVELOPE': 'Envelope',
   'item.ITEM_ENVELOPE.about': 'Your bid is hidden from others until the first card.',
   'item.ITEM_WHISKEY': 'Bottle of whisky',
-  'item.ITEM_WHISKEY.about': 'Swap your bid with an opponent’s.',
+  'item.ITEM_WHISKEY.about': 'Have a drink with an opponent at any point in the round: your bids swap.',
   'item.ITEM_CIGAR': 'Cigar',
   'item.ITEM_CIGAR.about': 'Your bid +1 or −1, before the first card.',
   'item.ITEM_MONOCLE': 'Monocle',
