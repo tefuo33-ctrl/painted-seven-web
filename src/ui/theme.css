@@ -988,7 +988,7 @@ input[type='checkbox']:checked {
    Телефон: таблички, козырь и раунд компактнее, чтобы не наезжали друг на друга и на счёт.
    12px CSS при плотности экрана ×3 — 36 физических пикселей, ровно 4 клетки сетки шрифта: буквы чёткие.
    ========================================================================== */
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 500px) {
   .plate,
   .trump-box,
   .round-info,
@@ -1306,12 +1306,17 @@ input[type='checkbox']:checked {
 
 .item-badges {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 4px;
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
 .item-badge {
-  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
   font-weight: 700;
   color: var(--ui-deep);
   background: var(--ui-gold-hi);
@@ -1319,39 +1324,53 @@ input[type='checkbox']:checked {
 
 .item-badge.press {
   background: var(--ui-danger);
-  color: #fff3dc;
+  color: #fff;
 }
 
-.item-reveals {
-  --n: 3px;
-  position: absolute;
-  left: 12px;
-  top: 84px;
-  max-width: min(360px, 60vw);
-  margin: 0;
-  padding: 8px 12px 10px;
-  list-style: none;
-  background: var(--ui-panel-2);
-  box-shadow:
-    inset 0 0 0 2px var(--ui-edge),
-    inset 0 0 0 4px var(--ui-gold-hi);
-  pointer-events: none;
+/* Начнёт действовать в следующем раунде: приглушён и подписан — чтобы не казалось, что уже действует. */
+.item-badge.pending {
+  color: var(--ui-cream);
+  background: rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 0 0 1px var(--ui-bronze);
 }
 
-.item-reveals li {
-  display: flex;
+.item-badge small {
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.item-badge .badge-icon {
+  width: 18px;
+  height: 18px;
+  image-rendering: pixelated;
+}
+
+/* Пика Тима, перекрашенная в белый (форма — его, цвет — белый). */
+.white-suit {
+  display: inline-flex;
+}
+
+.plate .white-suit .suit-icon {
+  --suit-scale: 0.5; /* ровно 1 пиксель картинки = 1 пиксель */
+  filter: brightness(0) invert(1);
+}
+
+/* Что я подсмотрел моноклем или конём — на табличке соперника (вижу только я). */
+.plate-secret {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin: 2px 0;
+  gap: 4px;
+  margin-top: 3px;
+  padding: 2px 6px;
+  font-weight: 700;
+  color: var(--ui-cream);
+  background: rgba(20, 12, 6, 0.85);
+  box-shadow: inset 0 0 0 2px var(--ui-gold-hi);
 }
 
-.item-reveals .most {
-  color: var(--ui-gold-hi);
-}
-
-.reveal-card {
-  width: 30px;
-  height: 45px;
+.secret-card {
+  width: 16px;
+  height: 24px;
 }
 
 /* Розовые очки на мне: экран ненадолго розовеет (6 с: проявляется, держится, гаснет). */
@@ -1432,10 +1451,6 @@ input[type='checkbox']:checked {
 /* Три ячейки предметов — слева внизу. Пустая ячейка — тёмная рамка; в занятой — значок предмета
    (снимок 3D-модели). Новый предмет ячейка подсвечивает золотом. */
 .item-slots {
-  position: absolute;
-  left: 12px;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  z-index: 2;
   display: flex;
   gap: 8px;
   pointer-events: auto;
@@ -1510,22 +1525,20 @@ button.item-slot:disabled img {
   100% { box-shadow: inset 0 0 0 3px var(--ui-edge), inset 0 0 0 5px var(--ui-bronze), inset 0 0 0 7px rgba(20, 12, 6, 0.6); }
 }
 
-@media (max-width: 700px) {
-  /* На телефоне — столбиком у левого края: в ряд ячейки задевали руку с картами. */
+@media (max-width: 700px), (max-height: 500px) {
   .item-slots {
-    flex-direction: column;
     gap: 6px;
-    left: 8px;
   }
 
-  .item-slot {
-    width: 54px;
-    height: 54px;
+  .item-slot,
+  .combo-chip {
+    width: 48px;
+    height: 48px;
   }
 
   .item-slot img {
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
   }
 }
 
@@ -1537,79 +1550,152 @@ button.item-slot:disabled img {
 
 /* ---------- Получение предметов: комбинация в руке и награда ---------- */
 
-/* Сообщение у руки о моих комбинациях (видит только владелец). */
-.combo-panel {
-  --n: 3px;
+/* Кнопка моих комбинаций (вижу только я): веер карточек цвета рецептов — те же цвета, что рамки карт в руке.
+   Когда комбинации нашлись, на пару секунд разворачивается в плашку с названиями. */
+.combo-chip {
+  --chip: 72px;
+  position: relative;
+  flex: none;
+  width: var(--chip);
+  height: var(--chip);
+  padding: 0;
+  border: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  text-align: left;
+  font-family: var(--font-ui);
+  color: var(--ui-cream);
+  background: rgba(30, 19, 12, 0.95);
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-gold);
+  cursor: pointer;
+}
+
+.combo-chip:hover {
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-gold-hi);
+}
+
+.combo-chip:active {
+  transform: translateY(2px);
+}
+
+.combo-fan {
+  position: relative;
+  flex: none;
+  width: var(--chip);
+  height: 100%;
+}
+
+/* Карточка веера 14×20 с рамкой цвета рецепта. */
+.combo-fan i {
   position: absolute;
-  left: 12px;
-  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
-  z-index: 2;
-  max-width: min(300px, 70vw);
-  padding: 6px 10px 8px;
+  left: 50%;
+  top: 50%;
+  width: 16px;
+  height: 23px;
+  margin: -12px 0 0 -8px;
+  background: #f4e4c8;
+  box-shadow:
+    inset 0 0 0 3px var(--combo),
+    0 0 0 2px var(--ui-edge);
+}
+
+.combo-fan.n2 i:nth-child(1) { transform: translate(-6px, -1px); }
+.combo-fan.n2 i:nth-child(2) { transform: translate(6px, 2px); }
+.combo-fan.n3 i:nth-child(1) { transform: translate(-9px, 2px); }
+.combo-fan.n3 i:nth-child(2) { transform: translate(0, -2px); }
+.combo-fan.n3 i:nth-child(3) { transform: translate(9px, 2px); }
+
+.combo-names {
+  flex: none;
+  width: calc(var(--names) - 14px);
+  font-size: 13px;
+  line-height: 1.2;
+  opacity: 0;
+}
+
+.combo-names b {
+  display: block;
+  color: var(--ui-gold-hi);
+}
+
+.combo-chip {
+  --names: 190px;
+}
+
+.combo-chip.open {
+  animation: combo-open 2.6s ease-in-out both;
+}
+
+.combo-chip.open .combo-names {
+  opacity: 1;
+}
+
+/* Развернулась (0,25 с), постояла две секунды, свернулась. */
+@keyframes combo-open {
+  0%, 100% { width: var(--chip); }
+  10%, 88% { width: calc(var(--chip) + var(--names)); }
+}
+
+@media (max-width: 700px), (max-height: 500px) {
+  .combo-chip {
+    --chip: 48px;
+    --names: 170px;
+  }
+
+  .combo-names {
+    font-size: 12px;
+  }
+}
+
+/* Окно «Комбинации». */
+.combo-list {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  background: var(--ui-panel-2);
-  box-shadow:
-    inset 0 0 0 2px var(--ui-edge),
-    inset 0 0 0 4px #d9a93c;
-  pointer-events: auto;
-  animation: combo-in 0.6s ease-out;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
 }
 
-.combo-title {
-  color: #ffd56a;
-  font-weight: 700;
-  text-shadow: 1px 1px 0 var(--ui-edge);
-}
-
-.combo summary {
-  cursor: pointer;
-  color: var(--ui-cream);
-}
-
-/* Значок цвета рецепта — тот же цвет, что рамка его карт в руке. */
-.combo summary::after {
-  content: '';
-  display: inline-block;
-  width: 0.7em;
-  height: 0.7em;
-  margin-left: 6px;
-  background: var(--combo, #ffcc55);
-  box-shadow: 0 0 0 2px var(--ui-edge);
+.combo-list li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 
 .combo-cards {
   display: flex;
-  gap: 4px;
-  margin: 4px 0 2px;
+  flex: none;
+  gap: 6px;
 }
 
 .combo-card {
-  width: 30px;
-  height: 45px;
-  box-shadow: 0 0 0 2px var(--combo, #ffcc55);
+  width: 38px;
+  height: 57px;
+  box-shadow: 0 0 0 3px var(--combo, #ffcc55);
 }
 
-.combo-rule,
-.combo-hint {
-  font-size: 0.85em;
-  color: var(--ui-cream);
-  opacity: 0.85;
+.combo-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
 }
 
-.combo-panel.done .combo-hint {
-  color: #ffd56a;
-  opacity: 1;
+.combo-text b {
+  font-size: 18px;
+  line-height: 1.15;
+  color: var(--ui-gold-hi);
 }
 
-.combo-panel.missed {
-  opacity: 0.7;
-}
-
-@keyframes combo-in {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: none; }
+.combo-text small {
+  font-size: 13px;
+  line-height: 1.25;
 }
 
 /* Моя награда — в окне итогов раунда: футляр открывается, появляется предмет (около 2,5 с), остаётся видна. */
@@ -1741,20 +1827,16 @@ button.item-slot:disabled img {
   gap: 6px;
 }
 
-/* Узкий (вертикальный) экран: рука занимает низ — сообщение под счётом раунда, слева сверху. */
-@media (max-width: 760px), (max-aspect-ratio: 4/5) {
-  .combo-panel {
-    top: 76px;
-    bottom: auto;
-    max-width: 31vw;
-    padding: 4px 7px 6px;
-    font-size: 0.78em;
-  }
+.status-text .suit-icon,
+.choice-btn .suit-icon {
+  --suit-scale: 0.5;
+}
 
-  .combo-card {
-    width: 22px;
-    height: 33px;
-  }
+/* Подсказка в верхней панели телефона — ниже и мельче, чем над рукой на компьютере. */
+.topbar .status-top {
+  padding: 4px 10px 5px;
+  font-size: 12px;
+  background: rgba(30, 19, 12, 0.9);
 }
 
 /* ---------- Экран «Предметы и комбинации» ---------- */
@@ -1916,5 +1998,87 @@ button.item-slot:disabled img {
 
   .guide-item dd {
     margin-bottom: 4px;
+  }
+}
+
+/* Предмет в моих руках (от первого лица): таблички и панели уходят в тень и не закрывают его. */
+#app .hud .topbar,
+#app .hud .plate,
+#app .hud .bottom {
+  transition: opacity 0.25s ease;
+}
+
+#app.first-person .hud .topbar,
+#app.first-person .hud .plate,
+#app.first-person .hud .bottom {
+  opacity: 0.12;
+}
+
+/* Телефон: кнопки заказа — компактной сеткой между предметами и кнопкой вида. */
+@media (max-width: 719px) and (orientation: portrait) {
+  .btn.bid {
+    min-width: 40px;
+    min-height: 42px;
+    padding: 0;
+    font-size: 22px;
+  }
+}
+
+/* Таблица счёта на телефоне: все четыре игрока видны сразу, без прокрутки вбок. */
+@media (max-width: 460px) {
+  .sheet-wrap .sheet {
+    table-layout: fixed;
+    width: 100%;
+    min-width: 0;
+    font-size: 11px;
+  }
+
+  .sheet th,
+  .sheet td {
+    padding: 4px 1px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sheet th:nth-child(1) {
+    width: 20px;
+  }
+
+  .sheet th:nth-child(2) {
+    width: 21%;
+  }
+
+  .sheet th:nth-child(3) {
+    width: 34px;
+    font-size: 10px;
+    text-overflow: clip;
+  }
+
+  .sheet td.rname {
+    white-space: normal;
+    line-height: 1.1;
+  }
+
+  .sheet .suit-icon {
+    --suit-scale: 0.5;
+  }
+}
+
+/* Телефон боком: места по высоте мало — кнопка вида только значком, заказ мельче. */
+@media (max-height: 500px) {
+  .corner-stack .btn .label {
+    display: none;
+  }
+
+  .corner-stack .btn {
+    min-width: 48px;
+    min-height: 48px;
+  }
+
+  .btn.bid {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+    font-size: 22px;
   }
 }

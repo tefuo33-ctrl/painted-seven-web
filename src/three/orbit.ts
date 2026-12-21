@@ -251,6 +251,13 @@ export class OrbitCamera {
     this.goal.distance = Math.max(this.goal.minDistance * 0.6, distance);
   }
 
+  /** Игрок сейчас крутит или приближает вид (или вид ещё докручивается). */
+  get moving(): boolean {
+    return (
+      Math.abs(this.goal.azimuth - this.current.azimuth) + Math.abs(this.goal.elevation - this.current.elevation) + Math.abs(this.goal.distance - this.current.distance) > 0.004
+    );
+  }
+
   /** Насколько обзор отличается от исходного (0 — тот же). */
   get offset(): number {
     return (

@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { type CharacterEvent, type Feeling, personalityOf } from './behavior';
-import { type Activity, type CardPose, Character, type HeadFits, type Skin } from './character';
+import { type Activity, type CardPose, Character, type HeadFit, type HeadFits, type Skin } from './character';
 export type { ShuffleStyle } from './character';
 import { type Stage } from './stage';
 import { FLOOR_Y, SEATS } from './table';
@@ -26,6 +26,7 @@ export class Players {
       for (const [seat, character] of this.characters) {
         // Своего персонажа видно, только когда камера смотрит со стороны.
         if (seat === 0) character.group.visible = this.stage.awayFromSeat();
+        if (!character.group.visible) continue; // меня не видно — и двигать незачем
         this.updateLook(seat, character);
         character.update(time, delta);
       }
@@ -192,12 +193,17 @@ export class Players {
     return this.characters.get(seat)?.mouth(mouth, forward) ?? false;
   }
 
-  /** Выпил виски: на `seconds` секунд навеселе. */
+  /** Посадка головного предмета у персонажа на месте `seat`; null — персонажа нет. */
+  headFit(seat: number, fits: HeadFits): HeadFit | null {
+    return this.characters.get(seat)?.headFit(fits) ?? null;
+  }
+
   /** Надеть предмет на голову персонажа (розовые очки); null — снять. false — персонажа нет. */
   wearOnHead(seat: number, object: THREE.Object3D | null, fits: HeadFits | null): boolean {
     return this.characters.get(seat)?.wearOnHead(object, fits) ?? false;
   }
 
+  /** Выпил виски: на `seconds` секунд навеселе. */
   drunk(seat: number, seconds: number): void {
     this.characters.get(seat)?.drunk(seconds);
   }

@@ -266,6 +266,7 @@ export const en: Dictionary = {
   'item.ITEM_PINK_GLASSES.about': 'How many trumps each opponent has.',
   'item.ITEM_CARD_PRESS': 'Card press',
   'item.ITEM_CARD_PRESS.about': 'Next round the opponent cannot play 7♠ as the strongest.',
+  'item.nextRound': 'next round',
   'item.chooseTarget': 'On whom?',
   'item.cigarUp': 'Bid +1',
   'item.cigarDown': 'Bid −1',

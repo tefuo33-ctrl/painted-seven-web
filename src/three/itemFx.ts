@@ -6,8 +6,10 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ItemId } from '../engine';
-import { CIGAR_SMOKE, type HeadFits } from './character';
-import { createLoader } from './loader';
+import { type Card } from '../engine';
+import { CIGAR_SMOKE, type HeadFit, type HeadFits } from './character';
+import type { FirstPerson } from './firstPerson';
+import { dressItem, loadItemModel } from './itemModels';
 import { loadTemplate as loadGoldBar } from './goldBars';
 import { FELT_RADIUS, METRE, seatPoint } from './table';
 import { CigarSmoke } from './cigarSmoke';
@@ -31,6 +33,8 @@ export interface ItemActors {
   drunk(seat: number, seconds: number): void;
   /** Надеть предмет на голову персонажа (розовые очки); null — снять. false — персонажа нет. */
   wearOnHead(seat: number, object: THREE.Object3D | null, fits: HeadFits | null): boolean;
+  /** Какая посадка у персонажа на этом месте (у повязки от неё зависят клипы). */
+  headFit(seat: number, fits: HeadFits): HeadFit | null;
 }
 
 /** Событие для показа: кто применил (место за столом), на кого, где 7♠ (конь — только применившему). */
@@ -41,22 +45,13 @@ export interface ItemShow {
   targetSeat?: number;
   /** Шахматный конь: место владельца 7♠ (только у применившего); null — ни у кого или неизвестно. */
   ownerSeat?: number | null;
+  /** Монокль: подсмотренная карта (только у применившего). */
+  card?: Card;
 }
-
-const FILES: Record<ItemId, string> = {
-  ITEM_BLINDFOLD: 'blindfold',
-  ITEM_ENVELOPE: 'envelope',
-  ITEM_WHISKEY: 'whiskey',
-  ITEM_CIGAR: 'cigar',
-  ITEM_MONOCLE: 'monocle',
-  ITEM_CHESS_KNIGHT: 'chess_knight',
-  ITEM_PINK_GLASSES: 'pink_glasses',
-  ITEM_CARD_PRESS: 'card_press',
-};
 
 /** Какая анимация играется при применении. */
 const USE_ACTION: Record<ItemId, string> = {
-  ITEM_BLINDFOLD: 'Blindfold_Use',
+  ITEM_BLINDFOLD: 'Blindfold_Idle_Table',
   ITEM_ENVELOPE: 'Envelope_Open',
   ITEM_WHISKEY: 'Whiskey_Pour',
   ITEM_CIGAR: 'Cigar_PickUp',
@@ -73,6 +68,7 @@ const USE_ACTION: Record<ItemId, string> = {
 const USE_SEQUENCE: Partial<Record<ItemId, string[]>> = {
   ITEM_WHISKEY: ['Whiskey_Uncork', 'Whiskey_Pour', 'Whiskey_Toast'],
   ITEM_CIGAR: ['Cigar_PickUp', 'Cigar_Light', 'Cigar_Puff', 'Cigar_PutDown'],
+  ITEM_CARD_PRESS: ['CardPress_PlaceCard', 'CardPress_Activate', 'CardPress_Reset'],
 };
 
 /** Сигара: огонёк не светится, пока не зажгли; зажигалка касается его на этой секунде Cigar_Light. */
@@ -102,9 +98,13 @@ const SPOT = 0.42;
 const FADE = 0.3;
 /** Сколько предмет стоит после конца анимации (с). */
 const HOLD = 0.8;
-/** Розовые очки на голове соперника: взять → надеть → осмотреться, потом ещё столько секунд в очках. */
-const GLASSES_SEQUENCE = ['PinkGlasses_PickUp', 'PinkGlasses_Wear', 'PinkGlasses_Inspect'];
-const GLASSES_WORN = 2.5;
+/** Предметы, которые соперник надевает на себя: корень модели, посадка, клипы по порядку и сколько потом держит (с). */
+const WORN: Partial<Record<ItemId, { root: string; fits: string; clips: string[]; hold: number }>> = {
+  ITEM_PINK_GLASSES: { root: 'PinkGlasses_Root', fits: 'pink_glasses_fit', clips: ['PinkGlasses_PickUp', 'PinkGlasses_Wear', 'PinkGlasses_Inspect'], hold: 2.5 },
+  ITEM_MONOCLE: { root: 'Monocle_Root', fits: 'monocle_fit', clips: ['Monocle_PickUp', 'Monocle_Inspect', 'Monocle_PutDown'], hold: 0 },
+};
+/** Повязка на голове того, кто заказывает вслепую: надеть и завязать; снимается, когда он сделал заказ. */
+const BLINDFOLD_ON = ['Blindfold_Position', 'Blindfold_Wrap', 'Blindfold_Tighten'];
 /** Конверт: сколько слитков кладут внутрь, с каким промежутком и за сколько каждый опускается (с). */
 const ENVELOPE_BARS = 3;
 const BAR_STAGGER = 0.3;
@@ -119,6 +119,8 @@ interface Live {
   left: number;
   age: number;
   leaving: number;
+  /** Предмет поставила моя рука: он уже на столе в полную величину — появляться не нужно. */
+  placed?: boolean;
   /** Анимации, которые ещё ждут своей очереди: когда начать (с от начала показа). */
   queue?: { at: number; run: () => void }[];
   /** Материалы только этой копии (освободить, когда предмет уйдёт). */
@@ -150,30 +152,6 @@ interface Live {
   travel?: number;
 }
 
-/** Общий матовый материал на каждый материал модели (цвет — в вершинах). */
-const MATERIALS = new Map<string, THREE.Material>();
-/** Предметы и так тёмные — их не затемняем (конь почти чёрный, затемнённый терялся на сукне). */
-const NO_DARKEN = new Set<ItemId>(['ITEM_CHESS_KNIGHT']);
-function itemMaterial(source: THREE.Material, item: ItemId): THREE.Material {
-  let material = MATERIALS.get(source.uuid);
-  if (!material) {
-    const standard = source.clone() as THREE.MeshStandardMaterial;
-    if (standard.isMeshStandardMaterial) {
-      // Стекло и жидкость (прозрачные) не затемняем — иначе мутнеют; блик лампы приглушён меньше.
-      standard.roughness = Math.max(standard.roughness, standard.transparent ? 0.6 : 0.85);
-      standard.metalness = 0;
-      if (!NO_DARKEN.has(item) && !standard.transparent) standard.color.multiplyScalar(0.8);
-      // Стекло не пишет глубину: стенки бокала не закрывают друг друга и жидкость внутри.
-      if (standard.transparent && /glass|crystal|transparentpink/i.test(source.name)) standard.depthWrite = false;
-      // Хрусталь бокалов прозрачнее: при 0,38 бокал был молочным и виски внутри не было видно.
-      if (/crystal/i.test(source.name)) standard.opacity = Math.min(standard.opacity, 0.22);
-    }
-    material = standard;
-    MATERIALS.set(source.uuid, material);
-  }
-  return material;
-}
-
 /** Свой материал огонька сигары у этой копии модели (общий светился бы у всех сразу). */
 function emberMaterial(model: THREE.Object3D): THREE.MeshStandardMaterial | null {
   let found: THREE.MeshStandardMaterial | null = null;
@@ -186,6 +164,24 @@ function emberMaterial(model: THREE.Object3D): THREE.MeshStandardMaterial | null
   return found;
 }
 
+/**
+ * Сыграть клип один раз и остаться в последнем кадре. Идущие клипы, которые двигают те же части, он сменяет;
+ * остальные остаются в своём последнем кадре (пробка лежит на столе, пока наливают).
+ */
+function playOver(mixer: THREE.AnimationMixer, clip: THREE.AnimationClip, running: THREE.AnimationAction[]): void {
+  const tracks = new Set(clip.tracks.map((track) => track.name));
+  for (let i = running.length - 1; i >= 0; i--) {
+    if (!running[i].getClip().tracks.some((track) => tracks.has(track.name))) continue;
+    running[i].stop();
+    running.splice(i, 1);
+  }
+  const action = mixer.clipAction(clip);
+  action.setLoop(THREE.LoopOnce, 1);
+  action.clampWhenFinished = true;
+  action.reset().play();
+  running.push(action);
+}
+
 // Временные объекты для сигары в руке (каждый кадр ничего не создаём).
 const MOUTH = new THREE.Vector3();
 const FACE = new THREE.Vector3();
@@ -195,126 +191,165 @@ export class ItemFx {
   readonly group = new THREE.Group();
   /** Персонажи за столом (задаёт стол); null — предметы без персонажей. */
   actors: ItemActors | null = null;
+  /** Мои руки от первого лица (задаёт стол); null — мои предметы сразу на столе. */
+  firstPerson: FirstPerson | null = null;
+  /** Я надел розовые очки — экран розовеет (зовётся, когда оправа дошла до глаз). */
+  onGlassesWorn: () => void = () => {};
+  /** Кому сейчас завязаны глаза (место → показ). */
+  private blindfolds = new Map<number, Live>();
+  /** Чей предмет сейчас на голове: снимает только тот показ, который надел последним. */
+  private headOwner = new Map<number, Live>();
   /** Дым изо рта после затяжки (один пул на стол). */
   private mouthSmoke = new MouthSmoke();
 
   constructor() {
     this.group.add(this.mouthSmoke.group);
   }
-  private models = new Map<ItemId, Promise<GLTF | null>>();
   private live: Live[] = [];
   /** Закрытые конверты на столе: место → показ. */
   private envelopes = new Map<number, Live>();
-
-  private load(item: ItemId): Promise<GLTF | null> {
-    let model = this.models.get(item);
-    if (!model) {
-      model = createLoader()
-        .loadAsync(`${import.meta.env.BASE_URL}models/items/${FILES[item]}.glb`)
-        .catch((error) => {
-          console.warn(`Модель предмета ${item} не загрузилась`, error);
-          return null;
-        });
-      this.models.set(item, model);
-    }
-    return model;
-  }
 
   /** Точка на сукне у места `seat` (между игроком и центром). */
   private spotFor(seat: number): THREE.Vector3 {
     return seatPoint(seat, 0, 0, FELT_RADIUS * SPOT);
   }
 
-  /** Показать применение предмета. */
-  /** Посадка розовых очков на голову каждой модели персонажа (из 3D-сессии). */
-  private glassesFits: Promise<HeadFits | null> | null = null;
-
-  private loadGlassesFits(): Promise<HeadFits | null> {
-    this.glassesFits ??= fetch(`${import.meta.env.BASE_URL}models/items/pink_glasses_fit.json`)
-      .then((response) => (response.ok ? (response.json() as Promise<HeadFits>) : null))
-      .catch(() => null);
-    return this.glassesFits;
+  /** Посадки головных предметов на модели персонажей (из 3D-сессии): файл → посадки. */
+  private fits = new Map<string, Promise<HeadFits | null>>();
+  private loadFits(name: string): Promise<HeadFits | null> {
+    let fits = this.fits.get(name);
+    if (!fits) {
+      fits = fetch(`${import.meta.env.BASE_URL}models/items/${name}.json`)
+        .then((response) => (response.ok ? (response.json() as Promise<HeadFits>) : null))
+        .catch(() => null);
+      this.fits.set(name, fits);
+    }
+    return fits;
   }
 
   /**
-   * Розовые очки на голове соперника: модель в пустышке на M_head, анимации — относительно надетых очков.
-   * false — не вышло (персонажа или посадки нет): тогда очки показываются на столе, как раньше.
+   * Предмет на голове соперника: модель в пустышке на M_head, клипы — один за другим относительно надетого
+   * предмета. null — персонажа или посадки нет.
    */
-  private async wearGlasses(show: ItemShow, gltf: GLTF): Promise<boolean> {
-    const fits = await this.loadGlassesFits();
+  private async putOnHead(item: ItemId, seat: number, rootName: string, fitsName: string, names: (fit: HeadFit) => string[], hold: number): Promise<Live | null> {
+    const [gltf, fits] = await Promise.all([loadItemModel(item), this.loadFits(fitsName)]);
     const actors = this.actors;
-    if (!fits || !actors) return false;
-    const glasses = gltf.scene.getObjectByName('PinkGlasses_Root')?.clone(true);
-    if (!glasses) return false;
-    glasses.traverse((object) => {
-      const mesh = object as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      mesh.castShadow = false;
-      mesh.material = itemMaterial(mesh.material as THREE.Material, show.item);
-      if ((mesh.material as THREE.Material).transparent) mesh.renderOrder = 2;
-    });
-    if (!actors.wearOnHead(show.seat, glasses, fits)) return false;
-    const mixer = new THREE.AnimationMixer(glasses);
-    const queue: { at: number; run: () => void }[] = [];
+    const fit = fits && actors?.headFit(seat, fits);
+    const object = gltf?.scene.getObjectByName(rootName)?.clone(true);
+    if (!gltf || !fits || !actors || !fit || !object) return null;
+    dressItem(object, item, false);
+    if (!actors.wearOnHead(seat, object, fits)) return null;
+    const mixer = new THREE.AnimationMixer(object);
+    const live: Live = { root: new THREE.Group(), mixer, left: Infinity, age: 0, leaving: 0, queue: [] };
     let duration = 0;
-    for (const name of GLASSES_SEQUENCE) {
+    const running: THREE.AnimationAction[] = [];
+    for (const name of names(fit)) {
       const clip = THREE.AnimationClip.findByName(gltf.animations, name);
       if (!clip) continue;
-      const action = mixer.clipAction(clip);
-      action.setLoop(THREE.LoopOnce, 1);
-      action.clampWhenFinished = true;
-      // Клипы двигают одни и те же части — каждый сменяет прошлый.
-      const start = (): void => {
-        mixer.stopAllAction();
-        action.play();
-      };
+      const start = (): void => playOver(mixer, clip, running);
       if (duration === 0) start();
-      else queue.push({ at: duration, run: start });
+      else live.queue!.push({ at: duration, run: start });
       duration += clip.duration;
     }
-    this.live.push({
-      root: new THREE.Group(), // на столе ничего нет: очки на голове
-      mixer,
-      left: duration + GLASSES_WORN,
-      age: 0,
-      leaving: 0,
-      queue,
-      onEnd: () => actors.wearOnHead(show.seat, null, null),
-    });
-    return true;
+    live.left = duration + hold;
+    live.onEnd = () => {
+      if (this.headOwner.get(seat) !== live) return; // на голове уже другой предмет
+      this.headOwner.delete(seat);
+      actors.wearOnHead(seat, null, null);
+    };
+    this.headOwner.set(seat, live);
+    this.live.push(live);
+    return live;
+  }
+
+  /** Глаза завязаны у тех, кто сейчас заказывает вслепую (места); заказал — развязывает. Мои — затемнение экрана. */
+  setBlindfolded(seats: number[]): void {
+    for (const seat of seats) {
+      if (seat === 0 || this.blindfolds.has(seat)) continue;
+      const waiting: Live = { root: new THREE.Group(), mixer: new THREE.AnimationMixer(new THREE.Group()), left: 0, age: 0, leaving: 0 };
+      this.blindfolds.set(seat, waiting); // место занято, пока модель грузится
+      void this.putOnHead('ITEM_BLINDFOLD', seat, 'Blindfold_Root', 'blindfold_fit', (fit) => BLINDFOLD_ON.map((name) => name + (fit.clips ?? '')), Infinity).then((live) => {
+        if (!live) return;
+        if (this.blindfolds.get(seat) === waiting) this.blindfolds.set(seat, live);
+        else live.left = 0; // пока грузилась, он уже заказал
+      });
+    }
+    for (const [seat, live] of this.blindfolds) {
+      if (seats.includes(seat)) continue;
+      this.blindfolds.delete(seat);
+      live.left = Math.min(live.left, 0.35);
+    }
+  }
+
+  /** Поза предмета в моей руке: ленты повязки сложены, как она лежит на столе; карта пресса — ещё не в кадре. */
+  private poseInHand(item: ItemId, gltf: GLTF): (model: THREE.Object3D) => void {
+    return (model) => {
+      if (item === 'ITEM_CARD_PRESS') model.getObjectByName('CardPress_Card')?.removeFromParent();
+      if (item !== 'ITEM_BLINDFOLD') return;
+      model.getObjectByName('Blindfold_Knot')?.removeFromParent();
+      const clip = THREE.AnimationClip.findByName(gltf.animations, 'Blindfold_Idle_Table');
+      if (!clip) return;
+      const mixer = new THREE.AnimationMixer(model);
+      mixer.clipAction(clip).play();
+      mixer.update(0);
+    };
+  }
+
+  /** Применил я сам и смотрю из-за стола: предмет — в моих руках. true — на столе показывать больше нечего. */
+  private async playMine(show: ItemShow, gltf: GLTF, fp: FirstPerson, position: THREE.Vector3): Promise<boolean> {
+    switch (show.item) {
+      case 'ITEM_MONOCLE':
+        await fp.monocle(gltf, show.card ?? null);
+        return true;
+      case 'ITEM_PINK_GLASSES':
+        await fp.glasses(gltf, this.onGlassesWorn);
+        return true;
+      case 'ITEM_CIGAR':
+        await fp.cigar(gltf, () => this.exhaleFrom(fp));
+        return true;
+      default: {
+        const turn = new THREE.Object3D();
+        turn.position.copy(position);
+        turn.lookAt(0, position.y, 0);
+        await fp.carry(show.item, gltf, position, turn.quaternion, this.poseInHand(show.item, gltf));
+        return false;
+      }
+    }
+  }
+
+  /** Мой выдох: дым — из-под глаз вперёд над столом. */
+  private exhaleFrom(fp: FirstPerson): void {
+    fp.eyes(MOUTH, FACE);
+    this.mouthSmoke.exhale(this.toGroup(MOUTH, FACE), FACE);
   }
 
   play(show: ItemShow): void {
-    void this.load(show.item).then(async (gltf) => {
+    void loadItemModel(show.item).then(async (gltf) => {
       if (!gltf) return;
-      if (show.item === 'ITEM_PINK_GLASSES') {
-        // Мой персонаж не виден (вид из-за стола): у меня — розовый оттенок экрана и цифры козырей.
-        if (show.seat === 0) return;
-        if (await this.wearGlasses(show, gltf)) return;
-      }
+      const worn = WORN[show.item];
+      if (worn && show.seat !== 0 && (await this.putOnHead(show.item, show.seat, worn.root, worn.fits, () => worn.clips, worn.hold))) return;
       const at = (show.item === 'ITEM_BLINDFOLD' || show.item === 'ITEM_CARD_PRESS') && show.targetSeat !== undefined ? show.targetSeat : show.seat;
       let position = this.spotFor(at);
       // Виски — между двумя игроками.
       if (show.item === 'ITEM_WHISKEY' && show.targetSeat !== undefined) position = position.lerp(this.spotFor(show.targetSeat), 0.5);
+      const fp = show.seat === 0 && this.firstPerson?.ready ? this.firstPerson : null;
+      if (fp && (await this.playMine(show, gltf, fp, position))) return;
+      if (!fp && show.seat === 0 && show.item === 'ITEM_PINK_GLASSES') {
+        // Смотрю сверху: рук не видно — только розовый оттенок и цифры козырей.
+        this.onGlassesWorn();
+        return;
+      }
       // Сигара, которую возьмёт персонаж, — у края сукна со стороны его свободной руки (иначе не дотянуться).
       const handSide = show.item === 'ITEM_CIGAR' ? this.actors?.freeSide(show.seat) ?? null : null;
       if (handSide) position = seatPoint(show.seat, handSide === 'R' ? CIGAR_REACH_SIDE : -CIGAR_REACH_SIDE, 0, FELT_RADIUS * CIGAR_REACH_SPOT);
       const root = new THREE.Group();
       const model = gltf.scene.clone(true);
-      model.traverse((object) => {
-        const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.castShadow = true;
-        mesh.receiveShadow = false;
-        // Матово и чуть темнее: светлые кубики (стекло, золото, ткань) под лампой над столом
-        // засвечивались в слепящее пятно.
-        mesh.material = itemMaterial(mesh.material as THREE.Material, show.item);
-        // Прозрачные: сначала жидкость, потом стекло вокруг неё.
-        if ((mesh.material as THREE.Material).transparent) mesh.renderOrder = /liquid|stream/i.test((mesh.material as THREE.Material).name) ? 1 : 2;
-      });
+      dressItem(model, show.item, true);
+      // Узел повязки появляется только на голове; на столе она развязана.
+      if (show.item === 'ITEM_BLINDFOLD') model.getObjectByName('Blindfold_Knot')?.removeFromParent();
       root.add(model);
       root.position.copy(position);
-      root.scale.setScalar(0.0001);
+      root.scale.setScalar(fp ? METRE * ITEM_SCALE : 0.0001);
       // Лицом к центру стола.
       root.lookAt(new THREE.Vector3(0, position.y, 0));
       this.group.add(root);
@@ -341,21 +376,9 @@ export class ItemFx {
           takeAt = duration;
           duration += CIGAR_SMOKE.puffClip;
         }
-        const action = mixer.clipAction(clip);
-        action.setLoop(THREE.LoopOnce, 1);
-        action.clampWhenFinished = true;
         // Следующая анимация сменяет прошлые, если двигает те же части (сигару берут, а потом
         // подносят ко рту); прошлые с другими частями остаются в последнем кадре (пробка на столе).
-        const start = (): void => {
-          const tracks = new Set(clip.tracks.map((track) => track.name));
-          for (let i = running.length - 1; i >= 0; i--) {
-            if (!running[i].getClip().tracks.some((track) => tracks.has(track.name))) continue;
-            running[i].stop();
-            running.splice(i, 1);
-          }
-          action.play();
-          running.push(action);
-        };
+        const start = (): void => playOver(mixer, clip, running);
         if (duration === 0) start();
         else queue.push({ at: duration, run: start });
         if (clip.name === 'Cigar_Light') {
@@ -376,11 +399,20 @@ export class ItemFx {
       // Виски: оба, кто чокнулся, выпили — навеселе.
       if (show.item === 'ITEM_WHISKEY') {
         const drinkers = [show.seat, show.targetSeat].filter((seat, i, all): seat is number => seat !== undefined && all.indexOf(seat) === i);
-        queue.push({ at: duration, run: () => drinkers.forEach((seat) => this.actors?.drunk(seat, DRUNK_SECONDS)) });
+        queue.push({
+          at: duration,
+          run: () =>
+            drinkers.forEach((seat) => {
+              // Я пью сам — бокал в моей руке; соперник захмелеет сразу.
+              if (seat === 0 && this.firstPerson?.ready) void this.firstPerson.drink(gltf, DRUNK_SECONDS);
+              else if (seat === 0) this.firstPerson?.drunk(DRUNK_SECONDS);
+              else this.actors?.drunk(seat, DRUNK_SECONDS);
+            }),
+        });
       }
       queue.sort((a, b) => a.at - b.at);
       if (clips.length === 0) duration = 2;
-      const live: Live = { root, mixer, left: show.item === 'ITEM_ENVELOPE' ? Infinity : duration + HOLD, age: 0, leaving: 0, queue, owned, smoke };
+      const live: Live = { root, mixer, left: show.item === 'ITEM_ENVELOPE' ? Infinity : duration + HOLD, age: 0, placed: !!fp, leaving: 0, queue, owned, smoke };
       const body = model.getObjectByName('Cigar_Body');
       if (handSide && body && takeAt >= 0) {
         live.hand = { seat: show.seat, side: handSide, body, takeAt, exhaled: false, clipPos: body.position.clone(), clipQuat: body.quaternion.clone() };
@@ -418,7 +450,7 @@ export class ItemFx {
       if (stillHidden.includes(seat)) continue;
       this.envelopes.delete(seat);
       live.closeAt = undefined; // раскрыли раньше, чем конверт закрылся — сразу открываем
-      void this.load('ITEM_ENVELOPE').then((gltf) => {
+      void loadItemModel('ITEM_ENVELOPE').then((gltf) => {
         const clip = gltf && THREE.AnimationClip.findByName(gltf.animations, 'Envelope_Reveal');
         live.mixer.stopAllAction();
         if (clip) {
@@ -430,6 +462,25 @@ export class ItemFx {
         live.left = (clip?.duration ?? 1.5) + HOLD;
       });
     }
+  }
+
+  /** Убрать всё со стола и из рук (новая партия, выход в меню). */
+  clear(): void {
+    this.firstPerson?.cancel();
+    for (const live of this.live) this.release(live);
+    this.live = [];
+    this.envelopes.clear();
+    this.blindfolds.clear();
+    this.headOwner.clear();
+  }
+
+  private release(live: Live): void {
+    live.mixer.stopAllAction();
+    live.root.removeFromParent();
+    for (const material of live.owned ?? []) material.dispose();
+    live.onEnd?.();
+    live.smoke?.dispose();
+    if (live.hand) this.actors?.smokeCigar(live.hand.seat, live.hand.side, null, 0);
   }
 
   update(delta: number): void {
@@ -474,7 +525,7 @@ export class ItemFx {
         const k = Math.min(1, live.age / live.travel);
         live.root.position.lerpVectors(live.from, live.to, k * k * (3 - 2 * k));
       }
-      const appear = Math.min(1, live.age / FADE);
+      const appear = live.placed ? 1 : Math.min(1, live.age / FADE);
       if (live.smoke) {
         // Сигару убирают — гаснет: новых кубиков нет, летящие дотаивают.
         if (live.left <= 0) live.smoke.setLit(false);
@@ -487,12 +538,7 @@ export class ItemFx {
     }
     this.live = this.live.filter((live) => {
       if (live.leaving < FADE) return true;
-      live.mixer.stopAllAction();
-      live.root.removeFromParent();
-      for (const material of live.owned ?? []) material.dispose();
-      live.onEnd?.();
-      live.smoke?.dispose();
-      if (live.hand) this.actors?.smokeCigar(live.hand.seat, live.hand.side, null, 0);
+      this.release(live);
       return false;
     });
     this.mouthSmoke.update(delta);

@@ -266,6 +266,7 @@ export const de: Dictionary = {
   'item.ITEM_PINK_GLASSES.about': 'Wie viele Trümpfe jeder Gegner hat.',
   'item.ITEM_CARD_PRESS': 'Kartenpresse',
   'item.ITEM_CARD_PRESS.about': 'Nächste Runde kann der Gegner die Pik-Sieben nicht als stärkste spielen.',
+  'item.nextRound': 'nächste Runde',
   'item.chooseTarget': 'Auf wen?',
   'item.cigarUp': 'Ansage +1',
   'item.cigarDown': 'Ansage −1',

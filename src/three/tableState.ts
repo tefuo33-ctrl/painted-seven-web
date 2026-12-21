@@ -63,6 +63,8 @@ export function tableStateFromGame(game: GameState, me: number): TableState {
       .filter((entry) => entry.type === 'ITEM_USE_STARTED')
       .map((entry) => {
         const knight = entry.item === 'ITEM_CHESS_KNIGHT' && entry.player === me ? game.items!.reveals.find((r) => r.item === 'ITEM_CHESS_KNIGHT' && r.player === me) : undefined;
+        // Монокль: какую карту я подсмотрел (по порядку применений — в раунде у меня одно).
+        const monocle = entry.item === 'ITEM_MONOCLE' && entry.player === me ? game.items!.reveals.find((r) => r.item === 'ITEM_MONOCLE' && r.player === me) : undefined;
         const owner = knight && knight.item === 'ITEM_CHESS_KNIGHT' ? knight.owner : undefined;
         return {
           seq: entry.seq,
@@ -70,9 +72,12 @@ export function tableStateFromGame(game: GameState, me: number): TableState {
           seat: seatOf(entry.player),
           ...(entry.target === undefined ? {} : { targetSeat: seatOf(entry.target) }),
           ...(owner === undefined ? {} : { ownerSeat: owner === null ? null : seatOf(owner) }),
+          ...(monocle && monocle.item === 'ITEM_MONOCLE' ? { card: monocle.card } : {}),
         };
       }),
     envelopeSeats: game.playerNames.flatMap((_, player) => (isBidHidden(game, player) || (game.items?.envelope[player] && game.bids[player] === null) ? [seatOf(player)] : [])),
+    // Кто сейчас заказывает вслепую: у них глаза завязаны, пока не сделан заказ.
+    blindSeats: game.playerNames.flatMap((_, player) => (isBlindfolded(game, player) ? [seatOf(player)] : [])),
     // До раздачи колода целая; после — остаток (в раундах по 9 карт вчетвером он пуст).
     deckCount: game.dealt ? 36 - currentRoundCards(game) * count : 36,
     trumpCard: game.trumpCard,

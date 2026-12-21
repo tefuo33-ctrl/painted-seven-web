@@ -3,18 +3,7 @@
 
 import * as THREE from 'three';
 import type { ItemId } from '../engine';
-import { createLoader } from './loader';
-
-const FILES: Record<ItemId, string> = {
-  ITEM_BLINDFOLD: 'blindfold',
-  ITEM_ENVELOPE: 'envelope',
-  ITEM_WHISKEY: 'whiskey',
-  ITEM_CIGAR: 'cigar',
-  ITEM_MONOCLE: 'monocle',
-  ITEM_CHESS_KNIGHT: 'chess_knight',
-  ITEM_PINK_GLASSES: 'pink_glasses',
-  ITEM_CARD_PRESS: 'card_press',
-};
+import { loadItemModel } from './itemModels';
 
 /** Размер снимка (px): значок в ячейке показывается пиксельно, без сглаживания. */
 const SIZE = 96;
@@ -22,17 +11,24 @@ const SIZE = 96;
 const icons = new Map<ItemId, string>();
 const pending = new Map<ItemId, Promise<void>>();
 let renderer: THREE.WebGLRenderer | null = null;
+/** Сколько снимков сейчас делается. */
+let shooting = 0;
 
 /** Готовый значок предмета или null (тогда запускается снимок; `onReady` — когда готов). */
 export function itemIcon(item: ItemId, onReady: () => void): string | null {
   const icon = icons.get(item);
   if (icon) return icon;
-  if (!pending.has(item)) pending.set(item, shoot(item).then(onReady, (error) => console.warn(`Значок ${item} не снят`, error)));
+  if (!pending.has(item)) pending.set(item, shoot(item).then(onReady, (error) => {
+    pending.delete(item);
+    console.warn(`Значок ${item} не снят`, error);
+  }));
   return null;
 }
 
 async function shoot(item: ItemId): Promise<void> {
-  const gltf = await createLoader().loadAsync(`${import.meta.env.BASE_URL}models/items/${FILES[item]}.glb`);
+  const gltf = await loadItemModel(item);
+  if (!gltf) throw new Error('модель не загрузилась');
+  shooting++;
   renderer ??= new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
   renderer.setSize(SIZE, SIZE, false);
   renderer.setPixelRatio(1);
@@ -43,7 +39,7 @@ async function shoot(item: ItemId): Promise<void> {
   const key = new THREE.DirectionalLight(0xffedd6, 4.5);
   key.position.set(1.5, 3, 2.5);
   scene.add(key);
-  const model = gltf.scene;
+  const model = gltf.scene.clone(true); // сама модель нужна на столе
   scene.add(model);
   // Кадр — по рамке модели, вид спереди-сверху в три четверти.
   const box = new THREE.Box3().setFromObject(model);
@@ -55,4 +51,13 @@ async function shoot(item: ItemId): Promise<void> {
   camera.lookAt(center);
   renderer.render(scene, camera);
   icons.set(item, renderer.domElement.toDataURL('image/png'));
+  // Второй контекст видеокарты держать незачем (на телефоне это лишняя память): сняли — отпустили.
+  if (--shooting === 0) {
+    window.setTimeout(() => {
+      if (shooting > 0 || !renderer) return;
+      renderer.dispose();
+      renderer.forceContextLoss();
+      renderer = null;
+    }, 4000);
+  }
 }

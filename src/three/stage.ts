@@ -94,6 +94,15 @@ export interface Stage {
   setRoomSeat(seat: number): void;
   /** Время суток за окнами (закат / ночь) — по партии. */
   setSky(sky: 'sunset' | 'night'): void;
+  /**
+   * Мои руки с предметом — отдельным проходом поверх сцены (firstPerson.ts): своя камера в начале координат
+   * с углом обзора основной. Пока active выключен, проход не рисуется.
+   */
+  viewmodel: { scene: THREE.Scene; active: boolean };
+  /** Добавка к камере после режиссёра (покачивание после виски); null — нет. */
+  /** Сейчас на экране быстрое движение (карты летят, руки, камера) — телефону стоит рисовать плавнее. */
+  lively: () => boolean;
+  cameraSway: ((camera: THREE.PerspectiveCamera, time: number, delta: number) => void) | null;
   /** Окружение (терраса, небо, люстра) загрузилось. */
   ready: Promise<void>;
   /**
@@ -189,6 +198,14 @@ export function createStage(container: HTMLElement): Stage {
   nearPass.clear = false; // поверх дальнего фона
   nearPass.clearDepth = true;
   composer.addPass(nearPass);
+  // Руки от первого лица: поверх всего, глубина очищается — о стол и карты они не режутся.
+  const viewmodel = { scene: new THREE.Scene(), active: false };
+  const viewCamera = new THREE.PerspectiveCamera(50, 1, 0.05, 60);
+  const viewPass = new RenderPass(viewmodel.scene, viewCamera);
+  viewPass.clear = false;
+  viewPass.clearDepth = true;
+  viewPass.enabled = false;
+  composer.addPass(viewPass);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), gfx.bloomStrength, 0.5, 0.9);
   composer.addPass(bloom);
   const vignette = new ShaderPass(VignetteShader);
@@ -460,11 +477,20 @@ export function createStage(container: HTMLElement): Stage {
     }
   }
 
+  let shadowFrame = 0;
   function frame(now: number): void {
-    if (mobile && now - lastFrame < 1000 / 31) return;
+    // Телефон греется от 60 кадров в секунду: в покое — 30, а пока что-то быстро движется (карты летят, рука с
+    // предметом, переезд камеры, поворот пальцем) — столько, сколько даёт экран. Так движение плавное.
+    const lively = mobile && (viewmodel.active || director.mode === 'toTop' || director.mode === 'toGameplay' || orbit.moving || api.lively());
+    if (mobile && !lively && now - lastFrame < 1000 / 31) return;
     const started = perf ? performance.now() : 0;
     lastFrame = now;
-    adaptResolution(now);
+    // Подстройка разрешения меряет покой: у плавных кусков на телефоне другая частота.
+    if (lively) adapt.start = adapt.last = adapt.frames = 0;
+    else adaptResolution(now);
+    // Тени — через кадр: персонажи двигаются спокойно, разницы не видно, а это почти половина всей отрисовки.
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = shadowFrame++ % 2 === 0;
     const delta = Math.min(clock.getDelta(), 0.1);
     const time = clock.elapsedTime;
     orbit.update(delta);
@@ -477,6 +503,7 @@ export function createStage(container: HTMLElement): Stage {
       }
       // Раздача: режиссёр уводит камеру наверх и обратно (в обычном виде ничего не делает).
       director.apply(camera, delta, fov);
+      if (director.mode === 'gameplay') api.cameraSway?.(camera, time, delta);
       cameraOverride?.(camera, delta);
       // Сверху люстра закрыла бы стол — пока камера наверху, её не рисуем (свет остаётся).
       if (!chandeliers.length) {
@@ -514,6 +541,12 @@ export function createStage(container: HTMLElement): Stage {
     // Своё кресло видно, только когда камера ушла со своего места.
     chairs.own.visible = awayFromSeat();
     for (const callback of callbacks) callback(time, delta);
+    viewPass.enabled = viewmodel.active;
+    if (viewmodel.active && (viewCamera.fov !== camera.fov || viewCamera.aspect !== camera.aspect)) {
+      viewCamera.fov = camera.fov;
+      viewCamera.aspect = camera.aspect;
+      viewCamera.updateProjectionMatrix();
+    }
     composer.render(delta);
     if (perf) {
       perf.frames++;
@@ -535,12 +568,13 @@ export function createStage(container: HTMLElement): Stage {
   new ResizeObserver(resize).observe(container);
   applySettings();
   applyView(true);
-  renderer.setAnimationLoop(frame);
-
   const projected = new THREE.Vector3();
 
-  return {
+  const api: Stage = {
     scene,
+    viewmodel,
+    cameraSway: null,
+    lively: () => false,
     camera,
     canvas: renderer.domElement,
     toScreen(point) {
@@ -589,4 +623,6 @@ export function createStage(container: HTMLElement): Stage {
     setSky: (sky) => location.setSky(sky),
     ready: location.ready,
   };
+  renderer.setAnimationLoop(frame);
+  return api;
 }

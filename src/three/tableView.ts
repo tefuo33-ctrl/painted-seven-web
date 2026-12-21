@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { type Card, type JokerEffect, type RecipeId, type Suit, cardLabel, isJoker } from '../engine';
 import { RECIPE_COLOR } from '../shared/recipeColors';
 import { SuitEffect } from './suitEffect';
+import { FirstPerson } from './firstPerson';
 import { type ItemActors, ItemFx, type ItemShow } from './itemFx';
 import { CARD_H, CARD_SIZE, CARD_T, CARD_W, Card3D, type MoveOptions, type Pose, type PoseSource } from './card3d';
 import { THROW_RELEASE, THROW_SPEED } from './character';
@@ -27,6 +28,8 @@ export interface TableState {
   itemShows?: ItemShow[];
   /** Места, где заказ сейчас скрыт конвертом (там лежит закрытый конверт). */
   envelopeSeats?: number[];
+  /** Места, где игрок заказывает вслепую (шёлковая повязка на глазах). */
+  blindSeats?: number[];
   /** Сколько карт лежит в колоде. */
   deckCount: number;
   trumpCard: Card | null;
@@ -171,6 +174,12 @@ export class TableView {
   set itemActors(actors: ItemActors | null) {
     this.itemFx.actors = actors;
   }
+  /** Мои руки от первого лица (предметы, которые применяю я). */
+  readonly firstPerson: FirstPerson;
+  /** Я надел розовые очки: пора красить экран. */
+  set onGlassesWorn(run: () => void) {
+    this.itemFx.onGlassesWorn = run;
+  }
   /** Бросаемая карта целиком (место и поворот) в кисти-кольце бросающего; null — считать по throwPalm. */
   throwCardPoseOf: (seat: number) => Pose | null = () => null;
   /** Через сколько секунд анимации карта вылетит из руки (null — неизвестно: держим по часам). */
@@ -200,6 +209,9 @@ export class TableView {
   /** Последнее показанное событие предмета; −1 — ещё не синхронизировались (старое не проигрываем). */
   private lastItemSeq = -1;
   private state: TableState | null = null;
+  /** Цвета рамок карт моих комбинаций и состояние, для которого они посчитаны. */
+  private comboColors = new Map<string, string[]>();
+  private comboFor: TableState | null = null;
   /** Веер сейчас убран (см. TableState.handAway). */
   private handAway = false;
   /** Где сейчас колода (справа от раздающего) и куда ложится козырь. */
@@ -227,6 +239,9 @@ export class TableView {
 
   constructor(stage: Stage) {
     this.stage = stage;
+    this.firstPerson = new FirstPerson(stage);
+    this.itemFx.firstPerson = this.firstPerson;
+    stage.cameraSway = (camera, time, delta) => this.firstPerson.sway(camera, time, delta);
     for (let i = 0; i < 36; i++) {
       const card = new Card3D();
       card.key = `d:${i}`;
@@ -1028,18 +1043,24 @@ export class TableView {
     let jokerOnTable: Card3D | null = null;
     // Комбинации в моей руке: контур цвета рецепта у карт, пока они у меня в руке (не во взятке).
     // Цвета рецептов у каждой карты; карта в двух рецептах плавно меняет цвет (копий карты нет).
-    const comboColors = new Map<string, string[]>();
-    for (const combo of this.state?.combos ?? []) {
-      for (const card of combo.cards) comboColors.set(cardLabel(card), [...(comboColors.get(cardLabel(card)) ?? []), RECIPE_COLOR[combo.recipe]]);
+    // Считаем, когда меняется состояние стола, а не каждый кадр.
+    if (this.comboFor !== this.state) {
+      this.comboFor = this.state;
+      this.comboColors.clear();
+      const inHand = new Set((this.state?.hands[0] ?? []).flatMap((c) => (c ? [cardLabel(c)] : [])));
+      for (const combo of this.state?.combos ?? []) {
+        for (const card of combo.cards) {
+          const label = cardLabel(card);
+          if (inHand.has(label)) this.comboColors.set(label, [...(this.comboColors.get(label) ?? []), RECIPE_COLOR[combo.recipe]]);
+        }
+      }
     }
-    const inHand = new Set((this.state?.hands[0] ?? []).flatMap((c) => (c ? [cardLabel(c)] : [])));
     const pulse = 0.5 + 0.5 * Math.sin(time * 2.1);
     for (const card of this.cards) {
       const joker = card.mesh.visible && card.face !== null && isJoker(card.face);
       if (joker && trickHasJoker) jokerOnTable = card;
       card.setShimmer(joker && !trickHasJoker ? shimmer : null);
-      const label = card.face ? cardLabel(card.face) : '';
-      const colors = card.mesh.visible && inHand.has(label) ? comboColors.get(label) : undefined;
+      const colors = card.mesh.visible && card.face && this.comboColors.size > 0 ? this.comboColors.get(cardLabel(card.face)) : undefined;
       card.setCombo(colors ? colors[Math.floor(time / 1.4) % colors.length] : null, pulse, delta);
     }
     // Масть над покером на столе: что показать, решает игра (TableState.jokerEffect), здесь — только где.
@@ -1051,6 +1072,13 @@ export class TableView {
     }
     this.suitEffect.update(delta);
     this.itemFx.update(delta);
+    this.firstPerson.update(delta);
+  }
+
+  /** Новая партия: предметы прошлой убрать, её события больше не считаются показанными. */
+  resetItems(): void {
+    this.lastItemSeq = -1;
+    this.itemFx.clear();
   }
 
   /** Новые применения предметов — показать; раскрытые конверты — открыть. */
@@ -1065,6 +1093,7 @@ export class TableView {
       this.lastItemSeq = Math.max(this.lastItemSeq, newest);
     }
     this.itemFx.revealEnvelopes(state.envelopeSeats ?? []);
+    this.itemFx.setBlindfolded(state.blindSeats ?? []);
   }
 }
 

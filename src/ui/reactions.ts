@@ -12,12 +12,14 @@
 // не добавляет. Все компьютеры видят одну и ту же партию, поэтому события у всех одинаковые; чужие
 // скрытые карты в сетевой игре не известны — сила руки тогда не сообщается.
 
-import { type Card, type GameState, currentRound, hasBidding, isJoker, totals, winners } from '../engine';
-import { type CharacterEvent, handStrength } from '../three/behavior';
+import { type Card, type GameState, type ItemId, currentRound, hasBidding, isJoker, totals, winners } from '../engine';
+import { type CharacterEvent, type Feeling, handStrength } from '../three/behavior';
 
 export interface Reactor {
   /** Событие для персонажа на месте `seat` (0 — я сам, он обычно не виден). */
   event(seat: number, event: CharacterEvent): void;
+  /** Показать чувство на `seconds` секунд. */
+  feel?(seat: number, feeling: Feeling, seconds: number): void;
 }
 
 interface Snapshot {
@@ -28,7 +30,17 @@ interface Snapshot {
   penalties: number[];
   autoPlay: boolean[];
   turn: number;
+  /** Номер последнего события предметов. */
+  itemSeq: number;
 }
+
+/** Лица на предметы: что чувствует тот, на кого применили (сам применивший доволен). */
+const ITEM_VICTIM: Partial<Record<ItemId, Feeling>> = {
+  ITEM_BLINDFOLD: 'annoyed',
+  ITEM_CARD_PRESS: 'frustrated',
+  ITEM_WHISKEY: 'surprised',
+  ITEM_MONOCLE: 'suspicious',
+};
 
 function snapshot(game: GameState): Snapshot {
   return {
@@ -39,6 +51,7 @@ function snapshot(game: GameState): Snapshot {
     penalties: game.penalties.slice(),
     autoPlay: game.autoPlay.slice(),
     turn: game.turn,
+    itemSeq: game.items?.seq ?? 0,
   };
 }
 
@@ -97,6 +110,16 @@ export function createReactions(reactor: Reactor, seatOf: (game: GameState, play
 
       // Новый раунд: все возвращаются к покою.
       if (!sameRound) for (const player of players) send(game, player, { type: 'round_started' });
+
+      // Предметы: кто применил — доволен, на кого — недоволен, кто получил награду — рад.
+      for (const entry of game.items?.log ?? []) {
+        if (entry.seq <= before.itemSeq) continue;
+        if (entry.type === 'ITEM_USE_STARTED') {
+          reactor.feel?.(seatOf(game, entry.player), 'smirk', 2.6);
+          const feeling = ITEM_VICTIM[entry.item];
+          if (entry.target !== undefined && feeling) reactor.feel?.(seatOf(game, entry.target), feeling, 3.4);
+        } else if (entry.type === 'ITEM_AWARDED') reactor.feel?.(seatOf(game, entry.player), 'happy', 2.8);
+      }
 
       // Начался заказ.
       if (game.phase === 'bidding' && (before.phase !== 'bidding' || !sameRound)) {

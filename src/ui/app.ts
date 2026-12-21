@@ -69,7 +69,7 @@ import {
   setSoundScene,
   unlockSound,
 } from './sound';
-import { type UiState, DEV_ITEMS, HUMAN, PINK_TINT_MS, appHtml, escapeHtml, roundTitle, setItemIconListener } from './view';
+import { type UiState, DEV_ITEMS, HUMAN, PINK_TINT_MS, COMBO_TOAST_MS, REVEAL_DELAY, appHtml, myCombos, escapeHtml, roundTitle, setItemIconListener } from './view';
 
 /** Сохранённая партия: состояние движка и внешний вид игроков за столом. */
 interface SavedTable {
@@ -186,6 +186,15 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     mouth: (seat, mouth, forward) => players.mouth(seat, mouth, forward),
     drunk: (seat, seconds) => players.drunk(seat, seconds),
     wearOnHead: (seat, object, fits) => players.wearOnHead(seat, object, fits),
+    headFit: (seat, fits) => players.headFit(seat, fits),
+  };
+  // Мои предметы — в моих руках: интерфейс на это время уходит в тень, чтобы их не закрывать.
+  stage.lively = () => ui.screen === 'game' && table.busy;
+  table.firstPerson.onActive = (active) => root.classList.toggle('first-person', active);
+  table.onGlassesWorn = () => {
+    ui.pinkTint = performance.now();
+    setTimeout(render, PINK_TINT_MS + 50); // убрать оттенок, когда он погаснет
+    render();
   };
   table.throwCardPoseOf = (seat) => players.throwCardPose(seat);
   table.throwReleaseIn = (seat) => players.throwReleaseIn(seat);
@@ -228,6 +237,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     const key = `${game.playerNames.join('|')}:${(game.layout ?? []).join(',')}:${bySeat.map((skin) => (skin ? skinKey(skin) : '-')).join(',')}`;
     if (key === seatedKey) return;
     seatedKey = key;
+    const mine = bySeat[0];
+    if (mine) table.firstPerson.setSkin(mine, skinKey(mine));
     // Характер персонажа закреплён за игроком: по месту его имени в алфавитном списке — так он
     // одинаковый на всех компьютерах (в сети у каждого своя нумерация игроков) и у всех четырёх разный.
     const sorted = game.playerNames.map((name, player) => ({ name, player })).sort((a, b) => a.name.localeCompare(b.name) || a.player - b.player);
@@ -248,6 +259,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   let turnTimer = 0;
   let noticeTimer = 0;
   let lastTick = -1;
+  /** Какое число сейчас написано на таймере (пишем в страницу, только когда оно сменилось). */
+  let timerShown = -1;
 
   // ---------- Отрисовка ----------
 
@@ -255,17 +268,33 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   setItemIconListener(() => render());
   /** Сколько предметов было у меня при прошлой перерисовке: новый предмет подсвечивает свою ячейку. */
   let lastItemCount = 0;
-  /** Сколько раз я уже надевал розовые очки в этом раунде: новые — розовый оттенок экрана. */
-  let lastGlasses = 0;
+  /** Для какого раунда плашка комбинаций уже разворачивалась (раз за раунд). */
+  let comboShownFor = '';
+  /** Сколько личных результатов предметов уже показано в этом раунде: новый — с задержкой, после анимации. */
+  let lastReveals = 0;
 
   function render(): void {
-    const glasses = ui.game?.items?.reveals.filter((reveal) => reveal.item === 'ITEM_PINK_GLASSES').length ?? 0;
-    if (glasses > lastGlasses) {
-      ui.pinkTint = performance.now();
-      setTimeout(render, PINK_TINT_MS + 50); // убрать оттенок, когда он погаснет
-    }
-    lastGlasses = glasses;
     if (ui.pinkTint && performance.now() - ui.pinkTint > PINK_TINT_MS) ui.pinkTint = null;
+    // Узнал что-то предметом — значок на табличке появится, когда анимация закончится.
+    const reveals = ui.game?.items?.reveals ?? [];
+    if (reveals.length > lastReveals) {
+      const last = reveals[reveals.length - 1];
+      const delay = ui.topView && last.item !== 'ITEM_CHESS_KNIGHT' ? 0 : REVEAL_DELAY[last.item];
+      ui.revealAt = performance.now() + delay;
+      setTimeout(() => {
+        // Семёрка пик ни у кого на руках — показывать не на ком, говорим словами.
+        if (last.item === 'ITEM_CHESS_KNIGHT' && last.owner === null) showNotice(t('reveal.knightNobody'));
+        else render();
+      }, delay + 20);
+    }
+    lastReveals = reveals.length;
+    // Нашлись комбинации — плашка разворачивается на пару секунд и сама сворачивается.
+    const comboKey = ui.screen === 'game' && myCombos(ui).length > 0 ? `${session}:${ui.game!.roundIndex}` : '';
+    if (comboKey && comboKey !== comboShownFor) {
+      comboShownFor = comboKey;
+      ui.comboToast = performance.now();
+      setTimeout(render, COMBO_TOAST_MS + 30);
+    }
     const count = ui.game?.items?.inventory[HUMAN]?.length ?? 0;
     if (count > lastItemCount) ui.itemFlash = { slot: count - 1, start: performance.now() };
     if (ui.itemFlash && performance.now() - ui.itemFlash.start > 1600) ui.itemFlash = null;
@@ -280,6 +309,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       field?.focus();
       if (field && caret !== null) field.setSelectionRange(caret, caret);
     }
+    measured = null; // страница новая — размеры заново
     positionPlates();
     // Персонаж гардероба: окошко с ним живёт отдельно, после перерисовки ставим его на место.
     if (ui.screen === 'wardrobe') {
@@ -457,36 +487,80 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     players.lookAtSeat(active);
   }
 
-  /** Таблички соперников стоят над их головами: считаем место на экране каждый кадр. */
-  const anchor = new THREE.Vector3();
-  function positionPlates(): void {
-    // Пока камера переезжает между видами, таблички и подсказки плавно прячутся — иначе они
-    // скачут по экрану вслед за камерой.
-    const mode = stage.director.mode;
-    root.classList.toggle('camera-moving', mode === 'toTop' || mode === 'toGameplay');
-    // Подсказка, заказ и моя табличка — всегда над моими картами, а не поверх них.
-    const bottom = root.querySelector<HTMLElement>('.hud .bottom');
-    if (bottom) {
-      const top = ui.screen === 'game' ? table.handScreenTop() : null;
-      const lift = top === null ? '' : `${Math.round(root.clientHeight - top + 6)}px`;
-      if (bottom.style.bottom !== lift) bottom.style.bottom = lift;
-    }
-    // Верхняя панель (раунд, козырь, кнопки, а на телефоне и подсказка под козырем): таблички
-    // под неё не заходят, а сдвигаются ниже. Подсказка внизу экрана (на компьютере) не считается.
+  /**
+   * Размеры частей интерфейса, которые нужны каждый кадр. Меряем их только после перерисовки и раз в
+   * полсекунды (догрузилась картинка, повернули телефон): раньше размеры читались каждый кадр вперемешку
+   * с записью положений, и браузер каждый кадр по нескольку раз пересчитывал раскладку страницы.
+   */
+  interface Measured {
+    at: number;
+    width: number;
+    height: number;
+    bottom: HTMLElement | null;
+    bottomValue: string;
+    timer: HTMLElement | null;
+    blocks: { left: number; right: number; bottom: number }[];
+    /** Кнопки над рукой (предметы, заказ, вид): таблички встают над ними, а не под них. */
+    lows: { left: number; right: number; top: number }[];
+    plates: { element: HTMLElement; seat: number; width: number; height: number; x: number; y: number; shown: boolean }[];
+  }
+  let measured: Measured | null = null;
+  function measure(): Measured {
     const origin = root.getBoundingClientRect();
-    const blocks = [...root.querySelectorAll<HTMLElement>('.topbar .round-info, .topbar .trump-box, .topbar .top-buttons, .bottom .status-text')]
-      .map((el) => el.getBoundingClientRect())
-      .filter((r) => r.height > 0 && r.top - origin.top < origin.height / 3)
+    const bottom = root.querySelector<HTMLElement>('.hud .bottom');
+    // Верхняя панель (раунд, козырь, кнопки, на телефоне и подсказка): таблички под неё не заходят.
+    const blocks = [...root.querySelectorAll<HTMLElement>('.topbar > *')]
+      .map((element) => element.getBoundingClientRect())
+      .filter((r) => r.height > 0)
       .sort((a, b) => a.bottom - b.bottom)
       .map((r) => ({ left: r.left - origin.left, right: r.right - origin.left, bottom: r.bottom - origin.top }));
+    const lows = [...root.querySelectorAll<HTMLElement>('.tools-left > *, .corner-stack, .bids')]
+      .map((element) => element.getBoundingClientRect())
+      .filter((r) => r.height > 0)
+      .map((r) => ({ left: r.left - origin.left, right: r.right - origin.left, top: r.top - origin.top }));
+    const plates = [...root.querySelectorAll<HTMLElement>('.plate[data-seat]')]
+      .map((element) => ({ element, seat: Number(element.dataset.seat), width: element.offsetWidth, height: element.offsetHeight, x: NaN, y: NaN, shown: true }))
+      .filter((plate) => plate.seat !== 0);
+    return {
+      at: performance.now(),
+      width: root.clientWidth,
+      height: root.clientHeight,
+      bottom,
+      bottomValue: bottom?.style.bottom ?? '',
+      timer: root.querySelector<HTMLElement>('[data-timer]'),
+      blocks,
+      lows,
+      plates,
+    };
+  }
+
+  /** Таблички соперников стоят над их головами: место на экране — каждый кадр, запись — только если сдвинулось. */
+  const anchor = new THREE.Vector3();
+  let cameraMoving = false;
+  function positionPlates(): void {
+    const mode = stage.director.mode;
+    // Пока камера переезжает между видами, таблички и подсказки плавно прячутся — иначе они
+    // скачут по экрану вслед за камерой.
+    const moving = mode === 'toTop' || mode === 'toGameplay';
+    if (moving !== cameraMoving) {
+      cameraMoving = moving;
+      root.classList.toggle('camera-moving', moving);
+    }
+    if (ui.screen !== 'game') return;
+    if (!measured || performance.now() - measured.at > 500) measured = measure();
+    const m = measured;
+    // Подсказка, заказ и моя табличка — всегда над моими картами, а не поверх них.
+    if (m.bottom) {
+      const top = table.handScreenTop();
+      const lift = top === null ? '' : `${Math.round(m.height - top + 6)}px`;
+      if (m.bottomValue !== lift) m.bottom.style.bottom = m.bottomValue = lift;
+    }
     const topView = mode === 'top';
-    root.querySelectorAll<HTMLElement>('.plate[data-seat]').forEach((plate) => {
-      const seat = Number(plate.dataset.seat);
-      if (seat === 0) return;
-      const spot = SEATS[seat];
+    for (const plate of m.plates) {
+      const spot = SEATS[plate.seat];
       // Вид сверху: таблички соседей слева и справа — по бокам стола, у края сукна (их головы
       // на вертикальном экране уходят за край). Напротив — как обычно, над головой.
-      const side = topView && seat !== 2;
+      const side = topView && plate.seat !== 2;
       if (side) {
         const k = (FELT_RADIUS * 0.84) / Math.hypot(spot.x, spot.z);
         anchor.set(spot.x * k, 0, spot.z * k);
@@ -494,21 +568,38 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         anchor.set(spot.x, 5.0, spot.z);
       }
       const point = stage.toScreen(anchor);
-      plate.style.display = point.visible || side ? '' : 'none';
-      // Не даём табличке уйти за край экрана.
-      const width = plate.offsetWidth;
-      const height = plate.offsetHeight;
-      const half = width / 2 + 6;
-      const x = Math.min(Math.max(point.x, half), root.clientWidth - half);
-      // Табличка висит над точкой: её низ — в point.y, верх — на высоту таблички выше.
-      let y = Math.max(side ? point.y + height / 2 : point.y, height + 8);
-      for (const block of blocks) {
-        const overlapsX = x + width / 2 > block.left - 4 && x - width / 2 < block.right + 4;
-        if (overlapsX && y - height < block.bottom + 6) y = block.bottom + 6 + height;
+      const shown = point.visible || side;
+      if (shown !== plate.shown) {
+        plate.shown = shown;
+        plate.element.style.visibility = shown ? '' : 'hidden';
       }
-      plate.style.left = `${x}px`;
-      plate.style.top = `${y}px`;
-    });
+      // Не даём табличке уйти за край экрана.
+      const half = plate.width / 2 + 6;
+      let x = Math.min(Math.max(point.x, half), m.width - half);
+      // Табличка висит над точкой: её низ — в point.y, верх — на высоту таблички выше.
+      let y = Math.max(side ? point.y + plate.height / 2 : point.y, plate.height + 8);
+      for (const block of m.blocks) {
+        const overlapsX = x + plate.width / 2 > block.left - 4 && x - plate.width / 2 < block.right + 4;
+        if (overlapsX && y - plate.height < block.bottom + 6) y = block.bottom + 6 + plate.height;
+      }
+      for (const low of m.lows) {
+        const overlapsX = x + plate.width / 2 > low.left - 4 && x - plate.width / 2 < low.right + 4;
+        if (overlapsX && y > low.top - 6) y = Math.max(low.top - 6, plate.height + 8);
+      }
+      // Табличку напротив панель сдвинула вниз, на лицо, — ставим её сбоку от головы: выражение лица видно.
+      if (plate.seat === 2 && !topView && y - point.y > 14) {
+        const edge = stage.toScreen(anchor.set(spot.x + 1.15, 4, spot.z)).x;
+        const besides = edge + plate.width / 2 + 8;
+        if (besides < m.width - half - 60) {
+          x = besides;
+          y = Math.max(point.y + plate.height * 0.7, (m.blocks[m.blocks.length - 1]?.bottom ?? 0) + 6 + plate.height);
+        }
+      }
+      if (Math.abs(x - plate.x) < 0.25 && Math.abs(y - plate.y) < 0.25) continue;
+      plate.x = x;
+      plate.y = y;
+      plate.element.style.transform = `translate(${(x - plate.width / 2).toFixed(1)}px, ${(y - plate.height).toFixed(1)}px)`;
+    }
   }
 
   /** Сколько секунд осталось у ходящего игрока (null — таймера нет). */
@@ -524,18 +615,16 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     positionPlates();
     // Таймер хода: цифры и предупреждение на последних секундах.
     const left = secondsLeft();
-    const element = root.querySelector<HTMLElement>('[data-timer]');
+    const element = measured?.timer ?? null;
     if (element) {
-      if (left === null) {
-        element.textContent = '';
-      } else {
-        const whole = Math.ceil(left);
-        element.textContent = `⏱ ${whole}`;
-        element.classList.toggle('warn', whole <= 10);
-        const mine = ui.game?.turn === HUMAN;
-        if (mine && whole <= 5 && whole !== lastTick && whole > 0) playTickSound();
-        lastTick = whole;
+      const whole = left === null ? -1 : Math.ceil(left);
+      if (whole !== timerShown || element.textContent === '') {
+        timerShown = whole;
+        element.textContent = whole < 0 ? '' : `⏱ ${whole}`;
+        element.classList.toggle('warn', whole >= 0 && whole <= 10);
       }
+      if (ui.game?.turn === HUMAN && whole <= 5 && whole !== lastTick && whole > 0) playTickSound();
+      lastTick = whole;
     }
     // Кнопка «вернуть вид» появляется, когда игрок повернул камеру.
     const changed = stage.viewChanged();
@@ -1037,6 +1126,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     ui.online = null;
     skins = [];
     seatedKey = '';
+    table.resetItems();
     stage.setRoomSeat(0);
     session++;
     abortDeal();
@@ -1126,6 +1216,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     skins = tableSkins.map((skin) => (skin ? sanitizeSkin(skin) : null));
     seatedKey = '';
     reactions.reset();
+    table.resetItems(); // события предметов прошлой партии больше не считаются показанными
     seatPlayers(game);
     session++;
     abortDeal();
@@ -1140,7 +1231,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     void advance();
   }
 
-  function setModal(kind: 'rules' | 'guide' | 'sheet' | 'quit' | 'settings' | 'play'): void {
+  function setModal(kind: 'rules' | 'guide' | 'sheet' | 'quit' | 'settings' | 'play' | 'combos'): void {
     ui.modal = { kind };
     render();
   }
@@ -1294,7 +1385,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       case 'open-sheet':
       case 'open-quit':
       case 'open-settings':
-        setModal(action.slice(5) as 'rules' | 'guide' | 'sheet' | 'quit' | 'settings');
+      case 'open-combos':
+        setModal(action.slice(5) as 'rules' | 'guide' | 'sheet' | 'quit' | 'settings' | 'combos');
         break;
       case 'close-modal':
         ui.modal = { kind: 'none' };

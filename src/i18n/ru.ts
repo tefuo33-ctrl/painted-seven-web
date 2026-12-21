@@ -277,6 +277,7 @@ export const ru = {
   'item.ITEM_PINK_GLASSES.about': 'Сколько козырей у каждого противника.',
   'item.ITEM_CARD_PRESS': 'Карточный пресс',
   'item.ITEM_CARD_PRESS.about': 'В следующем раунде противник не сможет сыграть 7♠ как самую сильную.',
+  'item.nextRound': 'след. раунд',
   'item.chooseTarget': 'На кого?',
   'item.cigarUp': 'Заказ +1',
   'item.cigarDown': 'Заказ −1',

@@ -39,8 +39,10 @@ export interface HeadFit {
   position: [number, number, number];
   rotation: [number, number, number];
   scale: [number, number, number];
-  /** Свои вещи персонажа, которые на это время прячутся (его очки). */
-  hide: string[];
+  /** Приставка к именам клипов под эту голову (повязка: «__male_base»). */
+  clips?: string;
+  /** Свои вещи персонажа, которые на это время прячутся; не задано — его очки. */
+  hide?: string[];
 }
 export interface HeadFits {
   socket: string;
@@ -550,6 +552,14 @@ function outfitModel(loaded: Template, skin: Skin, seated: boolean): THREE.Objec
   const key = outfitKeyOf(loaded, skin, seated);
   const ready = outfits.get(key);
   if (ready) return ready;
+  const scene = assembleOutfit(loaded, skin, seated);
+  skinJoints(scene);
+  outfits.set(key, scene);
+  return scene;
+}
+
+/** Модель в нужном костюме, детали склеены по шарнирам (ещё без общего скелетного меша). */
+function assembleOutfit(loaded: Template, skin: Skin, seated: boolean): THREE.Object3D {
   const preset =
     (skin.character ? loaded.characters[skin.character] : undefined) ??
     (loaded.defaultCharacter ? loaded.characters[loaded.defaultCharacter] : undefined);
@@ -605,9 +615,55 @@ function outfitModel(loaded: Template, skin: Skin, seated: boolean): THREE.Objec
     lips = { lip, line };
   }
   mergeJoints(scene, paint, loaded.solid, lips);
-  skinJoints(scene);
-  outfits.set(key, scene);
   return scene;
+}
+
+/** Мои руки от первого лица (firstPerson.ts): рукав и кисть моего персонажа, точка хвата — в начале координат. */
+export interface ArmPair {
+  L: THREE.Object3D;
+  R: THREE.Object3D;
+  dispose(): void;
+}
+
+/** Как рука идёт к предмету в кадре: локоть снизу и сбоку, ладонь — к предмету, большой палец — ко мне. */
+const ARM_DOWN = new THREE.Vector3(0.42, -0.9, 0.12);
+const ARM_THUMB = new THREE.Vector3(0.1, 0.25, 1);
+
+/** Собрать руки по внешности: пальцы согнуты хватом сигары (большой палец против указательного). */
+export async function loadArms(skin: Skin): Promise<ArmPair | null> {
+  const loaded = await loadTemplate(modelOf(skin));
+  if (!loaded) return null;
+  const scene = assembleOutfit(loaded, skin, true);
+  const spec = CIGAR_GRIPS[loaded.model] ?? CIGAR_GRIPS.male_base;
+  const make = (side: 'L' | 'R'): THREE.Object3D => {
+    const mirror = side === 'R' ? -1 : 1;
+    const root = new THREE.Group();
+    const arm = scene.getObjectByName(`M_upperarm_${side}`);
+    if (!arm) return root;
+    arm.removeFromParent();
+    arm.position.set(0, 0, 0);
+    arm.quaternion.identity();
+    for (const name of [`M_forearm_${side}`, `M_hand_${side}`]) arm.getObjectByName(name)?.quaternion.identity();
+    for (const [name, e] of spec.fingers) arm.getObjectByName(`M_${name}_${side}`)?.rotation.set(e[0], e[1] * mirror, e[2] * mirror);
+    // Оси кисти: пальцы — к −y, большой палец — к +z; у левой руки всё зеркально по x кадра.
+    const y = ARM_DOWN.clone().multiply(new THREE.Vector3(-mirror, 1, 1)).normalize();
+    const z = ARM_THUMB.clone().multiply(new THREE.Vector3(-mirror, 1, 1));
+    const x = new THREE.Vector3().crossVectors(y, z).normalize();
+    z.crossVectors(x, y);
+    const holder = new THREE.Group();
+    holder.add(arm);
+    holder.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+    const grip = new THREE.Vector3(spec.center[0] * mirror, spec.center[1], spec.center[2]);
+    arm.getObjectByName(`M_hand_${side}`)?.localToWorld(grip);
+    holder.position.copy(grip).negate(); // holder ещё в начале координат: grip уже с его поворотом
+    root.add(holder);
+    root.traverse((object) => (object.frustumCulled = false));
+    return root;
+  };
+  const pair = { L: make('L'), R: make('R') };
+  const free = (object: THREE.Object3D) => object.traverse((child) => (child as THREE.Mesh).isMesh && (child as THREE.Mesh).geometry.dispose());
+  free(scene); // остальное тело не нужно
+  return { ...pair, dispose: () => [pair.L, pair.R].forEach(free) };
 }
 
 /** Выражения лица, нарисованные в модели (наборы деталей M_face_<имя>__head). */
@@ -1649,16 +1705,20 @@ export class Character {
     socket.add(object);
     parent.add(socket);
     this.headSocket = socket;
-    for (const name of fit.hide) {
-      const mesh = this.model.getObjectByName(name);
-      if (mesh?.visible) {
-        mesh.visible = false;
-        this.hiddenForHead.push(mesh);
-      }
-    }
+    // Что прячем, сказано в посадке; не сказано (повязка, монокль) — свои очки: они резались бы о предмет.
+    this.model.traverse((mesh) => {
+      if (!mesh.visible || !(fit.hide ? fit.hide.includes(mesh.name) : /^M_[a-z_]*glasses/.test(mesh.name))) return;
+      mesh.visible = false;
+      this.hiddenForHead.push(mesh);
+    });
     return true;
   }
 
+
+  /** Какая посадка головных предметов у этого персонажа. */
+  headFit(fits: HeadFits): HeadFit {
+    return fits.characters[modelOf(this.skin)] ?? fits.default;
+  }
 
   /** Выпил виски: на `seconds` секунд «навеселе» — покачивается, веки тяжёлые, румянец. Проходит сам. */
   drunk(seconds: number): void {
@@ -1849,7 +1909,9 @@ export class Character {
     // быстрее, бросок — резкий. Скорость не зависит от частоты кадров.
     const fade = 1 - Math.exp(-this.fadeRate(want) * delta);
     for (const [name, action] of this.actions) {
-      const weight = (this.weights.get(name) ?? 0) + ((name === want ? 1 : 0) - (this.weights.get(name) ?? 0)) * fade;
+      let weight = (this.weights.get(name) ?? 0) + ((name === want ? 1 : 0) - (this.weights.get(name) ?? 0)) * fade;
+      // Погасший клип — ровно ноль: иначе mixer вечно считал бы все двадцать клипов с весом в миллионные доли.
+      if (name !== want && weight < 0.002) weight = 0;
       this.weights.set(name, weight);
       action.setEffectiveWeight(weight);
     }

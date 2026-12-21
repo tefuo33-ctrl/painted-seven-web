@@ -4,6 +4,7 @@
 import {
   type GameState,
   type ItemId,
+  type RecipeHit,
   ITEM_IDS,
   MAX_ITEMS,
   isBidHidden,
@@ -53,6 +54,8 @@ export type Modal =
   | { kind: 'quit' }
   | { kind: 'settings' }
   | { kind: 'play' }
+  /** Мои комбинации в этом раунде: карты, правило и что за них будет. */
+  | { kind: 'combos' }
   /** Предмет: выбрать цель (противника) или направление сигары. */
   | { kind: 'item'; item: ItemId }
   | { kind: 'joker'; mode: JokerMode | null; pickSuit: boolean; showFor?: JokerDemand | '' };
@@ -79,6 +82,10 @@ export interface UiState {
   itemFlash?: { slot: number; start: number } | null;
   /** Когда я надел розовые очки (performance.now): экран ненадолго розовеет. */
   pinkTint?: number | null;
+  /** Когда показать, что я узнал предметом (performance.now): после анимации, а не раньше неё. */
+  revealAt?: number;
+  /** Когда нашлись комбинации (performance.now): плашка на пару секунд разворачивается сама. */
+  comboToast?: number | null;
   /** Игра с друзьями: состояние комнаты (null — играем одни против ботов). */
   online: OnlineState | null;
   /** Код комнаты, который человек вводит сам. */
@@ -390,13 +397,11 @@ function trumpHtml(game: GameState): string {
 function topbarHtml(ui: UiState, game: GameState): string {
   const round = currentRound(game);
   return `<header class="topbar">
-    <div class="top-left">
-      <div class="round-info">
-        <b>${t('round.label', { n: game.roundIndex + 1, total: game.rounds.length })}</b>
-        <span class="mode">«${roundTitle(round)}»</span>
-      </div>
+    <div class="round-info">
+      <b>${t('round.label', { n: game.roundIndex + 1, total: game.rounds.length })}</b>
+      <span class="mode">«${roundTitle(round)}»</span>
     </div>
-    ${ui.dealing ? '' : trumpHtml(game) /* козырь — сверху по центру, открывается в конце раздачи */}
+    ${ui.dealing ? '' : trumpHtml(game) /* козырь — по центру, открывается в конце раздачи */}
     <div class="top-buttons">
       ${ui.viewChanged ? `<button class="btn small" data-action="reset-view" title="${t('hud.resetView')}">⟲</button>` : ''}
       <button class="btn small lamp-btn${gfx.lamp ? ' lamp-on' : ''}" data-action="toggle-lamp" title="${t(
@@ -405,7 +410,16 @@ function topbarHtml(ui: UiState, game: GameState): string {
       <button class="btn small" data-action="open-sheet">${t('hud.sheet')}</button>
       <button class="btn small" data-action="open-quit" aria-label="${t('hud.menu')}">☰</button>
     </div>
+    ${statusHtml(ui, game, 'status-top') /* на телефоне подсказка — строкой под панелью */}
   </header>`;
+}
+
+/**
+ * Подсказка хода. На телефоне она стоит в верхней панели, на компьютере — над рукой: в странице есть
+ * обе, лишнюю прячут стили. Так она всегда в общей раскладке и ни на что не наезжает.
+ */
+function statusHtml(ui: UiState, game: GameState, place: 'status-top' | 'status-bottom'): string {
+  return `<p class="status-text ${place}${ui.notice ? ' notice' : ''}">${statusText(ui, game)}</p>`;
 }
 
 /** «Взял / заказал», например «1 / 2». В режимах без заказа — только взятки. */
@@ -428,12 +442,15 @@ function playedHtml(game: GameState, player: number): string {
 
 /** Сколько длится розовый оттенок экрана после розовых очков (мс). */
 export const PINK_TINT_MS = 6000;
+/** Через сколько после применения видно, что я узнал (мс): монокль опущен, очки надеты, конь допрыгал. */
+export const REVEAL_DELAY = { ITEM_MONOCLE: 3600, ITEM_PINK_GLASSES: 1600, ITEM_CHESS_KNIGHT: 4700 } as const;
 
 /**
  * Розовые очки: число козырей соперника — на его табличке над головой (видно только мне).
  * Больше всех — подсвечено; при равенстве подсвечены все.
  */
-function plateTrumpsHtml(game: GameState, player: number): string {
+function plateTrumpsHtml(ui: UiState, game: GameState, player: number): string {
+  if (performance.now() < (ui.revealAt ?? 0)) return '';
   const reveal = [...(game.items?.reveals ?? [])].reverse().find((r) => r.item === 'ITEM_PINK_GLASSES');
   if (!reveal || reveal.item !== 'ITEM_PINK_GLASSES') return '';
   const count = reveal.counts[player];
@@ -450,7 +467,7 @@ function pinkTintHtml(ui: UiState): string {
 }
 
 /** Табличка игрока. Для соперников её положение задаёт 3D-сцена (см. app.ts). */
-function plateHtml(game: GameState, player: number): string {
+function plateHtml(ui: UiState, game: GameState, player: number): string {
   const active = (game.phase === 'bidding' || game.phase === 'playing') && game.turn === player;
   // Раздающий: его ник подсвечен жёлтым (вместо значка «Р»).
   const dealer = game.dealer === player;
@@ -463,18 +480,56 @@ function plateHtml(game: GameState, player: number): string {
   return `<div class="plate ${active ? 'active' : ''} ${player === HUMAN ? 'mine' : ''}" data-seat="${seat}">
     <span class="plate-head"><span class="plate-name${dealer ? ' dealer' : ''}"${dealer ? ` title="${t('hud.dealer')}"` : ''}>${playerName(game, player)}</span>${auto}<span class="plate-score">${plain(totals(game)[player])}</span></span>
     <span class="plate-bid" title="${t('hud.bidTaken')}">${bidLine(game, player)}</span>
-    ${playedHtml(game, player)}${plateTrumpsHtml(game, player)}${penalty}${items}${timer}
+    ${playedHtml(game, player)}${plateTrumpsHtml(ui, game, player)}${plateSecretsHtml(ui, game, player)}${penalty}${items}${timer}
   </div>`;
 }
 
-/** Значки предметов на табличке: конверт (заказ скрыт), повязка, пресс (7♠ без «самой сильной»). */
+/** Карту уже видели все: она сыграна в этом раунде. */
+function isPlayed(game: GameState, card: { suit: Suit; rank: number }): boolean {
+  const same = (other: { suit: Suit; rank: number }) => other.suit === card.suit && other.rank === card.rank;
+  return game.seen.some(same) || game.trick.some((play) => same(play.card));
+}
+
+/**
+ * Что я узнал монокль и конём — прямо на табличке того, о ком речь (вижу только я): подсмотренная карта
+ * и «7♠ здесь». Карту сыграли — значок уходит: это уже не секрет.
+ */
+function plateSecretsHtml(ui: UiState, game: GameState, player: number): string {
+  if (performance.now() < (ui.revealAt ?? 0)) return '';
+  const parts = (game.items?.reveals ?? []).flatMap((reveal) => {
+    if (reveal.item === 'ITEM_MONOCLE' && reveal.target === player && !isPlayed(game, reveal.card)) {
+      return [`<span class="plate-secret" title="${t('item.ITEM_MONOCLE')}"><img class="secret-card" src="${cardImage(reveal.card)}" alt="">${rankLetter(reveal.card.rank)}${suitHtml(reveal.card.suit)}</span>`];
+    }
+    if (reveal.item === 'ITEM_CHESS_KNIGHT' && reveal.owner === player && !isPlayed(game, { suit: 'spades', rank: 7 })) {
+      return [`<span class="plate-secret" title="${t('item.ITEM_CHESS_KNIGHT')}">7${suitHtml('spades')}</span>`];
+    }
+    return [];
+  });
+  return parts.join('');
+}
+
+/**
+ * Значки предметов на табличке: конверт (заказ скрыт), повязка, пресс (7♠ без «самой сильной»).
+ * Эффект, который начнётся только в следующем раунде, подписан и приглушён; действующий — яркий и уходит,
+ * как только перестал что-либо менять (заказ сделан, семёрка пик сыграна).
+ */
 function itemBadgesHtml(game: GameState, player: number): string {
   const items = game.items;
   if (!items) return '';
   const badges: string[] = [];
-  if (isBidHidden(game, player) || (items.envelope[player] && game.bids[player] === null && game.phase === 'playing')) badges.push(`<span class="item-badge" title="${t('item.ITEM_ENVELOPE')}">✉</span>`);
-  if (items.blindfold[player] || items.pendingBlindfold[player]) badges.push(`<span class="item-badge" title="${t('item.ITEM_BLINDFOLD')}">◉</span>`);
-  if (items.press[player] || items.pendingPress[player]) badges.push(`<span class="item-badge press" title="${t('item.ITEM_CARD_PRESS')}">7♠✕</span>`);
+  const picture = (item: ItemId, fallback: string) => {
+    const icon = itemIcon(item, () => onIconReady());
+    return icon ? `<img class="badge-icon" src="${icon}" alt="">` : fallback;
+  };
+  const next = `<small>${t('item.nextRound')}</small>`;
+  const badge = (item: ItemId, cls: string, content: string) => badges.push(`<span class="item-badge${cls}" title="${t(`item.${item}` as TextKey)}">${content}</span>`);
+  if (isBidHidden(game, player) || (items.envelope[player] && game.bids[player] === null && game.phase === 'playing')) badge('ITEM_ENVELOPE', '', picture('ITEM_ENVELOPE', '✉'));
+  if (items.blindfold[player] && (game.phase === 'deal' || game.phase === 'bidding') && game.bids[player] === null) badge('ITEM_BLINDFOLD', '', picture('ITEM_BLINDFOLD', '◉'));
+  if (items.pendingBlindfold[player]) badge('ITEM_BLINDFOLD', ' pending', picture('ITEM_BLINDFOLD', '◉') + next);
+  const seven = `7<span class="white-suit">${suitIconSvg('spades')}</span><b>×</b>`;
+  const over = game.phase === 'roundEnd' || game.phase === 'gameOver';
+  if (items.press[player] && !over && !isPlayed(game, { suit: 'spades', rank: 7 })) badge('ITEM_CARD_PRESS', ' press', seven);
+  if (items.pendingPress[player]) badge('ITEM_CARD_PRESS', ' press pending', seven + next);
   return badges.length ? `<span class="item-badges">${badges.join('')}</span>` : '';
 }
 
@@ -527,24 +582,42 @@ function rowAwardHtml(game: GameState, player: number): string {
   return ` <span class="row-award" style="${awardDelay(award.seq)}" title="${t('award.got', { item: t(`item.${award.item}` as TextKey) })}">${itemPicture(award.item, ' small')}</span>`;
 }
 
+/** Мои комбинации, которые сейчас можно показать (под повязкой до своего заказа — ни одной: выдали бы карты). */
+export function myCombos(ui: Pick<UiState, 'dealing' | 'game'>): RecipeHit[] {
+  const game = ui.game;
+  if (!game || !game.dealt || ui.dealing || game.phase === 'gameOver' || isBlindfolded(game, HUMAN)) return [];
+  return game.items?.combos?.[HUMAN] ?? [];
+}
+
+/** Сколько плашка комбинаций стоит развёрнутой, прежде чем свернётся в кнопку (мс, вместе с движением). */
+export const COMBO_TOAST_MS = 2600;
+
 /**
- * Мои комбинации (рецепты предметов) — сообщение у руки. Видит только владелец (viewFor присылает только
- * свои). Несколько рецептов — несколько названий; раскрыть — состав.
+ * Кнопка комбинаций рядом с предметами: веер из карточек цвета рецептов. Когда комбинации нашлись, она на
+ * пару секунд сама разворачивается в плашку с названиями и сворачивается обратно; нажатие — окно с картами.
  */
-function comboPanelHtml(game: GameState): string {
-  // Под повязкой до своего заказа — ничего: подсветка выдала бы мои карты.
-  const hits = isBlindfolded(game, HUMAN) ? [] : (game.items?.combos?.[HUMAN] ?? []);
-  if (hits.length === 0 || !game.dealt || game.phase === 'gameOver') return '';
-  const cell = game.phase === 'roundEnd' ? game.sheet[game.sheet.length - 1]?.cells[HUMAN] : undefined;
-  const awarded = (game.items?.log ?? []).some((e) => (e.type === 'ITEM_AWARDED' || e.type === 'ITEM_OFFERED' || e.type === 'ITEM_REFUSED') && e.player === HUMAN);
-  const hint = !cell ? t('combo.hint') : awarded ? t('combo.done') : t('combo.missed');
-  const list = hits
+function comboChipHtml(ui: UiState): string {
+  const hits = myCombos(ui);
+  if (hits.length === 0) return '';
+  const title = t(hits.length > 1 ? 'combo.titleMany' : 'combo.title');
+  const fan = hits.slice(0, 3).map((hit) => `<i style="--combo:${RECIPE_COLOR[hit.recipe]}"></i>`).join('');
+  const names = hits.map((hit) => t(`recipe.${hit.recipe}` as TextKey)).join(', ');
+  const since = ui.comboToast ? performance.now() - ui.comboToast : Infinity;
+  const open = since < COMBO_TOAST_MS ? ` open" style="animation-delay:-${Math.round(since)}ms` : '';
+  return `<button class="combo-chip${open}" data-action="open-combos" title="${title}" aria-label="${title}: ${names}">
+    <span class="combo-fan n${Math.min(3, hits.length)}">${fan}</span><span class="combo-names"><b>${title}</b>${names}</span>
+  </button>`;
+}
+
+/** Окно «Комбинации»: какие карты в каждой, правило и что нужно сделать, чтобы получить предмет. */
+function combosModalHtml(ui: UiState): string {
+  const list = myCombos(ui)
     .map((hit) => {
       const cards = hit.cards.map((card) => `<img class="combo-card" src="${cardImage(card)}" alt="${cardLabel(card)}">`).join('');
-      return `<details class="combo" style="--combo:${RECIPE_COLOR[hit.recipe]}"><summary>${t(`recipe.${hit.recipe}` as TextKey)}</summary><span class="combo-cards">${cards}</span><span class="combo-rule">${t(`recipe.${hit.recipe}.rule` as TextKey)}</span></details>`;
+      return `<li style="--combo:${RECIPE_COLOR[hit.recipe]}"><span class="combo-cards">${cards}</span><span class="combo-text"><b>${t(`recipe.${hit.recipe}` as TextKey)}</b><small>${t(`recipe.${hit.recipe}.rule` as TextKey)}</small></span></li>`;
     })
     .join('');
-  return `<div class="combo-panel${cell ? (awarded ? ' done' : ' missed') : ''}"><span class="combo-title">✦ ${t(hits.length > 1 ? 'combo.titleMany' : 'combo.title')}</span>${list}<span class="combo-hint">${hint}</span></div>`;
+  return modalHtml(t('combo.titleMany'), `<ul class="combo-list">${list}</ul><p class="hint">${t('combo.hint')}</p>`, closeButton(), false, 'combos-modal');
 }
 
 /**
@@ -561,28 +634,9 @@ function awardHtml(game: GameState): string {
     return `<div class="award-offer">${itemPicture(offer)}<p>${t('award.offer', { item: t(`item.${offer}` as TextKey), n: inventory.length })}</p><div class="award-buttons">${swaps}<button class="btn small" data-action="item-offer" data-value="none">${t('award.refuse')}</button></div></div>`;
   }
   const award = (game.items?.log ?? []).filter((e) => e.type === 'ITEM_AWARDED' && e.player === HUMAN).slice(-1)[0];
-  if (!award) return '';
+  // Комбинация была, а предмета нет — коротко почему.
+  if (!award) return (game.items?.combos?.[HUMAN]?.length ?? 0) > 0 ? `<p class="hint award-missed">${t('combo.missed')}</p>` : '';
   return `<div class="award-inline" style="${awardDelay(award.seq)}"><span class="award-stage"><span class="award-case"><span class="award-lid"></span></span>${itemPicture(award.item)}</span><span class="award-text">${t('award.got', { item: t(`item.${award.item}` as TextKey) })}</span></div>`;
-}
-
-/** Личные результаты предметов этого раунда (монокль, конь, очки) — видит только применивший. */
-function itemRevealsHtml(game: GameState): string {
-  const reveals = game.items?.reveals ?? [];
-  if (reveals.length === 0) return '';
-  const lines = reveals.map((reveal) => {
-    if (reveal.item === 'ITEM_MONOCLE') {
-      return `<li><img class="reveal-card" src="${cardImage(reveal.card)}" alt="">${t('reveal.monocle', { name: playerName(game, reveal.target) })}</li>`;
-    }
-    if (reveal.item === 'ITEM_CHESS_KNIGHT') {
-      return `<li>${reveal.owner === null ? t('reveal.knightNobody') : t('reveal.knight', { name: playerName(game, reveal.owner) })}</li>`;
-    }
-    const counts = reveal.counts
-      .map((count, p) => (count === null ? '' : `${playerName(game, p)}: <b class="${reveal.most.includes(p) ? 'most' : ''}">${count}</b>`))
-      .filter(Boolean)
-      .join(', ');
-    return `<li>${t('reveal.glasses')} ${counts}</li>`;
-  });
-  return `<ul class="item-reveals">${lines.join('')}</ul>`;
 }
 
 /** Выдача предметов — только при разработке, с «?devitems» в адресе. */
@@ -617,7 +671,7 @@ function itemModalHtml(game: GameState, item: ItemId): string {
 }
 
 function demandText(demand: JokerDemand, suit?: Suit): string {
-  if (demand === 'suit') return t('demand.suit', { suit: suit ? `${SUIT_SYMBOL[suit]} ${t(`suit.${suit}` as TextKey)}` : '' });
+  if (demand === 'suit') return t('demand.suit', { suit: suit ? `${suitHtml(suit)} ${t(`suit.${suit}` as TextKey)}` : '' });
   return t(`demand.${demand}` as TextKey);
 }
 
@@ -657,9 +711,9 @@ function humanTurnText(ui: UiState, game: GameState): string {
   if (suit === null || legal.length === hand.length) return t('status.any');
   const normal = hand.filter((c) => !isJoker(c));
   if (normal.some((c) => c.suit === suit)) {
-    return t('status.follow', { suit: `${t(`suit.${suit}` as TextKey)} ${SUIT_SYMBOL[suit]}` });
+    return t('status.follow', { suit: `${t(`suit.${suit}` as TextKey)} ${suitHtml(suit)}` });
   }
-  return t('status.mustTrump', { suit: game.trump ? SUIT_SYMBOL[game.trump] : '' });
+  return t('status.mustTrump', { suit: game.trump ? suitHtml(game.trump) : '' });
 }
 
 function actionsHtml(ui: UiState, game: GameState): string {
@@ -724,28 +778,29 @@ function introHtml(ui: UiState): string {
 
 function hudHtml(ui: UiState, game: GameState): string {
   let plates = '';
-  for (let player = 1; player < game.playerNames.length; player++) plates += plateHtml(game, player);
+  for (let player = 1; player < game.playerNames.length; player++) plates += plateHtml(ui, game, player);
   const hasJoker = game.hands[HUMAN]?.some(isJoker) ?? false;
   const kicked = game.autoPlay[HUMAN] ? `<p class="kicked">${t('hud.kicked')}</p>` : '';
   // Повязка на мне: экран затемнён, карты скрыты, заказ доступен.
   const blind = isBlindfolded(game, HUMAN) ? `<div class="blindfold-veil"><span>${t('item.blindfolded')}</span></div>` : '';
+  const actions = actionsHtml(ui, game);
   return `<div class="hud${ui.dealing ? ' dealing' : ''}${ui.topView ? ' top-view' : ''}">
     ${blind}
     ${pinkTintHtml(ui)}
     ${introHtml(ui)}
     ${topbarHtml(ui, game)}
-    ${itemRevealsHtml(game)}
-    ${itemSlotsHtml(ui, game)}
-    ${comboPanelHtml(game)}
     ${devItemsHtml()}
-    ${cornerButtonsHtml(ui)}
     ${plates}
-    <div class="bottom">
+    <div class="bottom${actions ? ' bidding' : ''}">
+      <div class="tools">
+        <div class="tools-left">${comboChipHtml(ui)}${itemSlotsHtml(ui, game)}</div>
+        ${cornerButtonsHtml(ui)}
+      </div>
       ${kicked}
-      <p class="status-text${ui.notice ? ' notice' : ''}">${statusText(ui, game)}</p>
-      <div class="actions">${actionsHtml(ui, game)}</div>
+      ${statusHtml(ui, game, 'status-bottom')}
+      <div class="actions">${actions}</div>
       <div class="mine-row">
-        ${plateHtml(game, HUMAN)}
+        ${plateHtml(ui, game, HUMAN)}
         ${hasJoker ? `<span class="joker-badge">★ ${t('hud.joker')}</span>` : ''}
       </div>
     </div>
@@ -951,6 +1006,8 @@ function overlayHtml(ui: UiState): string {
       return game ? modalHtml(t('sheet.title'), sheetHtml(game), closeButton(), true) : '';
     case 'item':
       return game ? itemModalHtml(game, ui.modal.item) : '';
+    case 'combos':
+      return game && myCombos(ui).length > 0 ? combosModalHtml(ui) : '';
     case 'play':
       // «Играть»: новая партия с ботами, продолжить сохранённую, игра с друзьями.
       return modalHtml(
