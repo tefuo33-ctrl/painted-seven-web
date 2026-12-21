@@ -60,13 +60,21 @@ describe('Рецепты в руке', () => {
     expect(ids('♠6 ♠7 ♠8')).toEqual(['RECIPE_LOW_STAIR']);
     expect(ids('♣7 ♣8 ♣9 ♣10')).toEqual(['RECIPE_MID_STAIR', 'RECIPE_HIGH_STAIR']);
     expect(ids('♥6 ♣6 ♦6 ♠6')).toEqual(['RECIPE_FOUR_KIND']);
-    expect(ids('♥В ♥Д ♣К')).toEqual([]); // разные масти
+    // Две масти — годится (решение Тима: Д♠ К♥ Т♥ — тоже «Корона»); три — нет.
+    expect(ids('♠Д ♥К ♥Т')).toEqual(['RECIPE_CROWN']);
+    expect(ids('♥В ♥Д ♣К')).toEqual(['RECIPE_COURT']);
+    expect(ids('♦6 ♣7 ♦8')).toEqual(['RECIPE_LOW_STAIR']);
+    expect(ids('♥В ♦Д ♣К')).toEqual([]); // три масти
+    expect(ids('♠8 ♥9 ♣10')).toEqual([]); // три масти
     expect(ids('♥В ♥Д')).toEqual([]); // мало карт
   });
 
   it('3: подсвечиваются все карты комбинации; карта в двух рецептах — без копий в руке', () => {
     const hits = findRecipes(parseCards('♥В ♥Д ♥К ♥Т ♣6'));
     expect(hits.map((h) => h.recipe)).toEqual(['RECIPE_COURT', 'RECIPE_CROWN']);
+    // Две масти: по одной карте на ранг, только карты рецепта.
+    const two = findRecipes(parseCards('♠Д ♥К ♥Т ♣6 ♦9'));
+    expect(two).toEqual([{ recipe: 'RECIPE_CROWN', cards: parseCards('♠Д ♥К ♥Т') }]);
     expect(hits[0].cards).toHaveLength(3);
     expect(hits[1].cards).toHaveLength(3);
     const union = new Set(hits.flatMap((h) => h.cards.map((c) => `${c.rank}${c.suit}`)));
@@ -89,7 +97,8 @@ describe('Скрытность', () => {
     game.hands[1] = parseCards('♥В ♥Д ♥К ♣6 ♣7 ♣8 ♦9 ♦10 ♠Т');
     dealtItems(game);
     const mine = viewFor(game, 1);
-    expect(mine.items!.combos![0].map((h) => h.recipe)).toEqual(['RECIPE_COURT', 'RECIPE_LOW_STAIR']);
+    // Д-К-Т из двух мастей (♥Д ♥К ♠Т), 7-8-9 и 8-9-10 — тоже (трефы и бубны).
+    expect(mine.items!.combos![0].map((h) => h.recipe)).toEqual(['RECIPE_COURT', 'RECIPE_CROWN', 'RECIPE_LOW_STAIR', 'RECIPE_MID_STAIR', 'RECIPE_HIGH_STAIR']);
     for (const me of [0, 2, 3]) {
       const other = viewFor(game, me);
       const text = JSON.stringify(other.items);

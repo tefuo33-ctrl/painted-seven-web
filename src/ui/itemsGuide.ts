@@ -9,24 +9,27 @@ import { RECIPE_COLOR } from '../shared/recipeColors';
 import { itemIcon } from '../three/itemIcons';
 import { suitIconSvg } from './suitIcons';
 
-/** Пример карт рецепта: ранги и масть (масть для примера — у каждого рецепта своя). */
-const EXAMPLE: Record<RecipeId, { ranks: number[]; suit: Suit | 'four' }> = {
-  RECIPE_COURT: { ranks: [11, 12, 13], suit: 'hearts' },
-  RECIPE_CROWN: { ranks: [12, 13, 14], suit: 'spades' },
-  RECIPE_LOW_STAIR: { ranks: [6, 7, 8], suit: 'diamonds' },
-  RECIPE_MID_STAIR: { ranks: [7, 8, 9], suit: 'clubs' },
-  RECIPE_HIGH_STAIR: { ranks: [8, 9, 10], suit: 'hearts' },
-  RECIPE_FOUR_KIND: { ranks: [10, 10, 10, 10], suit: 'four' },
+/** Пример карт рецепта: ранги и масть каждой карты — у троек пример из ДВУХ мастей (так тоже собирается). */
+const EXAMPLE: Record<RecipeId, { ranks: number[]; suits: Suit[] }> = {
+  RECIPE_COURT: { ranks: [11, 12, 13], suits: ['hearts', 'hearts', 'clubs'] },
+  RECIPE_CROWN: { ranks: [12, 13, 14], suits: ['spades', 'hearts', 'hearts'] },
+  RECIPE_LOW_STAIR: { ranks: [6, 7, 8], suits: ['diamonds', 'spades', 'diamonds'] },
+  RECIPE_MID_STAIR: { ranks: [7, 8, 9], suits: ['clubs', 'clubs', 'hearts'] },
+  RECIPE_HIGH_STAIR: { ranks: [8, 9, 10], suits: ['hearts', 'diamonds', 'hearts'] },
+  RECIPE_FOUR_KIND: { ranks: [10, 10, 10, 10], suits: ['spades', 'clubs', 'diamonds', 'hearts'] },
 };
 
-/** Как часто рецепт бывает в руке из 9 карт (by_hand_size.csv): «примерно одна рука из N». */
+/**
+ * Как часто рецепт бывает в руке из 9 карт — «примерно одна рука из N». Тройки до двух мастей: 26,1–26,2%
+ * (10 000 партий через движок, RECIPES_V2 в tools/item-sim), каре: 1,91% (by_hand_size.csv).
+ */
 const ONE_IN: Record<RecipeId, number> = {
-  RECIPE_COURT: 21, // 4,680%
-  RECIPE_CROWN: 21, // 4,690%
-  RECIPE_LOW_STAIR: 21, // 4,686%
-  RECIPE_MID_STAIR: 21, // 4,674%
-  RECIPE_HIGH_STAIR: 21, // 4,681%
-  RECIPE_FOUR_KIND: 52, // 1,913%
+  RECIPE_COURT: 4,
+  RECIPE_CROWN: 4,
+  RECIPE_LOW_STAIR: 4,
+  RECIPE_MID_STAIR: 4,
+  RECIPE_HIGH_STAIR: 4,
+  RECIPE_FOUR_KIND: 52,
 };
 
 interface ItemFacts {
@@ -67,7 +70,7 @@ const RU: GuideText = {
     'Предметы включаются в «Правилах партии»: с ботами по умолчанию включены, в сети — выключены. Выключено — обычная игра без предметов.',
   ],
   recipes: 'Комбинации',
-  recipesLead: 'Хоть одна комбинация бывает примерно в каждой пятой руке из 9 карт; в руках поменьше — реже. В среднем с ботами выходит около одного предмета на игрока за партию.',
+  recipesLead: 'Тройки собираются из карт одной или двух мастей (например, дама пик, король и туз червей); трёх и четырёх мастей — нет. Хоть одна комбинация бывает примерно в трёх руках из четырёх по 9 карт; в руках поменьше — реже. В среднем с ботами выходит около четырёх предметов на игрока за партию.',
   oneIn: (n) => `Примерно одна рука из ${n} (9 карт)`,
   example: 'Пример',
   items: 'Предметы',
@@ -143,7 +146,7 @@ const EN: GuideText = {
     'Items are switched in “Game rules”: on by default with bots, off online. Off — the usual game without items.',
   ],
   recipes: 'Combinations',
-  recipesLead: 'At least one combination comes in about every fifth 9-card hand; smaller hands get them less often. With bots it is about one item per player per game.',
+  recipesLead: 'The three-card combinations may use one or two suits (for example queen of spades, king and ace of hearts); three or four suits don’t count. At least one combination comes in about three of four 9-card hands; smaller hands get them less often. With bots it is about four items per player per game.',
   oneIn: (n) => `About one hand in ${n} (9 cards)`,
   example: 'Example',
   items: 'Items',
@@ -219,7 +222,7 @@ const DE: GuideText = {
     'Gegenstände schaltest du in „Partieregeln“: mit Bots standardmäßig an, online aus. Aus — normales Spiel ohne Gegenstände.',
   ],
   recipes: 'Kombinationen',
-  recipesLead: 'Mindestens eine Kombination gibt es etwa in jeder fünften Hand mit 9 Karten; in kleineren seltener. Mit Bots ergibt das etwa einen Gegenstand pro Spieler und Partie.',
+  recipesLead: 'Die Dreier-Kombinationen dürfen aus einer oder zwei Farben sein (z. B. Pik-Dame, Herz-König und Herz-Ass); drei oder vier Farben zählen nicht. Mindestens eine Kombination gibt es etwa in drei von vier Händen mit 9 Karten; in kleineren seltener. Mit Bots ergibt das etwa vier Gegenstände pro Spieler und Partie.',
   oneIn: (n) => `Etwa eine von ${n} Händen (9 Karten)`,
   example: 'Beispiel',
   items: 'Gegenstände',
@@ -287,10 +290,9 @@ function suitIcon(suit: Suit): string {
   return `<span class="suit ${red ? 'red' : 'black'} suit-${suit}" role="img">${suitIconSvg(suit)}</span>`;
 }
 
-/** Пример карт: ранг + пиксельный значок масти (у каре — четыре разные масти). */
+/** Пример карт: ранг + пиксельный значок масти. */
 function exampleHtml(recipe: RecipeId): string {
-  const { ranks, suit } = EXAMPLE[recipe];
-  const suits: Suit[] = suit === 'four' ? ['spades', 'clubs', 'diamonds', 'hearts'] : ranks.map(() => suit);
+  const { ranks, suits } = EXAMPLE[recipe];
   return ranks.map((rank, i) => `<span class="guide-card">${rankLetter(rank)}${suitIcon(suits[i])}</span>`).join('');
 }
 

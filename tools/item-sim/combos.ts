@@ -45,6 +45,11 @@ const has = (bits: number, need: number) => (bits & need) === need;
 const sameSuit = (h: HandInfo, need: number) => h.suitRanks.some((bits) => has(bits, need));
 /** Ранги есть (масти любые). */
 const anySuits = (h: HandInfo, need: number) => has(h.anyRanks, need);
+/** Все ранги есть в объединении не больше чем двух мастей. */
+const twoSuits = (h: HandInfo, need: number) => {
+  for (let i = 0; i < 4; i++) for (let j = i; j < 4; j++) if (has(h.suitRanks[i] | h.suitRanks[j], need)) return true;
+  return false;
+};
 /** Есть `length` последовательных рангов одной масти (6…14). */
 function suitedRun(h: HandInfo, length: number): boolean {
   for (let low = 6; low + length - 1 <= 14; low++) {
@@ -105,6 +110,12 @@ export const COMBOS: Combo[] = [
   { id: 'D3m', group: 'D', name: '8-9-10 любые масти', minCards: 3, test: (h) => anySuits(h, mask(8, 9, 10)) },
   { id: 'D4m', group: 'D', name: '6-7-8-9 любые масти', minCards: 4, test: (h) => anySuits(h, mask(6, 7, 8, 9)) },
   { id: 'D5m', group: 'D', name: '7-8-9-10 любые масти', minCards: 4, test: (h) => anySuits(h, mask(7, 8, 9, 10)) },
+  // Те же тройки, но картами не больше двух мастей (решение Тима 21.12.2026 для рецептов в игре)
+  { id: 'B1t', group: 'B', name: 'В-Д-К, до двух мастей', minCards: 3, test: (h) => twoSuits(h, mask(J, Q, K)) },
+  { id: 'B2t', group: 'B', name: 'Д-К-Т, до двух мастей', minCards: 3, test: (h) => twoSuits(h, mask(Q, K, A)) },
+  { id: 'D1t', group: 'D', name: '6-7-8, до двух мастей', minCards: 3, test: (h) => twoSuits(h, mask(6, 7, 8)) },
+  { id: 'D2t', group: 'D', name: '7-8-9, до двух мастей', minCards: 3, test: (h) => twoSuits(h, mask(7, 8, 9)) },
+  { id: 'D3t', group: 'D', name: '8-9-10, до двух мастей', minCards: 3, test: (h) => twoSuits(h, mask(8, 9, 10)) },
   // E. С семёркой пик (не основной источник — есть «Шахматный конь»)
   { id: 'E1', group: 'E', name: '7♠ в руке', minCards: 1, test: (h) => h.hasJoker },
   { id: 'E2', group: 'E', name: '7♠ + любой туз', minCards: 2, test: (h) => h.hasJoker && h.rankCount[A] >= 1 },
@@ -120,5 +131,6 @@ export const UNIONS: { id: string; name: string; members: number[] }[] = [
   })),
   { id: 'ANY_ALL', name: 'Любой кандидат (все группы)', members: COMBOS.map((_, i) => i) },
   // Набор рецептов, включённый в игру (src/engine/recipes.ts): B1, B2, D1s, D2s, D3s, C2.
+  { id: 'RECIPES_V2', name: 'Рецепты в игре, до двух мастей (B1t+B2t+D1t+D2t+D3t+C2)', members: ['B1t', 'B2t', 'D1t', 'D2t', 'D3t', 'C2'].map((id) => COMBOS.findIndex((c) => c.id === id)) },
   { id: 'RECIPES_V1', name: 'Рецепты в игре (B1+B2+D1s+D2s+D3s+C2)', members: ['B1', 'B2', 'D1s', 'D2s', 'D3s', 'C2'].map((id) => COMBOS.findIndex((c) => c.id === id)) },
 ];

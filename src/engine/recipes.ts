@@ -21,15 +21,37 @@ export interface Recipe {
   find(hand: Card[]): Card[] | null;
 }
 
-/** Есть все ранги в одной масти — карты всех таких мастей. */
-function suited(ranks: Rank[]): (hand: Card[]) => Card[] | null {
+/**
+ * Все ранги — картами не больше чем ДВУХ мастей (решение Тима 21.12.2026: «не только одной масти,
+ * а с двух», например Д♠ К♥ Т♥). Одна масть или две — годится; три-четыре — нет.
+ * Подсветка: если ранги есть целиком в одной масти — карты всех таких мастей (как раньше);
+ * иначе — одна подходящая пара мастей, по одной карте на ранг (больше из той масти, где их больше).
+ */
+function twoSuits(ranks: Rank[]): (hand: Card[]) => Card[] | null {
   return (hand) => {
+    const has = (suit: Suit, rank: Rank) => hand.find((c) => c.suit === suit && c.rank === rank);
     const found: Card[] = [];
     for (const suit of SUITS) {
-      const cards = ranks.map((rank) => hand.find((c) => c.suit === suit && c.rank === rank));
+      const cards = ranks.map((rank) => has(suit, rank));
       if (cards.every(Boolean)) found.push(...(cards as Card[]));
     }
-    return found.length > 0 ? found : null;
+    if (found.length > 0) return found;
+    let best: Card[] | null = null;
+    let bestMain = -1;
+    for (let i = 0; i < SUITS.length; i++) {
+      for (let j = i + 1; j < SUITS.length; j++) {
+        for (const [main, other] of [[SUITS[i], SUITS[j]], [SUITS[j], SUITS[i]]] as [Suit, Suit][]) {
+          const cards = ranks.map((rank) => has(main, rank) ?? has(other, rank));
+          if (!cards.every(Boolean)) continue;
+          const inMain = cards.filter((c) => c!.suit === main).length;
+          if (inMain > bestMain) {
+            bestMain = inMain;
+            best = cards as Card[];
+          }
+        }
+      }
+    }
+    return best;
   };
 }
 
@@ -44,16 +66,16 @@ function fourOfAKind(hand: Card[]): Card[] | null {
 }
 
 export const RECIPES: Record<RecipeId, Recipe> = {
-  // В-Д-К одной масти (B1): 4,680% рук из 9 карт, 0,731 награды за партию.
-  RECIPE_COURT: { id: 'RECIPE_COURT', name: 'recipe.RECIPE_COURT', minCards: 3, find: suited([11, 12, 13]) },
-  // Д-К-Т одной масти (B2): 4,690%, 0,726.
-  RECIPE_CROWN: { id: 'RECIPE_CROWN', name: 'recipe.RECIPE_CROWN', minCards: 3, find: suited([12, 13, 14]) },
-  // 6-7-8 одной масти (D1s): 4,686%, 1,077. Семёрка пик здесь — обычная семёрка пик.
-  RECIPE_LOW_STAIR: { id: 'RECIPE_LOW_STAIR', name: 'recipe.RECIPE_LOW_STAIR', minCards: 3, find: suited([6, 7, 8]) },
-  // 7-8-9 одной масти (D2s): 4,674%, 1,045.
-  RECIPE_MID_STAIR: { id: 'RECIPE_MID_STAIR', name: 'recipe.RECIPE_MID_STAIR', minCards: 3, find: suited([7, 8, 9]) },
-  // 8-9-10 одной масти (D3s): 4,681%, 0,989.
-  RECIPE_HIGH_STAIR: { id: 'RECIPE_HIGH_STAIR', name: 'recipe.RECIPE_HIGH_STAIR', minCards: 3, find: suited([8, 9, 10]) },
+  // В-Д-К, не больше двух мастей.
+  RECIPE_COURT: { id: 'RECIPE_COURT', name: 'recipe.RECIPE_COURT', minCards: 3, find: twoSuits([11, 12, 13]) },
+  // Д-К-Т, не больше двух мастей.
+  RECIPE_CROWN: { id: 'RECIPE_CROWN', name: 'recipe.RECIPE_CROWN', minCards: 3, find: twoSuits([12, 13, 14]) },
+  // 6-7-8, не больше двух мастей. Семёрка пик здесь — обычная семёрка пик.
+  RECIPE_LOW_STAIR: { id: 'RECIPE_LOW_STAIR', name: 'recipe.RECIPE_LOW_STAIR', minCards: 3, find: twoSuits([6, 7, 8]) },
+  // 7-8-9, не больше двух мастей.
+  RECIPE_MID_STAIR: { id: 'RECIPE_MID_STAIR', name: 'recipe.RECIPE_MID_STAIR', minCards: 3, find: twoSuits([7, 8, 9]) },
+  // 8-9-10, не больше двух мастей.
+  RECIPE_HIGH_STAIR: { id: 'RECIPE_HIGH_STAIR', name: 'recipe.RECIPE_HIGH_STAIR', minCards: 3, find: twoSuits([8, 9, 10]) },
   // Четыре карты одного ранга (C2): 1,913%, 0,399.
   RECIPE_FOUR_KIND: { id: 'RECIPE_FOUR_KIND', name: 'recipe.RECIPE_FOUR_KIND', minCards: 4, find: fourOfAKind },
 };
