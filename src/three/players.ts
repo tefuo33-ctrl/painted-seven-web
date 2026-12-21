@@ -182,19 +182,14 @@ export class Players {
     return this.characters.get(seat)?.freeSide ?? null;
   }
 
-  /** Рука персонажа тянется к точке (мир) — каждый кадр, пока держит предмет; null — отпустить. */
-  reach(seat: number, side: 'L' | 'R', target: THREE.Vector3 | null): void {
-    this.characters.get(seat)?.reach(side, target);
+  /** Сигара в руке персонажа (Cigar_Body) и секунды затяжки — каждый кадр; null — сигары больше нет. */
+  smokeCigar(seat: number, side: 'L' | 'R', object: THREE.Object3D | null, phase: number): void {
+    this.characters.get(seat)?.smokeCigar(side, object, phase);
   }
 
   /** Рот персонажа и куда смотрит лицо (мир). false — персонажа нет или модель ещё грузится. */
   mouth(seat: number, mouth: THREE.Vector3, forward: THREE.Vector3): boolean {
     return this.characters.get(seat)?.mouth(mouth, forward) ?? false;
-  }
-
-  /** Затягивается сигарой: глаза прикрыты. */
-  inhale(seat: number, on: boolean): void {
-    this.characters.get(seat)?.setInhale(on);
   }
 
   /** Выпил виски: на `seconds` секунд навеселе. */

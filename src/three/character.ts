@@ -692,7 +692,119 @@ const PALM_R = new THREE.Vector3(0.02, -0.045, 0.01);
 const PALM_L = new THREE.Vector3(-0.02, -0.045, 0.01);
 
 /** Суставы, к которым код добавляет поворот поверх анимации (корпус, IK рук) — каждый кадр от позы клипа. */
-const ARM_RESTORE = ['M_torso', 'M_upperarm_R', 'M_upperarm_L', 'M_forearm_R', 'M_forearm_L'];
+const ARM_RESTORE = [
+  'M_torso',
+  ...(['L', 'R'] as const).flatMap((s) => [
+    `M_upperarm_${s}`,
+    `M_forearm_${s}`,
+    `M_hand_${s}`,
+    `M_thumb_${s}`,
+    `M_thumbb_${s}`,
+    ...[1, 2, 3, 4].flatMap((i) => [`M_finger${i}_${s}`, `M_finger${i}b_${s}`]),
+  ]),
+];
+
+/**
+ * Как персонаж держит сигару: где середина сигары в кисти и как согнуты пальцы. Записано для левой
+ * кисти (метры модели, оси кисти: пальцы — к −y, ладонь — к −x, большой палец — к +z); у правой x и
+ * повороты вокруг y и z — с обратным знаком. Сигара лежит вдоль оси z кисти, мундштук — со стороны
+ * большого пальца. Положение и пальцы подобраны перебором по кубикам модели: сигара зажата между
+ * большим и указательным (и средним) пальцами — они касаются её, но ни один кубик руки не заходит внутрь.
+ */
+interface CigarGrip {
+  center: readonly [number, number, number];
+  /** Откуда сигара входит в хват (направление в кисти): с открытой стороны, мимо пальцев. */
+  approach: readonly [number, number, number];
+  fingers: readonly (readonly [string, readonly [number, number, number]])[];
+}
+const CIGAR_GRIPS: Record<string, CigarGrip> = {
+  male_solid: {
+    center: [-0.09, -0.12, -0.011],
+    approach: [-1, 0, 0],
+    fingers: [
+      ['finger4', [0, 0, -0.4]],
+      ['finger3', [0, 0, -0.4]],
+      ['finger2', [0, 0, -1.6]],
+      ['finger1', [0, 0, -1.6]],
+      ['thumb', [-0.6, 0, 0.2]],
+    ],
+  },
+  young_woman_cubes: {
+    center: [-0.035, -0.135, -0.011],
+    approach: [-1, 0, 0],
+    fingers: [
+      ['finger4', [0, 0, -1.0]],
+      ['finger4b', [0, 0, -0.4]],
+      ['finger3', [0, 0, -1.0]],
+      ['finger3b', [0, 0, -0.4]],
+      ['finger2', [0, 0, -1.4]],
+      ['finger2b', [0, 0, -1.61]],
+      ['finger1', [0, 0, -1.4]],
+      ['finger1b', [0, 0, -1.61]],
+      ['thumb', [-0.2, 0, 0.2]],
+      ['thumbb', [0, 0, 0]],
+    ],
+  },
+};
+// male_base — тот же скелет, но кубики кисти чуть другие: сигара на 6 мм ближе к ладони и на 2,5 мм выше.
+CIGAR_GRIPS.male_base = { ...CIGAR_GRIPS.male_solid, center: [-0.084, -0.1175, -0.011] };
+/**
+ * Кисть-«лего» (кольцо «C», пальцы не гнутся, отверстие 2 см — сигара толщиной 4,7 см в него не входит):
+ * сигара прижата снаружи к прорези кольца, под его серединой (сдвиг от середины кольца, левая кисть).
+ */
+const LEGO_CIGAR = [-0.01, -0.0925, 0] as const;
+const LEGO_APPROACH = [-1, -1, 0] as const;
+/** Сигара в кисти: её ось x — вдоль −z кисти (мундштук −x к большому пальцу), y сигары — y кисти. */
+const CIGAR_IN_HAND = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+/** Откуда сигара входит в хват (м модели персонажа, от точки хвата прочь от запястья). */
+const CIGAR_APPROACH = 0.1;
+/** Сигара (м модели предмета): мундштук — на x = −0.12 от её середины, толщина 4 см. */
+const CIGAR_MOUTH_END = 0.12;
+const CIGAR_HALF_WIDTH = 0.02;
+/**
+ * Затяжка (секунды от того мига, когда рука берёт сигару): сигара поднимается навстречу руке (take),
+ * рука подносит её ко рту (raise), затяжка, рука опускается к груди (lower → chest), выдох изо рта
+ * (exhale), рука протягивает сигару обратно (give) и отпускает (release) — дальше её кладут.
+ * Клип Cigar_Puff (вспышка огонька на 1.1 с) начинается на puffClip — вспышка приходится на затяжку.
+ */
+export const CIGAR_SMOKE = {
+  take: 0.8,
+  raise: 1.5,
+  lower: 2.4,
+  chest: 3.0,
+  give: 3.6,
+  release: 4.3,
+  inhale: [1.55, 2.4],
+  exhale: 2.55,
+  puffClip: 0.9,
+} as const;
+/**
+ * Куда персонаж подносит сигару (м модели предмета, от середины рта): огонёк смотрит вперёд (aimFace),
+ * вниз (aimDown) и наружу (aimOut); мундштук на gap впереди губ. Опущенная рука — сигара на chest*
+ * ниже, впереди и снаружи от позы у рта.
+ */
+export const CIGAR_POSE = {
+  gap: 0.003,
+  aimFace: 0.9,
+  aimDown: 0.15,
+  aimOut: 0.2,
+  chestDown: 0.12,
+  chestForward: 0.2,
+  chestOut: 0.15,
+  /** Насколько вперёд выгибается путь ко рту и от рта. */
+  arc: 0.1,
+  arcOut: 0.12,
+  arcUp: 0.04,
+  /** Насколько выше сигары тянется рука, когда берёт её. */
+  takeLift: 0.06,
+  /** Насколько выше точки захвата рука отдаёт сигару обратно. */
+  giveLift: 0.18,
+};
+const smoothstep = (k: number): number => {
+  const x = Math.min(1, Math.max(0, k));
+  return x * x * (3 - 2 * x);
+};
+const CIGAR_ROLLS = [0, 1, 2, 3].map((i) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (i * Math.PI) / 2));
 /** Общая геометрия румянца (одна на всех). */
 let blushBox: THREE.BoxGeometry | null = null;
 
@@ -790,8 +902,42 @@ export class Character {
    */
   private reachSide: 'L' | 'R' = 'L';
   private reachTarget = new THREE.Vector3();
+  /** Как повернуть кисть (мир) — или null: поворот кисти остаётся из анимации. */
+  private reachTurn: THREE.Quaternion | null = null;
+  private reachQuat = new THREE.Quaternion();
   private reachWant = false;
   private reachWeight = 0;
+  /** Доля пути руки к цели без сглаживания (0…1); reachWeight — она же с плавным разгоном и торможением. */
+  private reachLinear = 0;
+  /** Сигара в руке: какая рука, сам предмет (Cigar_Body) и секунды затяжки (CIGAR_SMOKE). */
+  private cigar: { side: 'L' | 'R'; object: THREE.Object3D; phase: number } | null = null;
+  /** Хват сигары этой модели для каждой руки: середина сигары в кисти и пальцы → их поворот. */
+  private cigarGrips: Record<'L' | 'R', { center: THREE.Vector3; approach: THREE.Vector3; fingers: [THREE.Object3D, THREE.Quaternion][] }> | null = null;
+  /** Насколько сигара в руке (0 — там, где её поставила анимация предмета, 1 — зажата в пальцах). */
+  private cigarHold = 0;
+  /** Поза, в которой он взял сигару (пока сигара в руке, поза не меняется), и поза прошлого кадра. */
+  private cigarSit: SitPose | null = null;
+  private lastSit: SitPose = 'pose_r_thigh';
+  private cgPos = new THREE.Vector3();
+  private cgPos2 = new THREE.Vector3();
+  private cgQuat = new THREE.Quaternion();
+  private cgQuat2 = new THREE.Quaternion();
+  private cgParent = new THREE.Quaternion();
+  private cgMouth = new THREE.Vector3();
+  private cgFace = new THREE.Vector3();
+  private cgOut = new THREE.Vector3();
+  private cgAim = new THREE.Vector3();
+  private cgUp = new THREE.Vector3();
+  private cgMat = new THREE.Matrix4();
+  private hgTakePos = new THREE.Vector3();
+  private hgTakeQuat = new THREE.Quaternion();
+  private hgMouthPos = new THREE.Vector3();
+  private hgMouthQuat = new THREE.Quaternion();
+  private hgChestPos = new THREE.Vector3();
+  private hgA = new THREE.Vector3();
+  private hgB = new THREE.Vector3();
+  private hgC = new THREE.Vector3();
+  private hgD = new THREE.Vector3();
   /** Затяжка: глаза прикрыты (0…1, плавно). */
   private inhaleWant = false;
   private inhale = 0;
@@ -804,6 +950,11 @@ export class Character {
   /** Рот: деталь «рот» спокойного лица и середина её кубиков (в её системе координат). */
   private mouthMesh: THREE.Mesh | null = null;
   private mouthLocal = new THREE.Vector3();
+  /**
+   * Рот на поверхности лица (в системе головы, лицо смотрит на +z головы): середина детали «рот» по
+   * высоте и ширине, а по глубине — её передний край (середина детали лежит под поверхностью лица).
+   */
+  private mouthHead = new THREE.Vector3();
   // Временные объекты IK и рта (каждый кадр ничего не создаём).
   private ikA = new THREE.Vector3();
   private ikB = new THREE.Vector3();
@@ -958,8 +1109,18 @@ export class Character {
       this.mouthMesh = this.faces.get('neutral')?.mouth ?? null;
       if (this.mouthMesh) {
         this.mouthMesh.geometry.computeBoundingBox();
-        this.mouthMesh.geometry.boundingBox!.getCenter(this.mouthLocal);
+        const box = this.mouthMesh.geometry.boundingBox!;
+        box.getCenter(this.mouthLocal);
+        const head = this.joint('M_head');
+        model.updateMatrixWorld(true);
+        this.mouthHead.copy(head.worldToLocal(this.mouthMesh.localToWorld(this.mouthLocal.clone())));
+        let front = -Infinity;
+        for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+          front = Math.max(front, head.worldToLocal(this.mouthMesh.localToWorld(new THREE.Vector3(x, y, z))).z);
+        }
+        this.mouthHead.z = front;
       }
+      this.cigarGrips = this.makeCigarGrips(modelOf(skin), loaded.socket);
       for (const cheek of this.blush) cheek.removeFromParent();
       this.blush = [];
       this.shownFace = {};
@@ -974,7 +1135,7 @@ export class Character {
 
   /** Короткий жест: почесать затылок (если руки не заняты делом). */
   gesture(): void {
-    if (this.activity || this.gestureClip) return;
+    if (this.activity || this.gestureClip || this.cigar) return; // свободная рука занята сигарой
     this.gestureClip = 'gesture_scratch';
     this.gestureLeft = GESTURE_SECONDS;
     this.actions.get(this.gestureClip)?.reset().play();
@@ -1057,10 +1218,12 @@ export class Character {
    * бросок рукой с веером.
    */
   throwCard(): void {
-    const holds = SIT_POSES[this.losing ? 'pose_loser' : this.sitPose];
+    const holds = SIT_POSES[this.cigarSit ?? (this.losing ? 'pose_loser' : this.sitPose)];
     this.throwHolder = holds === 'L' ? 'L' : 'R';
     const free: Throw = this.throwHolder === 'L' ? 'throwfree_r' : 'throwfree_l';
-    this.throwClip = this.actions.has(free) ? free : this.throwHolder === 'L' ? 'throw_l' : 'throw_r';
+    // Свободная рука держит сигару — бросает рука с веером (прежний бросок той же рукой).
+    const freeBusy = this.cigar !== null && this.cigar.side !== this.throwHolder;
+    this.throwClip = this.actions.has(free) && !freeBusy ? free : this.throwHolder === 'L' ? 'throw_l' : 'throw_r';
     this.throwLeft = THROW_SECONDS[this.throwClip];
     this.actions.get(this.throwClip)?.reset().setEffectiveTimeScale(THROW_SPEED).play();
   }
@@ -1221,23 +1384,242 @@ export class Character {
   }
 
   /**
-   * Рука `side` тянется кистью к точке `target` (мир) — или возвращается в позу (null). Звать каждый
-   * кадр, пока предмет в руке: точка берётся из предмета (Cigar_Grip), рука следует за ним.
+   * Рука `side` тянется кистью к точке `target` (мир), кисть повёрнута как `turn` (мир; null — как в
+   * анимации) — или возвращается в позу (target null).
    */
-  reach(side: 'L' | 'R', target: THREE.Vector3 | null): void {
+  private reach(side: 'L' | 'R', target: THREE.Vector3 | null, turn: THREE.Quaternion | null = null): void {
     this.reachWant = target !== null;
     if (!target) return;
     if (side !== this.reachSide && this.reachWeight > 0.02) return; // другая рука ещё не вернулась
     this.reachSide = side;
     this.reachTarget.copy(target);
+    this.reachTurn = turn ? this.reachQuat.copy(turn) : null;
+  }
+
+  /**
+   * Сигара в руке `side`: `object` — сама сигара (Cigar_Body модели предмета), `phase` — секунды затяжки
+   * (CIGAR_SMOKE). Звать каждый кадр после анимации предмета; null — сигары больше нет. Рука берёт её,
+   * пальцы зажимают, подносит ко рту, опускает и отдаёт обратно — сигару ставит сам персонаж, после
+   * своих рук, поэтому она не отстаёт от пальцев ни на кадр.
+   */
+  smokeCigar(side: 'L' | 'R', object: THREE.Object3D | null, phase: number): void {
+    if (!object) {
+      if (this.cigar) this.reach(this.cigar.side, null);
+      this.cigar = null;
+      this.inhaleWant = false;
+      return;
+    }
+    this.cigar ??= { side, object, phase };
+    this.cigar.side = side;
+    this.cigar.object = object;
+    this.cigar.phase = phase;
+  }
+
+  /** Хват сигары для этой модели (см. CIGAR_GRIPS): правая кисть — зеркало левой. */
+  private makeCigarGrips(model: string, socket: { L: number[]; R: number[] } | null): Character['cigarGrips'] {
+    const spec = CIGAR_GRIPS[model];
+    const make = (side: 'L' | 'R') => {
+      const mirror = side === 'R' ? -1 : 1;
+      let center: THREE.Vector3;
+      if (spec) center = new THREE.Vector3(spec.center[0] * mirror, spec.center[1], spec.center[2]);
+      else if (socket) center = new THREE.Vector3().fromArray(socket[side]).add(new THREE.Vector3(LEGO_CIGAR[0] * mirror, LEGO_CIGAR[1], LEGO_CIGAR[2]));
+      else center = new THREE.Vector3(-0.07 * mirror, -0.12, 0);
+      const a = spec?.approach ?? LEGO_APPROACH;
+      const approach = new THREE.Vector3(a[0] * mirror, a[1], a[2]).normalize();
+      const fingers: [THREE.Object3D, THREE.Quaternion][] = [];
+      for (const [name, e] of spec?.fingers ?? []) {
+        const joint = this.joints.get(`M_${name}_${side}`);
+        if (joint) fingers.push([joint, new THREE.Quaternion().setFromEuler(new THREE.Euler(e[0], e[1] * mirror, e[2] * mirror))]);
+      }
+      return { center, approach, fingers };
+    };
+    return { L: make('L'), R: make('R') };
+  }
+
+  /**
+   * Затяжка — до IK: куда кисти прийти и как повернуться. Сначала рука тянется ладонью к сигаре (та
+   * подлетает со стола), потом подносит её ко рту, опускает к груди и протягивает обратно. У рта кисть
+   * считается от сигары: кисть = поза сигары × хват⁻¹ (сигара держится пальцами).
+   */
+  private planCigar(): void {
+    const cigar = this.cigar;
+    const grips = this.cigarGrips;
+    if (!cigar || !grips || this.activity) {
+      // Дело (тасовка, раздача) важнее: сигару сразу отпускаем — она остаётся там, где её держит предмет.
+      this.cigarHold = 0;
+      this.inhaleWant = false;
+      if (cigar) this.reach(cigar.side, null);
+      return;
+    }
+    const S = CIGAR_SMOKE;
+    const p = cigar.phase;
+    this.cigarHold = p < S.take ? smoothstep((p - 0.25) / (S.take - 0.25)) : p < S.give + 0.2 ? 1 : 1 - smoothstep((p - S.give - 0.2) / (S.release - S.give - 0.2));
+    this.inhaleWant = p >= S.inhale[0] && p < S.inhale[1];
+    if (p >= S.release) {
+      this.reach(cigar.side, null);
+      return;
+    }
+    const object = cigar.object;
+    const parent = object.parent!;
+    parent.updateWorldMatrix(true, false);
+    // Голова в этом кадре уже повернулась — рот и лицо берём из свежих матриц, а не прошлого кадра.
+    this.root.updateMatrixWorld(true);
+    const scale = parent.getWorldScale(this.scaleTemp).x; // единиц игры в метре предмета
+    const metre = this.root.getWorldScale(this.ikC).x; // единиц игры в метре персонажа
+    const center = grips[cigar.side].center;
+    // Сигара по анимации предмета (мир). Рука тянется к ней ладонью: со стола до неё не дотянуться,
+    // поэтому сигара подлетает к ладони сама — со стороны ладони, не задевая руку.
+    const clipPos = this.cgPos.copy(object.position).applyMatrix4(parent.matrixWorld);
+    // Тянется чуть выше сигары: кисть с отвесной сигарой — над столом и над рукой с картами.
+    const takePos = this.hgTakePos.copy(clipPos).addScaledVector(UP, CIGAR_POSE.takeLift * scale);
+    // До сигары на столе рука не дотягивается: тянется к ней, насколько хватает руки (так и путь ко рту
+    // начинается от вытянутой руки, а не от недосягаемой точки — без рывка).
+    this.clampToReach(cigar.side, takePos);
+    const takeQuat = this.palmToward(cigar.side, clipPos, this.hgTakeQuat);
+    const goalPos = this.cgPos2;
+    const goalQuat = this.cgQuat2;
+    if (!this.mouth(this.cgMouth, this.cgFace)) {
+      goalPos.copy(takePos);
+      goalQuat.copy(takeQuat);
+    } else {
+      // Лицо — +z головы (с наклоном головы), а не только по горизонтали.
+      const face = this.cgFace.set(0, 0, 1).applyQuaternion(this.joint('M_head').getWorldQuaternion(this.cgParent)).normalize();
+      const out = this.cgOut.crossVectors(face, UP).normalize().multiplyScalar(cigar.side === 'R' ? 1 : -1);
+      // У рта: огонёк смотрит вперёд, чуть вниз и наружу; кисть под сигарой (y сигары — вниз).
+      const P = CIGAR_POSE;
+      const aim = this.cgAim.copy(face).multiplyScalar(P.aimFace).addScaledVector(UP, -P.aimDown).addScaledVector(out, P.aimOut).normalize();
+      const down = this.cgUp.set(0, -1, 0).addScaledVector(aim, aim.y).normalize();
+      const cigarQuat = this.ikQ.setFromRotationMatrix(this.cgMat.makeBasis(aim, down, this.ikT.crossVectors(aim, down)));
+      // Мундштук у губ: торец сигары наклонён к лицу, поэтому ближний к лицу угол торца выдаётся на
+      // полутолщину × √2 × sin(наклона) — на столько (и ещё gap) мундштук отодвинут от лица.
+      const tilt = Math.sqrt(Math.max(0, 1 - aim.dot(face) ** 2));
+      const away = P.gap + CIGAR_HALF_WIDTH * Math.SQRT2 * tilt;
+      const cigarAtMouth = this.ikA.copy(this.cgMouth).addScaledVector(face, away * scale).addScaledVector(aim, CIGAR_MOUTH_END * scale);
+      // Кисть = поза сигары × хват⁻¹ (у рта и у груди поворот один).
+      const handQuat = this.hgMouthQuat.copy(cigarQuat).multiply(this.ikQ2.copy(CIGAR_IN_HAND).invert());
+      const toWrist = this.ikB.copy(center).multiplyScalar(metre).applyQuaternion(handQuat);
+      const mouthPos = this.hgMouthPos.copy(cigarAtMouth).sub(toWrist);
+      // Опущенная рука: сигара ниже рта, впереди и снаружи.
+      const chestPos = this.hgChestPos.copy(mouthPos).addScaledVector(UP, -P.chestDown * scale).addScaledVector(face, P.chestForward * scale).addScaledVector(out, P.chestOut * scale);
+      const arc = P.arc * scale;
+      // И наружу, в сторону руки с сигарой: путь не проходит перед грудью, где другая рука держит карты.
+      const arcOut = P.arcOut * scale;
+      if (p < S.take) {
+        goalPos.copy(takePos);
+        goalQuat.copy(takeQuat);
+      } else if (p < S.raise) {
+        // Ко рту — дугой спереди: последние сантиметры сигара подходит к губам спереди, а не снизу сквозь подбородок.
+        const k = smoothstep((p - S.take) / (S.raise - S.take));
+        // Наружу и вверх — сразу (√sin в начале): с первых кадров подъёма сигара уходит от руки с картами,
+        // а к губам подходит уже без этого сдвига (sin² в конце).
+        const early = k < 0.5 ? Math.sqrt(Math.sin(Math.PI * k)) : Math.sin(Math.PI * k) ** 2;
+        goalPos
+          // От позы захвата (она дальше, чем дотягивается рука, — IK держит руку вытянутой, пока путь не
+          // войдёт в досягаемость): без скачка в первом кадре подъёма.
+          .lerpVectors(takePos, mouthPos, k)
+          .addScaledVector(face, arc * Math.sin(Math.PI * k))
+          .addScaledVector(out, arcOut * early)
+          .addScaledVector(UP, P.arcUp * scale * early);
+        goalQuat.slerpQuaternions(takeQuat, handQuat, k);
+      } else if (p < S.lower) {
+        goalPos.copy(mouthPos);
+        goalQuat.copy(handQuat);
+      } else if (p < S.give) {
+        // От рта — сначала вперёд, потом вниз (дугой), чтобы сигара не прошла сквозь подбородок.
+        const k = smoothstep((p - S.lower) / (S.chest - S.lower));
+        goalPos.lerpVectors(mouthPos, chestPos, k).addScaledVector(face, arc * Math.sin(Math.PI * k)).addScaledVector(out, arcOut * Math.sin(Math.PI * k));
+        goalQuat.copy(handQuat);
+      } else {
+        // Отдаёт — к столу, но выше, чем брал: сигара в пальцах стоит почти отвесно и иначе ушла бы
+        // нижним концом в бортик.
+        const k = smoothstep((p - S.give) / (S.release - S.give));
+        const givePos = this.hgA.copy(takePos).addScaledVector(UP, P.giveLift * scale);
+        goalPos.lerpVectors(chestPos, givePos, k).addScaledVector(out, arcOut * Math.sin(Math.PI * k));
+        goalQuat.slerpQuaternions(handQuat, takeQuat, k);
+      }
+    }
+    this.reach(cigar.side, goalPos, goalQuat);
+  }
+
+  /** Точку `target` (мир) — не дальше, чем дотягивается кисть `side` от плеча (98% длины руки). */
+  private clampToReach(side: 'L' | 'R', target: THREE.Vector3): void {
+    const shoulder = this.joint(`M_upperarm_${side}`).getWorldPosition(this.hgA);
+    const elbow = this.joint(`M_forearm_${side}`).getWorldPosition(this.hgB);
+    const wrist = this.joint(`M_hand_${side}`).getWorldPosition(this.hgC);
+    const arm = (shoulder.distanceTo(elbow) + elbow.distanceTo(wrist)) * 0.98;
+    const away = this.hgD.subVectors(target, shoulder);
+    if (away.length() > arm) target.copy(shoulder).addScaledVector(away.normalize(), arm);
+  }
+
+  /**
+   * Поворот кисти `side` (мир), когда рука тянется к точке `target`: пальцы — к ней, вдоль руки (кисть
+   * не выгнута в запястье), ладонь — внутрь, к середине тела, большой палец сверху. Так сигара в пальцах
+   * стоит почти отвесно и не тянется поперёк к другой руке с картами. Ладонь — −x кисти у левой, +x у
+   * правой; пальцы — −y.
+   */
+  private palmToward(side: 'L' | 'R', target: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion {
+    const shoulder = this.joint(`M_upperarm_${side}`).getWorldPosition(this.hgA);
+    const fingers = this.hgB.subVectors(target, shoulder).normalize();
+    // Внутрь — от плеча к середине тела (по горизонтали), без составляющей вдоль пальцев.
+    const palm = this.joint('M_torso').getWorldPosition(this.hgC).sub(shoulder).setY(0);
+    palm.addScaledVector(fingers, -palm.dot(fingers)).normalize();
+    const x = palm.multiplyScalar(side === 'L' ? -1 : 1);
+    const y = fingers.negate();
+    return out.setFromRotationMatrix(this.cgMat.makeBasis(x, y, this.hgD.crossVectors(x, y)));
+  }
+
+  /** После IK: пальцы зажимают сигару, сама сигара — в пальцах (с долей cigarHold от позы предмета). */
+  private holdCigar(): void {
+    const cigar = this.cigar;
+    const grips = this.cigarGrips;
+    if (!cigar || !grips || this.cigarHold <= 0) return;
+    const w = this.cigarHold;
+    const grip = grips[cigar.side];
+    // Пальцы встают в хват раньше, чем подлетит сигара (к половине пути): место для неё уже свободно.
+    const fingers = smoothstep(w / 0.6);
+    for (const [joint, quat] of grip.fingers) joint.quaternion.slerp(quat, fingers);
+    const hand = this.joint(`M_hand_${cigar.side}`);
+    hand.updateWorldMatrix(true, true);
+    const object = cigar.object;
+    const parent = object.parent!;
+    parent.updateWorldMatrix(true, false);
+    // Сигара в кисти (мир) → в систему её родителя. Последние сантиметры она входит в хват с открытой
+    // стороны (grip.approach — мимо пальцев), а не сквозь них.
+    const approach = 1 - smoothstep((w - 0.5) / 0.5);
+    const pos = hand.localToWorld(this.cgPos.copy(grip.center).addScaledVector(grip.approach, CIGAR_APPROACH * approach));
+    parent.worldToLocal(pos);
+    hand.getWorldQuaternion(this.cgQuat).multiply(CIGAR_IN_HAND);
+    const local = this.cgQuat.premultiply(parent.getWorldQuaternion(this.cgParent).invert());
+    // Из четырёх одинаковых на вид поворотов вокруг оси — ближайший к позе предмета (без лишнего вращения).
+    let best = -1;
+    for (const roll of CIGAR_ROLLS) {
+      const dot = Math.abs(this.ikQ2.copy(local).multiply(roll).dot(object.quaternion));
+      if (dot > best) {
+        best = dot;
+        this.ikFrom.copy(this.ikQ2);
+      }
+    }
+    // Первую половину пути сигара летит к точке входа и поворачивается как в хвате, вторую — входит в хват.
+    // Подлёт — дугой (кривая Безье через точку ещё дальше со стороны входа): к руке сигара подходит
+    // с открытой стороны, а не по прямой сквозь кисть и предплечье. Повернуться как в хвате — ещё раньше,
+    // вдали от руки: у руки сигара уже лежит вдоль хвата и не метёт по пальцам.
+    const k = smoothstep(w / 0.5);
+    if (k < 1) {
+      const via = parent.worldToLocal(hand.localToWorld(this.cgPos2.copy(grip.center).addScaledVector(grip.approach, CIGAR_APPROACH * 3)));
+      const u = 1 - k;
+      object.position.multiplyScalar(u * u).addScaledVector(via, 2 * u * k).addScaledVector(pos, k * k);
+    } else object.position.copy(pos);
+    object.quaternion.slerp(this.ikFrom, smoothstep(w / 0.3));
+    object.updateMatrixWorld(true);
   }
 
   /** Середина рта (мир) в `mouth` и куда смотрит лицо (мир, по горизонтали) в `forward`. false — модели нет. */
   mouth(mouth: THREE.Vector3, forward: THREE.Vector3): boolean {
     if (!this.mouthMesh) return false;
-    this.mouthMesh.localToWorld(mouth.copy(this.mouthLocal));
-    this.joint('M_head').getWorldPosition(forward);
-    forward.subVectors(mouth, forward).setY(0);
+    const head = this.joint('M_head');
+    head.localToWorld(mouth.copy(this.mouthHead));
+    // Лицо смотрит на +z головы; по горизонтали.
+    forward.set(0, 0, 1).applyQuaternion(head.getWorldQuaternion(this.cgParent)).setY(0);
     if (forward.lengthSq() < 1e-8) forward.set(0, 0, -1).applyQuaternion(this.group.quaternion);
     forward.normalize();
     return true;
@@ -1277,10 +1659,6 @@ export class Character {
     return true;
   }
 
-  /** Затягивается: глаза прикрыты. */
-  setInhale(on: boolean): void {
-    this.inhaleWant = on;
-  }
 
   /** Выпил виски: на `seconds` секунд «навеселе» — покачивается, веки тяжёлые, румянец. Проходит сам. */
   drunk(seconds: number): void {
@@ -1355,6 +1733,12 @@ export class Character {
     hand.getWorldPosition(this.ikC);
     const wrist = this.ikWant.copy(a).addScaledVector(dir, d);
     this.turnBone(fore, this.ikC.sub(this.ikB).normalize(), wrist.sub(this.ikB).normalize(), weight);
+    // Кисть: повернуть как велено (мир → система предплечья).
+    if (this.reachTurn) {
+      fore.updateMatrixWorld(true);
+      const local = this.ikQ.copy(fore.getWorldQuaternion(this.ikParent).invert()).multiply(this.reachTurn);
+      hand.quaternion.slerp(local, weight);
+    }
   }
 
   /** Повернуть кость так, чтобы её направление `from` (мир) стало `to`, с долей `weight`. */
@@ -1439,7 +1823,8 @@ export class Character {
     // Руки и пальцы — анимации из Blender; какая из них сейчас нужна — плавно набирает вес.
     // Поза меняется сама время от времени (не во время дела и не когда думает).
     this.poseLeft -= delta;
-    if (this.poseLeft <= 0 && !this.activity) {
+    // С сигарой в руке позу не меняет: рука с картами при смене позы прошла бы рядом с сигарой.
+    if (this.poseLeft <= 0 && !this.activity && !this.cigar) {
       this.poseLeft = 18 + Math.random() * 22;
       const others = POSE_NAMES.filter((name) => name !== this.sitPose);
       this.sitPose = others[Math.floor(Math.random() * others.length)];
@@ -1454,7 +1839,11 @@ export class Character {
     }
     // Задумался — подпирает подбородок (рукой, свободной от карт в этой позе).
     const chin: SitPose = SIT_POSES[this.sitPose] === 'L' ? 'pose_l_chin' : 'pose_r_chin';
-    const sit: SitPose = this.losing ? 'pose_loser' : thinking ? chin : this.sitPose;
+    // С сигарой в руке поза замирает (та, в которой он её взял): не подпирает подбородок, не начинает
+    // проигрывать — рука с картами не проходит мимо лица и сигары.
+    const sit: SitPose = this.cigar ? (this.cigarSit ??= this.lastSit) : this.losing ? 'pose_loser' : thinking ? chin : this.sitPose;
+    if (!this.cigar) this.cigarSit = null;
+    this.lastSit = sit;
     const want: Clip = this.activity ?? this.throwClip ?? this.gestureClip ?? (this.empty ? this.emptyPose : sit);
     // У каждого вида движения своё время перехода: позу на стуле меняют не спеша, за дело берутся
     // быстрее, бросок — резкий. Скорость не зависит от частоты кадров.
@@ -1475,9 +1864,11 @@ export class Character {
     const look = mind.look;
     const tempo = this.behavior.personality.tempo;
     const kk = 1 - Math.exp(-4.5 * tempo * delta);
-    const gazeDown = mind.gaze.kind === 'cards' ? 0.42 : mind.gaze.kind === 'table' ? 0.26 : 0;
+    // Затягивается — голова прямо (не смотрит в карты и на стол): иначе лицо наклонилось бы к руке с сигарой.
+    const smoking = !!this.cigar && this.cigar.phase > 0.3 && this.cigar.phase < CIGAR_SMOKE.chest + 0.4;
+    const gazeDown = smoking ? 0 : mind.gaze.kind === 'cards' ? 0.42 : mind.gaze.kind === 'table' ? 0.26 : 0;
     this.lean.torso += (look.lean - mind.leanBack * 0.12 - this.lean.torso) * kk;
-    this.lean.head += (look.headDown + gazeDown + (this.activity ? WORK_HEAD[this.activity] : 0) - this.lean.head) * kk;
+    this.lean.head += ((smoking ? 0 : look.headDown) + gazeDown + (this.activity ? WORK_HEAD[this.activity] : 0) - this.lean.head) * kk;
     this.lean.tilt += (look.headTilt - this.lean.tilt) * kk;
 
     // Дыхание и лёгкое покачивание корпуса.
@@ -1491,7 +1882,10 @@ export class Character {
     const headRest = this.rest.get('M_head') ?? new THREE.Euler();
     // Свои карты — в руке сбоку: голова чуть поворачивается к ней; стол и дело — прямо перед собой.
     const cardsYaw = this.fanSide === 'R' ? 0.12 : -0.12;
-    const yaw = this.activity || mind.gaze.kind === 'table' ? 0 : mind.gaze.kind === 'cards' ? cardsYaw : this.targetYaw;
+    // Затягивается — голова прямо, чуть к руке с сигарой: иначе, глядя на соседа, он не донёс бы её до рта.
+    const yaw = smoking
+      ? this.cigar!.side === 'R' ? -0.1 : 0.1
+      : this.activity || mind.gaze.kind === 'table' ? 0 : mind.gaze.kind === 'cards' ? cardsYaw : this.targetYaw;
     const nod = mind.nod + Math.sin(t * 0.7) * 0.02;
     head.rotation.y += (headRest.y + yaw + mind.shake - head.rotation.y) * (1 - Math.exp(-3.2 * tempo * delta));
     // Навеселе: голова качается вслед за корпусом (с отставанием, сильнее) и чуть свешивается вперёд.
@@ -1526,8 +1920,12 @@ export class Character {
     this.handAnchor.position.copy(this.fanSide === 'L' ? left : right);
 
     // Предмет в руке: рука тянется к нему поверх позы (вход ~0.35 с, выход ~0.5 с).
-    this.reachWeight += ((this.reachWant ? 1 : 0) - this.reachWeight) * (1 - Math.exp(-(this.reachWant ? 9 : 6) * delta));
+    this.planCigar();
+    // Рука тянется и возвращается с плавным разгоном и торможением (за ~0.45 с и ~0.6 с), без рывка в первом кадре.
+    this.reachLinear = THREE.MathUtils.clamp(this.reachLinear + (this.reachWant ? delta / 0.45 : -delta / 0.6), 0, 1);
+    this.reachWeight = smoothstep(this.reachLinear);
     if (this.reachWeight > 0.005) this.solveReach(this.reachSide, this.reachTarget, this.reachWeight);
     else this.reachWeight = 0;
+    this.holdCigar();
   }
 }

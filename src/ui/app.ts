@@ -182,9 +182,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   // Сигару персонаж берёт в свободную руку и затягивается; после виски оба выпивших навеселе.
   table.itemActors = {
     freeSide: (seat) => players.freeSide(seat),
-    reach: (seat, side, target) => players.reach(seat, side, target),
+    smokeCigar: (seat, side, object, phase) => players.smokeCigar(seat, side, object, phase),
     mouth: (seat, mouth, forward) => players.mouth(seat, mouth, forward),
-    inhale: (seat, on) => players.inhale(seat, on),
     drunk: (seat, seconds) => players.drunk(seat, seconds),
     wearOnHead: (seat, object, fits) => players.wearOnHead(seat, object, fits),
   };

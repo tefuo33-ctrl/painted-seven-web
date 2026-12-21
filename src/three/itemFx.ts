@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ItemId } from '../engine';
-import type { HeadFits } from './character';
+import { CIGAR_SMOKE, type HeadFits } from './character';
 import { createLoader } from './loader';
 import { loadTemplate as loadGoldBar } from './goldBars';
 import { FELT_RADIUS, METRE, seatPoint } from './table';
@@ -20,12 +20,13 @@ import { MouthSmoke } from './mouthSmoke';
 export interface ItemActors {
   /** Рука персонажа, свободная от карт; null — на месте никого. */
   freeSide(seat: number): 'L' | 'R' | null;
-  /** Рука тянется к точке (мир) — каждый кадр, пока держит предмет; null — вернуть руку в позу. */
-  reach(seat: number, side: 'L' | 'R', target: THREE.Vector3 | null): void;
+  /**
+   * Сигара в руке: `object` — Cigar_Body, `phase` — секунды затяжки (CIGAR_SMOKE). Звать каждый кадр после
+   * анимации предмета; персонаж сам берёт её, зажимает пальцами и ставит; null — сигары больше нет.
+   */
+  smokeCigar(seat: number, side: 'L' | 'R', object: THREE.Object3D | null, phase: number): void;
   /** Середина рта и куда смотрит лицо (мир); false — модели нет. */
   mouth(seat: number, mouth: THREE.Vector3, forward: THREE.Vector3): boolean;
-  /** Затягивается: глаза прикрыты. */
-  inhale(seat: number, on: boolean): void;
   /** Выпил: навеселе на `seconds` секунд. */
   drunk(seat: number, seconds: number): void;
   /** Надеть предмет на голову персонажа (розовые очки); null — снять. false — персонажа нет. */
@@ -79,16 +80,11 @@ const CIGAR_LIT_AT = 1.5;
 /** Сигара: на этой секунде Cigar_Puff огонёк вспыхивает при затяжке — выходит группа дыма. */
 const CIGAR_PUFF_AT = 1.1;
 /**
- * Сигара в руке персонажа: за время Cigar_Puff (≈3 с) рука подносит её ко рту, он затягивается
- * (огонёк вспыхивает на CIGAR_PUFF_AT), опускает руку к груди и выдыхает дым изо рта, потом
- * возвращает сигару туда, откуда её положат (Cigar_PutDown). Секунды от начала Cigar_Puff.
+ * Сигара в руке персонажа: после прикуривания рука берёт её, подносит ко рту, он затягивается, опускает
+ * руку и выдыхает дым изо рта, потом отдаёт сигару обратно — её кладут (Cigar_PutDown). Расписание —
+ * CIGAR_SMOKE в character.ts (секунды от того мига, когда рука берёт сигару); Cigar_Puff (вспышка
+ * огонька) начинается на CIGAR_SMOKE.puffClip, Cigar_PutDown — на CIGAR_SMOKE.release.
  */
-const PUFF_RAISE = 0.7;
-const PUFF_LOWER = 1.5;
-const PUFF_CHEST = 2.1;
-const PUFF_BACK = 2.9;
-const PUFF_INHALE = [0.55, 1.5] as const;
-const PUFF_EXHALE = 1.6;
 /** Сигару, которую возьмёт персонаж, кладём ближе к его руке: у края сукна, сбоку от свободной руки. */
 const CIGAR_REACH_SPOT = 0.93;
 const CIGAR_REACH_SIDE = 1.3;
@@ -137,7 +133,17 @@ interface Live {
   /** Сигара: дым из огонька. */
   smoke?: CigarSmoke;
   /** Сигара в руке персонажа: место, рука, части модели, когда началась затяжка. */
-  hand?: { seat: number; side: 'L' | 'R'; body: THREE.Object3D; grip: THREE.Object3D; puffAt: number; exhaled: boolean };
+  hand?: {
+    seat: number;
+    side: 'L' | 'R';
+    body: THREE.Object3D;
+    /** Когда рука берёт сигару (с от начала показа). */
+    takeAt: number;
+    exhaled: boolean;
+    /** Поза сигары по анимации предмета (персонаж каждый кадр переставляет её в руку — возвращаем до mixer). */
+    clipPos: THREE.Vector3;
+    clipQuat: THREE.Quaternion;
+  };
   /** Конь: куда перебраться к концу прыжков. */
   from?: THREE.Vector3;
   to?: THREE.Vector3;
@@ -183,20 +189,7 @@ function emberMaterial(model: THREE.Object3D): THREE.MeshStandardMaterial | null
 // Временные объекты для сигары в руке (каждый кадр ничего не создаём).
 const MOUTH = new THREE.Vector3();
 const FACE = new THREE.Vector3();
-const SIDE = new THREE.Vector3();
-const AIM = new THREE.Vector3();
-const AT = new THREE.Vector3();
-const CHEST = new THREE.Vector3();
 const TEMP = new THREE.Vector3();
-const GRIP = new THREE.Vector3();
-const TURN = new THREE.Quaternion();
-const PARENT = new THREE.Quaternion();
-const AXIS_X = new THREE.Vector3(1, 0, 0);
-const DOWN = new THREE.Vector3(0, -1, 0);
-const smooth = (k: number): number => {
-  const x = Math.min(1, Math.max(0, k));
-  return x * x * (3 - 2 * x);
-};
 
 export class ItemFx {
   readonly group = new THREE.Group();
@@ -341,8 +334,13 @@ export class ItemFx {
       const running: THREE.AnimationAction[] = [];
       const owned: THREE.Material[] = [];
       let duration = 0;
-      let puffAt = -1;
+      let takeAt = -1;
       for (const clip of clips) {
+        // Сигару возьмёт персонаж: перед затяжкой рука берёт её со стола (Cigar_Puff — позже).
+        if (handSide && clip.name === 'Cigar_Puff') {
+          takeAt = duration;
+          duration += CIGAR_SMOKE.puffClip;
+        }
         const action = mixer.clipAction(clip);
         action.setLoop(THREE.LoopOnce, 1);
         action.clampWhenFinished = true;
@@ -371,8 +369,9 @@ export class ItemFx {
           if (smoke) queue.push({ at: duration + CIGAR_LIT_AT, run: () => smoke.setLit(true) });
         }
         if (clip.name === 'Cigar_Puff' && smoke) queue.push({ at: duration + CIGAR_PUFF_AT, run: () => smoke.puff() });
-        if (clip.name === 'Cigar_Puff') puffAt = duration;
         duration += clip.duration;
+        // Кладут сигару, когда рука её отпустила.
+        if (handSide && clip.name === 'Cigar_Puff') duration = Math.max(duration, takeAt + CIGAR_SMOKE.release);
       }
       // Виски: оба, кто чокнулся, выпили — навеселе.
       if (show.item === 'ITEM_WHISKEY') {
@@ -383,8 +382,9 @@ export class ItemFx {
       if (clips.length === 0) duration = 2;
       const live: Live = { root, mixer, left: show.item === 'ITEM_ENVELOPE' ? Infinity : duration + HOLD, age: 0, leaving: 0, queue, owned, smoke };
       const body = model.getObjectByName('Cigar_Body');
-      const grip = model.getObjectByName('Cigar_Grip');
-      if (handSide && body && grip && puffAt >= 0) live.hand = { seat: show.seat, side: handSide, body, grip, puffAt, exhaled: false };
+      if (handSide && body && takeAt >= 0) {
+        live.hand = { seat: show.seat, side: handSide, body, takeAt, exhaled: false, clipPos: body.position.clone(), clipQuat: body.quaternion.clone() };
+      }
       if (show.item === 'ITEM_CHESS_KNIGHT' && show.ownerSeat !== undefined && show.ownerSeat !== null && show.ownerSeat !== show.seat) {
         live.from = position.clone();
         live.to = this.spotFor(show.ownerSeat);
@@ -434,7 +434,16 @@ export class ItemFx {
 
   update(delta: number): void {
     for (const live of this.live) {
+      // Сигару в руке переставляет персонаж; анимации предмета — от её собственной позы.
+      if (live.hand) {
+        live.hand.body.position.copy(live.hand.clipPos);
+        live.hand.body.quaternion.copy(live.hand.clipQuat);
+      }
       live.mixer.update(delta);
+      if (live.hand) {
+        live.hand.clipPos.copy(live.hand.body.position);
+        live.hand.clipQuat.copy(live.hand.body.quaternion);
+      }
       live.age += delta;
       while (live.queue?.length && live.age >= live.queue[0].at) live.queue.shift()!.run();
       live.left -= delta;
@@ -483,55 +492,26 @@ export class ItemFx {
       for (const material of live.owned ?? []) material.dispose();
       live.onEnd?.();
       live.smoke?.dispose();
-      if (live.hand) {
-        this.actors?.reach(live.hand.seat, live.hand.side, null);
-        this.actors?.inhale(live.hand.seat, false);
-      }
+      if (live.hand) this.actors?.smokeCigar(live.hand.seat, live.hand.side, null, 0);
       return false;
     });
     this.mouthSmoke.update(delta);
   }
 
   /**
-   * Сигара в руке персонажа (после mixer.update): рука следует за точкой хвата Cigar_Grip; во время
-   * затяжки сигара (Cigar_Body) уходит ко рту — поверх клипа, — потом к груди и обратно.
+   * Сигара в руке персонажа: сообщить ему, сколько секунд идёт затяжка (берёт, зажимает пальцами и ставит
+   * её он сам — после своих рук); выдох — дым изо рта.
    */
   private holdCigar(live: Live, hand: NonNullable<Live['hand']>): void {
     const actors = this.actors;
     if (!actors) return;
-    const p = live.age - hand.puffAt;
-    const body = hand.body;
-    if (p > 0 && p < PUFF_BACK && actors.mouth(hand.seat, MOUTH, FACE)) {
-      const parent = body.parent!;
-      parent.updateMatrixWorld();
-      const s = parent.getWorldScale(TEMP).x; // единиц игры в метре модели предмета
-      SIDE.crossVectors(FACE, DOWN).multiplyScalar(hand.side === 'R' ? -1 : 1); // наружу, в сторону руки
-      // Огонёк смотрит вперёд, чуть вниз и наружу; мундштук — у губ.
-      AIM.copy(FACE).multiplyScalar(0.85).addScaledVector(DOWN, 0.3).addScaledVector(SIDE, 0.35).normalize();
-      AT.copy(MOUTH).addScaledVector(AIM, 0.12 * s).addScaledVector(FACE, 0.006 * s);
-      CHEST.copy(AT).addScaledVector(DOWN, 0.17 * s).addScaledVector(FACE, 0.07 * s).addScaledVector(SIDE, 0.05 * s);
-      let weight = 1;
-      if (p < PUFF_RAISE) weight = smooth(p / PUFF_RAISE);
-      else if (p >= PUFF_CHEST) weight = 1 - smooth((p - PUFF_CHEST) / (PUFF_BACK - PUFF_CHEST));
-      if (p >= PUFF_LOWER) AT.lerp(CHEST, smooth((p - PUFF_LOWER) / (PUFF_CHEST - PUFF_LOWER)));
-      // Мировые положение и поворот → в систему родителя, с долей `weight` от позы клипа.
-      parent.worldToLocal(AT);
-      TURN.setFromUnitVectors(AXIS_X, AIM).premultiply(parent.getWorldQuaternion(PARENT).invert());
-      body.position.lerp(AT, weight);
-      body.quaternion.slerp(TURN, weight);
-      body.updateMatrixWorld(true);
-      actors.inhale(hand.seat, p >= PUFF_INHALE[0] && p < PUFF_INHALE[1]);
-      if (!hand.exhaled && p >= PUFF_EXHALE) {
-        hand.exhaled = true;
-        this.mouthSmoke.exhale(this.toGroup(MOUTH, FACE), FACE);
-      } else if (hand.exhaled) this.mouthSmoke.follow(this.toGroup(MOUTH, FACE), FACE);
-    } else if (p >= PUFF_BACK) actors.inhale(hand.seat, false);
-    // Рука берёт сигару только на затяжку: со стола до неё не дотянуться (стол широкий), поэтому
-    // сигара сама поднимается навстречу руке, рука подхватывает её и подносит ко рту, потом отпускает.
-    if (live.left > 0 && p > 0 && p < PUFF_BACK + 0.1) {
-      live.root.updateMatrixWorld(true);
-      actors.reach(hand.seat, hand.side, hand.grip.getWorldPosition(GRIP));
-    } else actors.reach(hand.seat, hand.side, null);
+    const p = live.age - hand.takeAt;
+    actors.smokeCigar(hand.seat, hand.side, p >= 0 && live.left > 0 ? hand.body : null, p);
+    if (p < CIGAR_SMOKE.exhale || !actors.mouth(hand.seat, MOUTH, FACE)) return;
+    if (!hand.exhaled) {
+      hand.exhaled = true;
+      this.mouthSmoke.exhale(this.toGroup(MOUTH, FACE), FACE);
+    } else this.mouthSmoke.follow(this.toGroup(MOUTH, FACE), FACE);
   }
 
   /** Точка `point` и направление `dir` из мира — в систему группы предметов (на месте). */
