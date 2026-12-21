@@ -162,8 +162,8 @@ function getHalo() {
     haloParts = {
       // Тонкая и полупрозрачная кайма — заметна, но не кричит.
       geometry: new THREE.PlaneGeometry(CARD_W + 0.06, CARD_H + 0.06),
-      lit: material(0xe0b450, 0.35),
-      chosen: material(0xffe28a, 0.7),
+      lit: material(0xe0b450, 0.12),
+      chosen: material(0xe8c87a, 0.45),
     };
   }
   return haloParts;
@@ -186,7 +186,7 @@ function getComboGeometry(): THREE.ShapeGeometry {
       path.closePath();
       return path;
     };
-    const outer = new THREE.Shape(rect(CARD_W + 0.1, CARD_H + 0.1).getPoints());
+    const outer = new THREE.Shape(rect(CARD_W + 0.05, CARD_H + 0.05).getPoints());
     outer.holes.push(rect(CARD_W - 0.02, CARD_H - 0.02));
     comboGeometry = new THREE.ShapeGeometry(outer);
   }
@@ -272,7 +272,7 @@ export class Card3D {
   /** Кайма карты переливается цветом `color` (покер в руке); null — обычная кайма по виду карты. */
   setShimmer(color: THREE.Color | null): void {
     if (color) {
-      this.shimmer ??= new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false, fog: false, toneMapped: false });
+      this.shimmer ??= new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.4, depthWrite: false, fog: false, toneMapped: false });
       this.shimmer.color.copy(color);
     }
     this.shimmerOn = color !== null;
@@ -318,7 +318,7 @@ export class Card3D {
     // Цвет рецепта; при смене (карта в двух рецептах) — плавный переход.
     if (color) this.combo.material.color.lerp(this.comboTarget.set(color), Math.min(1, delta * 6));
     // Мягкое мерцание: от 0,6 до 0,9 — тонкая рамка, рисунок карты не перекрыт.
-    this.combo.material.opacity = this.comboLevel * (0.6 + 0.3 * pulse);
+    this.combo.material.opacity = this.comboLevel * (0.55 + 0.06 * pulse);
   }
 
   /** Мгновенно поставить карту в позу. */

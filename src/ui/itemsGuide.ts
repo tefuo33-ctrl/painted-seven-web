@@ -94,7 +94,7 @@ const RU: GuideText = {
     },
     ITEM_WHISKEY: {
       when: 'После всех заказов — в любой момент, пока раунд не доигран.',
-      target: 'Противник. Если у кого-то из вас двоих конверт — только после первой карты.',
+      target: 'Противник, чей заказ отличается от вашего не больше чем на 3. Если у кого-то из вас двоих конверт — только после первой карты.',
       lasts: 'Сразу и до конца раунда: заказы меняются местами, взятые взятки остаются у каждого свои.',
       sees: 'Все видят новые заказы.',
     },
@@ -170,7 +170,7 @@ const EN: GuideText = {
     },
     ITEM_WHISKEY: {
       when: 'After all bids — at any moment until the round is played out.',
-      target: 'An opponent. If either of you has an envelope, only after the first card.',
+      target: 'An opponent whose bid differs from yours by 3 at most. If either of you has an envelope, only after the first card.',
       lasts: 'At once, for the round: the bids swap; tricks already taken stay with each player.',
       sees: 'Everyone sees the new bids.',
     },
@@ -246,7 +246,7 @@ const DE: GuideText = {
     },
     ITEM_WHISKEY: {
       when: 'Nach allen Ansagen – jederzeit, bis die Runde ausgespielt ist.',
-      target: 'Ein Gegner. Hat einer von euch einen Umschlag, erst nach der ersten Karte.',
+      target: 'Ein Gegner, dessen Ansage höchstens um 3 abweicht. Hat einer von euch einen Umschlag, erst nach der ersten Karte.',
       lasts: 'Sofort, für die Runde: die Ansagen werden getauscht, genommene Stiche bleiben.',
       sees: 'Alle sehen die neuen Ansagen.',
     },

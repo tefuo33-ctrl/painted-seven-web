@@ -14,11 +14,11 @@ export type SuitBadge = 'none' | 'arrow' | 'crown';
  * Высота масти в единицах игры. Старый жёлтый ромб на столе был высотой 0.16 × 2 × 1.5 × 1.4 ≈ 0.67;
  * Тим просил масть примерно в 3 раза больше.
  */
-export const SUIT_HEIGHT = 2.0;
+export const SUIT_HEIGHT = 1.35;
 /** Сколько длится появление и исчезновение (с). */
 const FADE = 0.35;
 /** Скорость вращения: ровно, без ускорений, оборот за 5 с — как на видео-примере Тима (72°/с). */
-const SPIN = (2 * Math.PI) / 5;
+const SPIN = (2 * Math.PI) / 9;
 
 /** Положение значков относительно масти высотой 1 (как в композиции 3D-сессии по картинке Тима). */
 const CROWN = { position: new THREE.Vector3(0, 0.78, 0), scale: 0.42 };
@@ -101,7 +101,7 @@ export class SuitEffect {
     this.spin.rotation.y = this.angle;
     // Появление — с лёгким «пружинным» дотягом, исчезновение — плавно в ноль.
     const t = this.amount;
-    const ease = this.visible ? 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2) : t * t * (3 - 2 * t);
+    const ease = t * t * (3 - 2 * t);
     this.group.scale.setScalar(SUIT_HEIGHT * Math.max(0, ease));
   }
 

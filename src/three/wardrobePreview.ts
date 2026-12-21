@@ -37,7 +37,7 @@ export class WardrobePreview {
     rim.position.set(-6, 6, -8);
     this.scene.add(rim);
 
-    this.character = new Character(skin, false);
+    this.character = new Character({ ...skin, glasses: false }, false);
     this.scene.add(this.character.group);
     // Персонаж стоит лицом к камере (за столом «вперёд» — это -Z, камера смотрит с +Z).
     this.camera.position.set(0, HEIGHT * 0.55, HEIGHT * 2.7);
@@ -67,7 +67,7 @@ export class WardrobePreview {
   }
 
   setSkin(skin: Skin): void {
-    this.character.setSkin(skin);
+    this.character.setSkin({ ...skin, glasses: false }); // очки — только у ботов
   }
 
   private draw(): void {

@@ -7,7 +7,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { MALE_MODEL } from '../shared/skin';
 import { createLoader } from './loader';
+import { softenNormals } from './softNormals';
 import { METRE } from './table';
 import { Behavior, type BehaviorOutput, type CharacterEvent, type FaceSet, type Feeling, type Gaze, type Personality, PERSONALITIES, Priority } from './behavior';
 
@@ -332,7 +334,11 @@ function mergeJoints(scene: THREE.Object3D, paint: Paint, solid = false, lips?: 
       }
     }
     const merged = mergeParts(parts, `${joint.name}__merged`);
-    if (merged) joint.add(merged);
+    if (merged) {
+      // Свет — общий на всю деталь: ступеньки кубиков на рукавах и волосах больше не рябят.
+      softenNormals(merged.geometry, 0.05, 0.7);
+      joint.add(merged);
+    }
   }
 }
 
@@ -458,8 +464,10 @@ function loadTemplate(model: string): Promise<Template | null> {
       createLoader().loadAsync(`${base}.glb`),
       fetch(`${base}.json`).then((response) => response.json() as Promise<ModelInfo>),
       loadGrip(model),
+      BOT_GLASSES[model] ? loadTemplate(MALE_MODEL) : null, // очки — с мужской модели
     ])
-      .then(([gltf, info, grip]) => {
+      .then(([gltf, info, grip, man]) => {
+        if (man) fitGlasses(gltf.scene, model, man.scene);
         const hidden = new Set<string>();
         for (const item of info.items) if (!item.default) for (const name of item.objects) hidden.add(name);
         gltf.scene.traverse((object) => {
@@ -558,6 +566,38 @@ function outfitModel(loaded: Template, skin: Skin, seated: boolean): THREE.Objec
   return scene;
 }
 
+/** Как мужские очки сидят на модели без своих (девушка): ширина, высота глаз и передняя сторона в системе головы (м). */
+const BOT_GLASSES: Record<string, { width: number; y: number; front: number }> = { young_woman_cubes: { width: 0.262, y: 0.158, front: 0.158 } };
+const GLASSES_NODE = 'M_glasses_sunglasses__head';
+
+/** Те же очки, что у мужчины, уменьшенные под лицо этой модели. */
+function fitGlasses(scene: THREE.Object3D, model: string, man: THREE.Object3D): void {
+  const place = BOT_GLASSES[model];
+  const head = scene.getObjectByName('M_head');
+  const source = man.getObjectByName(GLASSES_NODE);
+  if (!place || !head || !source) return;
+  const inner = source.clone(true);
+  inner.visible = true;
+  inner.traverse((object) => {
+    object.visible = true;
+    object.name = 'glasses_part'; // имя вещи «M_…» — только у внешней группы, иначе часть примут за шарнир
+  });
+  inner.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(inner);
+  const scale = place.width / (box.max.x - box.min.x);
+  const holder = new THREE.Group();
+  holder.name = GLASSES_NODE;
+  holder.scale.setScalar(scale);
+  holder.position.set((-(box.min.x + box.max.x) / 2) * scale, place.y - ((box.min.y + box.max.y) / 2) * scale, place.front - box.max.z * scale);
+  // Детали — прямо в держатель: сборка модели видит только один уровень вложенности.
+  for (const { mesh, matrix } of itemMeshes(inner)) {
+    const part = new THREE.Mesh(mesh.geometry, mesh.material);
+    part.applyMatrix4(matrix);
+    holder.add(part);
+  }
+  head.add(holder);
+}
+
 /** Модель в нужном костюме, детали склеены по шарнирам (ещё без общего скелетного меша). */
 function assembleOutfit(loaded: Template, skin: Skin, seated: boolean): THREE.Object3D {
   const preset =
@@ -570,7 +610,9 @@ function assembleOutfit(loaded: Template, skin: Skin, seated: boolean): THREE.Ob
   // Вещи для другой позы снимаем (за столом — юбка «сидя», в гардеробе — «стоя»).
   for (const [item, pose] of Object.entries(loaded.posed)) if (pose !== (seated ? 'seated' : 'standing')) wear.delete(item);
   if (!preset && outfit.tie !== null) wear.add('tie');
-  if (!preset && skin.glasses) wear.add('glasses_sunglasses');
+  // Очки носят только боты (skin.glasses ставит app.ts).
+  if (skin.glasses) wear.add('glasses_sunglasses');
+  else for (const item of [...wear]) if (item.includes('glasses')) wear.delete(item);
   const scene = loaded.scene.clone(true);
   scene.traverse((object) => {
     // Вещи называются M_<вещь>__<часть>; лица (эмоции) переключаются отдельно.

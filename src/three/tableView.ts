@@ -1106,7 +1106,7 @@ export class TableView {
 
 /** Цвета мастей для переливов покера в руке: синий (пики), вишнёвый (бубны), красный (черви), зелёный (трефы). */
 const SHIMMER = [0x5a78c8, 0xc0405e, 0xe8453c, 0x3f9a5a].map((c) => new THREE.Color(c));
-const SHIMMER_PERIOD = 4; // с на полный круг из четырёх цветов
+const SHIMMER_PERIOD = 12; // с на полный круг из четырёх цветов
 const SHIMMER_DARK = new THREE.Color(0x140c06);
 
 /**

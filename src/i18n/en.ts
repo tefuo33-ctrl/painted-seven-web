@@ -282,6 +282,7 @@ export const en: Dictionary = {
   'item.already': 'Already used',
   'item.noBidding': 'No bidding this round',
   'item.envelopeBlocks': 'A bid is in an envelope — no swap',
+  'item.bidsTooFar': 'The bids differ by more than 3 — no swap',
   'item.badOption': 'Choose +1 or −1',
   'item.outOfRange': 'The bid would go out of range',
   'item.emptyHand': 'The opponent has no cards',

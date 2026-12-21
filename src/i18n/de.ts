@@ -282,6 +282,7 @@ export const de: Dictionary = {
   'item.already': 'Schon eingesetzt',
   'item.noBidding': 'Diese Runde ohne Ansage',
   'item.envelopeBlocks': 'Eine Ansage ist im Umschlag — kein Tausch',
+  'item.bidsTooFar': 'Die Ansagen unterscheiden sich um mehr als 3 – kein Tausch',
   'item.badOption': 'Wähle +1 oder −1',
   'item.outOfRange': 'Die Ansage läge außerhalb',
   'item.emptyHand': 'Der Gegner hat keine Karten',

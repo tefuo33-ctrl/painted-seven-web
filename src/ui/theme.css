@@ -2089,3 +2089,19 @@ button.item-slot:disabled img {
   font-size: 14px;
   opacity: 0.85;
 }
+
+/* Спокойные состояния: без свечений и вспышек. */
+.plate.active {
+  box-shadow:
+    inset 0 0 0 2px var(--ui-edge),
+    inset 0 0 0 4px var(--ui-gold);
+}
+
+.item-slot.fresh {
+  animation: item-slot-calm 0.8s ease-out both;
+}
+
+@keyframes item-slot-calm {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}

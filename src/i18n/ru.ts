@@ -293,6 +293,7 @@ export const ru = {
   'item.already': 'Уже применено',
   'item.noBidding': 'В этом раунде нет заказа',
   'item.envelopeBlocks': 'Заказ под конвертом — обмен невозможен',
+  'item.bidsTooFar': 'Заказы отличаются больше чем на 3 — обмен невозможен',
   'item.badOption': 'Выберите +1 или −1',
   'item.outOfRange': 'Заказ выйдет за границы',
   'item.emptyHand': 'У противника нет карт',

@@ -27,7 +27,7 @@ const VignetteShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     uTexel: { value: new THREE.Vector2(1 / 1024, 1 / 1024) },
-    uSharpen: { value: 0.3 },
+    uSharpen: { value: 0 }, // выключена: Тиму картинка казалась слишком резкой
     uStrength: { value: 0.5 },
     uContrast: { value: 1.05 },
     uSaturation: { value: new THREE.Vector2(1.04, 0.78) }, // спокойные цвета, кричащие цвета
@@ -55,7 +55,7 @@ const VignetteShader = {
       vec3 around = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb
         + texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
       // Резкость — с ограничением, чтобы у огней и бликов не было тёмных ободков.
-      vec3 edge = clamp((color.rgb - around * 0.25) * uSharpen, vec3(-0.06), vec3(0.06));
+      vec3 edge = uSharpen <= 0.0 ? vec3(0.0) : clamp((color.rgb - around * 0.25) * uSharpen, vec3(-0.06), vec3(0.06));
       vec3 c = max(color.rgb + edge, vec3(0.0));
       // Контраст вокруг среднего серого (0.18 в линейном цвете).
       c = 0.18 * pow(c / 0.18 + 1e-5, vec3(uContrast));
@@ -189,13 +189,13 @@ export function createStage(container: HTMLElement): Stage {
   void location.ready.finally(() => loading.remove());
   // Стол со стульями стоит на террасе наискосок: всё окружение (терраса, небо, море, город)
   // повёрнуто вокруг стола, и с места игрока взгляд уходит чуть больше на город справа.
+  let roomSeat = 0;
   const turnRoom = (seat: number): void => {
     // Место k — это поворот комнаты на k·90° вокруг стола (по часовой, если смотреть сверху).
     location.group.rotation.y = VIEW_TURN + (seat * Math.PI) / 2;
     background.rotation.y = VIEW_TURN + (seat * Math.PI) / 2;
     roomSeat = seat;
   };
-  let roomSeat = 0;
   /** Подстройка разрешения на ходу: 1 — как в настройках, меньше — если кадры долго не успевают. */
   let adaptiveScale = 1;
   turnRoom(0);
@@ -206,8 +206,9 @@ export function createStage(container: HTMLElement): Stage {
   scene.add(chairs.group);
 
   // Главный свет с тенями: сверху и чуть со стороны заката.
-  const key = new THREE.DirectionalLight(0xffc890, 1.25);
-  key.position.set(-7, 17, -10);
+  const key = new THREE.DirectionalLight(0xffd2a0, 0.9);
+  // Почти отвесно, как от лампы: тени короткие и мягкие.
+  key.position.set(-3, 18, 4);
   key.target.position.set(0, 0, 1);
   key.shadow.mapSize.set(2048, 2048);
   key.shadow.camera.left = -15;
@@ -216,6 +217,8 @@ export function createStage(container: HTMLElement): Stage {
   key.shadow.camera.bottom = -15;
   key.shadow.camera.near = 2;
   key.shadow.camera.far = 50;
+  key.shadow.radius = 5;
+  key.shadow.intensity = 0.55;
   key.shadow.bias = -0.0025;
   key.shadow.normalBias = 0.04;
   scene.add(key, key.target);
@@ -238,6 +241,15 @@ export function createStage(container: HTMLElement): Stage {
    * экрана, после всех эффектов. Сцену ради скорости считаем в меньшем разрешении и растягиваем — карты от
    * этого мылились; теперь их не трогают ни растягивание, ни подстройка разрешения, ни цветокоррекция.
    */
+  function drawPlain(): void {
+    // Низкое качество: без эффектов и промежуточных картинок — сразу на холст.
+    renderer.setRenderTarget(null);
+    renderer.render(background, backgroundCamera);
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(scene, camera);
+    renderer.autoClear = true;
+  }
   function drawCrisp(): void {
     const { background: sky } = scene;
     scene.background = null; // иначе цвет неба (пока сцена грузится) закрасил бы готовую картинку
@@ -379,13 +391,13 @@ export function createStage(container: HTMLElement): Stage {
     // На «низком» качестве плотность экрана не учитываем — картинка мельче, зато быстрее.
     // На телефоне — тоже до 2: при 1.5 мелкие индексы карт расплывались и глаза уставали.
     const profile = QUALITY[gfx.quality];
-    const ratio = Math.min(window.devicePixelRatio || 1, profile.maxRatio) * adaptiveScale;
+    const ratio = Math.min(window.devicePixelRatio || 1, mobile ? profile.mobileRatio : profile.maxRatio) * adaptiveScale;
     const density = ratio / gfx.pixelScale;
     renderer.domElement.style.imageRendering = gfx.pixelScale > 1.5 ? 'pixelated' : 'auto';
     const renderWidth = Math.max(200, Math.round(width * density));
     const renderHeight = Math.max(150, Math.round(height * density));
     // Холст — в полном разрешении экрана (для карт и рук); «ретро»-пиксели — исключение: там крупно всё.
-    const native = gfx.pixelScale > 1.5 ? density : Math.max(density, Math.min(window.devicePixelRatio || 1, 3));
+    const native = gfx.pixelScale > 1.5 ? density : Math.max(density, Math.min(window.devicePixelRatio || 1, profile.crispRatio));
     renderer.setSize(Math.round(width * native), Math.round(height * native), false);
     composer.setSize(renderWidth, renderHeight);
     vignette.uniforms.uTexel.value.set(1 / renderWidth, 1 / renderHeight);
@@ -599,7 +611,8 @@ export function createStage(container: HTMLElement): Stage {
       viewCamera.aspect = camera.aspect;
       viewCamera.updateProjectionMatrix();
     }
-    composer.render(delta);
+    if (QUALITY[gfx.quality].effects) composer.render(delta);
+    else drawPlain();
     drawCrisp();
     if (perf) {
       perf.frames++;

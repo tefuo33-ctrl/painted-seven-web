@@ -236,6 +236,18 @@ describe('Бутылка виски', () => {
     expect(itemBlock(state, 1, { item: 'ITEM_WHISKEY', target: 3 })).toBeNull();
   });
 
+  it('заказы, которые отличаются больше чем на 3, не меняются', () => {
+    const state = game(8);
+    dealCards(state);
+    bidAll(state, { 1: 3, 2: 0, 3: 1, 0: 0 });
+    give(state, 1, 'ITEM_WHISKEY');
+    state.bids[1] = 5;
+    state.bids[3] = 1;
+    expect(itemBlock(state, 1, { item: 'ITEM_WHISKEY', target: 3 })).toBe('item.bidsTooFar');
+    state.bids[3] = 2; // разница ровно 3 — можно
+    expect(itemBlock(state, 1, { item: 'ITEM_WHISKEY', target: 3 })).toBeNull();
+  });
+
   it('обмен посреди раунда: недобор уходит к противнику, взятые взятки остаются у каждого свои', () => {
     const state = game(8);
     dealCards(state);

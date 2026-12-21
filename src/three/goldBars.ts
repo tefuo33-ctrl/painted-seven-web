@@ -72,7 +72,7 @@ export function loadTemplate(): Promise<THREE.Mesh | null> {
           texture.generateMipmaps = false;
           texture.needsUpdate = true;
         }
-        material.emissiveIntensity = 0.35;
+        material.emissiveIntensity = 0.06;
         return mesh;
       })
       .catch((error) => {
@@ -104,7 +104,7 @@ export class GoldBars {
       this.model = model;
       // Взятая взятка — слиток ярче светится.
       const lit = (model.material as THREE.MeshStandardMaterial).clone();
-      lit.emissiveIntensity = 1.4;
+      lit.emissiveIntensity = 0.55;
       this.litMaterial = lit;
       if (this.pending) this.sync(this.pending.bids, this.pending.taken);
     });
@@ -159,7 +159,7 @@ export class GoldBars {
       from,
       to: this.slot(seat, index),
       yaw: STACKS[seat].yaw + (Math.random() - 0.5) * 0.08,
-      spin: (Math.random() < 0.5 ? -1 : 1) * Math.PI * (1 + Math.random()),
+      spin: (Math.random() - 0.5) * 0.7,
       progress: 0,
       delay: order * STAGGER,
       leaving: false,
@@ -199,8 +199,9 @@ export class GoldBars {
         }
         // Летит дугой из рук на стол, вращаясь, и плавно останавливается.
         bar.mesh.position.lerpVectors(bar.from, bar.to, t);
-        bar.mesh.position.y += Math.sin(Math.PI * t) * 1.4;
-        bar.mesh.rotation.set(0, bar.yaw + bar.spin * (1 - t), Math.sin(Math.PI * t) * 0.5);
+        // Низкая спокойная дуга, без кувырков: слиток просто кладут на стол.
+        bar.mesh.position.y += Math.sin(Math.PI * t) * 0.45;
+        bar.mesh.rotation.set(0, bar.yaw + bar.spin * (1 - t), 0);
         if (bar.progress >= 1 && !bar.landed) {
           bar.landed = true;
           bar.mesh.position.copy(bar.to);

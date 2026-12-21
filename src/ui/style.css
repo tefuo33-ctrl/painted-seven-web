@@ -672,7 +672,6 @@ body.scene-only #app {
   background: #2c5459;
   border-color: #8fc4bf;
   color: #eaf6f4;
-  animation: top-view-glow 1.6s ease-in-out infinite;
 }
 
 .btn.top-view-on:hover {

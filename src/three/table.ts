@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { createLoader } from './loader';
+import { softenNormals } from './softNormals';
 import { PALETTE, hex, paintedTexture, smooth } from './gfx';
 
 /**
@@ -68,7 +69,10 @@ export function buildTable(): THREE.Group {
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh) return;
         mesh.castShadow = true;
-        mesh.receiveShadow = true;
+        // Тени ложатся только на сукно: на бортике каждый кубик затенял соседний.
+        const felt = /Felt/.test((mesh.material as THREE.Material).name);
+        mesh.receiveShadow = felt;
+        if (!felt) softenNormals(mesh.geometry, 0.045, 0.85);
       });
       group.remove(fallback);
       group.add(model);

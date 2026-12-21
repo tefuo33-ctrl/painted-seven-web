@@ -232,7 +232,9 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     const bySeat: (Skin | null)[] = [null, null, null, null];
     for (let player = 0; player < game.playerNames.length; player++) {
       const skin = ui.online ? ui.online.seats[player]?.skin : skins[player];
-      bySeat[seatOfPlayer(game, player)] = sanitizeSkin(skin ?? DEFAULT_SKIN);
+      // Тёмные очки — знак бота: у людей их нет ни в гардеробе, ни за столом.
+      const bot = ui.online ? ui.online.seats[player]?.bot === true : player !== HUMAN;
+      bySeat[seatOfPlayer(game, player)] = { ...sanitizeSkin(skin ?? DEFAULT_SKIN), glasses: bot };
     }
     const key = `${game.playerNames.join('|')}:${(game.layout ?? []).join(',')}:${bySeat.map((skin) => (skin ? skinKey(skin) : '-')).join(',')}`;
     if (key === seatedKey) return;

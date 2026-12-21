@@ -94,15 +94,13 @@ export class TurnMarker {
     this.spot.renderOrder = 1;
     stage.scene.add(this.spot);
 
-    stage.onFrame((time, delta) => {
+    stage.onFrame((_time, delta) => {
       this.level += (this.goal - this.level) * Math.min(1, delta * 6);
-      const pulse = 0.85 + Math.sin(time * 2.4) * 0.15; // еле заметное «дыхание»
-      const mine = this.seat === 0 ? 0 : 1; // над моим местом луча нет: камера сидит прямо под ним
-      this.spotMaterial.opacity = 0.65 * this.level * pulse;
-      this.beamMaterial.opacity = 0.4 * this.level * pulse * mine;
+      this.spotMaterial.opacity = 0.16 * this.level;
+      this.beamMaterial.opacity = 0;
       const visible = this.level > 0.01;
       this.spot.visible = visible;
-      this.beam.visible = visible;
+      this.beam.visible = false; // луч с потолка убран: Тиму он казался старомодным
     });
   }
 

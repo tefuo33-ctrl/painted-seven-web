@@ -167,6 +167,9 @@ function beforeFirstCard(state: GameState): boolean {
   return state.seen.length === 0 && state.trick.length === 0;
 }
 
+/** На сколько самое большее могут отличаться заказы, чтобы за виски их можно было поменять (решение Тима). */
+export const WHISKEY_MAX_GAP = 3;
+
 /**
  * Когда можно обменяться заказами за виски: с момента, как все заказали, и пока у кого-то есть карты —
  * хоть посреди взятки. Последняя взятка собрана — раунд решён, меняться поздно.
@@ -217,6 +220,8 @@ export function itemBlock(state: GameState, player: number, request: ItemRequest
       // Обмен раскрыл бы скрытый конвертом заказ — в таком сочетании виски недоступен.
       // С первой картой раунда конверты раскрываются — и обмен снова возможен.
       if (isBidHidden(state, player) || isBidHidden(state, target!)) return 'item.envelopeBlocks';
+      // Слишком разные заказы не меняем: иначе с заказом 9 можно было просто подставить соперника с заказом 1.
+      if (Math.abs(state.bids[player]! - state.bids[target!]!) > WHISKEY_MAX_GAP) return 'item.bidsTooFar';
       return null;
     case 'ITEM_CIGAR': {
       if (!afterBidsBeforePlay(state)) return 'item.notNow';
