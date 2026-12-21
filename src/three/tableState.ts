@@ -1,6 +1,6 @@
 // Переводит состояние партии из движка в то, что видит один игрок за 3D-столом.
 
-import { type Card, type GameState, currentRound, hasBidding, isBidHidden, jokerEffect, legalCardsFor } from '../engine';
+import { type Card, type GameState, currentRound, hasBidding, isBidHidden, isBlindfolded, jokerEffect, legalCardsFor } from '../engine';
 import type { TableState } from './tableView';
 
 /** `me` — номер игрока, глазами которого смотрим. Его место — 0, остальные по часовой стрелке. */
@@ -85,6 +85,9 @@ export function tableStateFromGame(game: GameState, me: number): TableState {
     deckSeat: seatOf(game.dealt ? (game.dealer + 1) % count : game.dealer),
     // Свои карты видны всегда — и пока ходят другие.
     handAway: false,
+    // Карты моих комбинаций (рецепты предметов) — только мои: чужих viewFor не присылает.
+    // Под повязкой до своего заказа — ничего (в игре с ботами состояние полное, не через viewFor).
+    combos: isBlindfolded(game, me) ? [] : (game.items?.combos?.[me] ?? []).map((hit) => ({ recipe: hit.recipe, cards: hit.cards })),
     dealerSeat: seatOf(game.dealer),
     // В «Минусах» и «Плюсах» заказа нет — и слитков тоже.
     bids: bySeat((player) => (hasBidding(currentRound(game).mode) ? (game.bids[player] ?? null) : null), null as number | null),

@@ -18,6 +18,7 @@ import {
   type Suit,
   SUITS,
   SUIT_SYMBOL,
+  cardLabel,
   bidBan,
   currentRound,
   hasBidding,
@@ -38,6 +39,7 @@ import { LOOKS, lookOf, skinGradient, skinPosition } from '../shared/skin';
 import type { Profile } from './profile';
 import { suitIconSvg } from './suitIcons';
 import { itemIcon } from '../three/itemIcons';
+import { RECIPE_COLOR } from '../shared/recipeColors';
 
 export const HUMAN = 0;
 
@@ -208,6 +210,14 @@ function menuHtml(ui: UiState): string {
           ['30', t('rule.timer.seconds', { n: 30 })],
           ['60', t('rule.timer.seconds', { n: 60 })],
           ['0', t('rule.timer.off')],
+        ], s)}
+        ${ruleSelect('items', t('rule.items'), [
+          ['true', t('rule.items.on')],
+          ['false', t('rule.items.off')],
+        ], s)}
+        ${ruleSelect('onlineItems', t('rule.onlineItems'), [
+          ['true', t('rule.items.on')],
+          ['false', t('rule.items.off')],
         ], s)}
         ${ruleSelect('forbidSumEqualsCards', t('rule.sum'), [
           ['true', t('rule.sum.forbidden')],
@@ -494,6 +504,64 @@ function itemSlotsHtml(ui: UiState, game: GameState): string {
   return `<div class="item-slots">${slots.join('')}</div>`;
 }
 
+// ---------- Получение предметов: комбинации в руке и награды ----------
+
+/** Когда показ награды впервые попал на экран (номер события → время): перерисовка его не перезапускает. */
+const awardSeen = new Map<number, number>();
+function awardDelay(seq: number): string {
+  if (!awardSeen.has(seq)) awardSeen.set(seq, performance.now());
+  return `animation-delay:-${Math.round(performance.now() - awardSeen.get(seq)!)}ms`;
+}
+function itemPicture(item: ItemId, size = ''): string {
+  const icon = itemIcon(item, () => onIconReady());
+  return icon ? `<img class="award-icon${size}" src="${icon}" alt="">` : `<span class="award-icon${size}">✦</span>`;
+}
+
+/** Награда у игрока в таблице итогов раунда: значок полученного предмета (комбинацию не видно). */
+function rowAwardHtml(game: GameState, player: number): string {
+  const award = (game.items?.log ?? []).filter((e) => e.type === 'ITEM_AWARDED' && e.player === player).slice(-1)[0];
+  if (!award || player === HUMAN) return '';
+  return ` <span class="row-award" style="${awardDelay(award.seq)}" title="${t('award.got', { item: t(`item.${award.item}` as TextKey) })}">${itemPicture(award.item, ' small')}</span>`;
+}
+
+/**
+ * Мои комбинации (рецепты предметов) — сообщение у руки. Видит только владелец (viewFor присылает только
+ * свои). Несколько рецептов — несколько названий; раскрыть — состав.
+ */
+function comboPanelHtml(game: GameState): string {
+  // Под повязкой до своего заказа — ничего: подсветка выдала бы мои карты.
+  const hits = isBlindfolded(game, HUMAN) ? [] : (game.items?.combos?.[HUMAN] ?? []);
+  if (hits.length === 0 || !game.dealt || game.phase === 'gameOver') return '';
+  const cell = game.phase === 'roundEnd' ? game.sheet[game.sheet.length - 1]?.cells[HUMAN] : undefined;
+  const awarded = (game.items?.log ?? []).some((e) => (e.type === 'ITEM_AWARDED' || e.type === 'ITEM_OFFERED' || e.type === 'ITEM_REFUSED') && e.player === HUMAN);
+  const hint = !cell ? t('combo.hint') : awarded ? t('combo.done') : t('combo.missed');
+  const list = hits
+    .map((hit) => {
+      const cards = hit.cards.map((card) => `<img class="combo-card" src="${cardImage(card)}" alt="${cardLabel(card)}">`).join('');
+      return `<details class="combo" style="--combo:${RECIPE_COLOR[hit.recipe]}"><summary>${t(`recipe.${hit.recipe}` as TextKey)}</summary><span class="combo-cards">${cards}</span><span class="combo-rule">${t(`recipe.${hit.recipe}.rule` as TextKey)}</span></details>`;
+    })
+    .join('');
+  return `<div class="combo-panel${cell ? (awarded ? ' done' : ' missed') : ''}"><span class="combo-title">✦ ${t(hits.length > 1 ? 'combo.titleMany' : 'combo.title')}</span>${list}<span class="combo-hint">${hint}</span></div>`;
+}
+
+/**
+ * Моя награда — в окне итогов раунда (оно открывается в конце раунда и закрыло бы всё остальное):
+ * футляр открывается, появляется предмет; при полном запасе — выбор.
+ */
+function awardHtml(game: GameState): string {
+  const offer = game.items?.offers?.[HUMAN] ?? null;
+  if (offer) {
+    const inventory = game.items?.inventory[HUMAN] ?? [];
+    const swaps = inventory
+      .map((item) => `<button class="btn small" data-action="item-offer" data-value="${item}">${t('award.swap', { item: t(`item.${item}` as TextKey) })}</button>`)
+      .join('');
+    return `<div class="award-offer">${itemPicture(offer)}<p>${t('award.offer', { item: t(`item.${offer}` as TextKey), n: inventory.length })}</p><div class="award-buttons">${swaps}<button class="btn small" data-action="item-offer" data-value="none">${t('award.refuse')}</button></div></div>`;
+  }
+  const award = (game.items?.log ?? []).filter((e) => e.type === 'ITEM_AWARDED' && e.player === HUMAN).slice(-1)[0];
+  if (!award) return '';
+  return `<div class="award-inline" style="${awardDelay(award.seq)}"><span class="award-stage"><span class="award-case"><span class="award-lid"></span></span>${itemPicture(award.item)}</span><span class="award-text">${t('award.got', { item: t(`item.${award.item}` as TextKey) })}</span></div>`;
+}
+
 /** Личные результаты предметов этого раунда (монокль, конь, очки) — видит только применивший. */
 function itemRevealsHtml(game: GameState): string {
   const reveals = game.items?.reveals ?? [];
@@ -665,6 +733,7 @@ function hudHtml(ui: UiState, game: GameState): string {
     ${topbarHtml(ui, game)}
     ${itemRevealsHtml(game)}
     ${itemSlotsHtml(ui, game)}
+    ${comboPanelHtml(game)}
     ${devItemsHtml()}
     ${cornerButtonsHtml(ui)}
     ${plates}
@@ -825,7 +894,7 @@ function roundEndHtml(ui: UiState, game: GameState): string {
       const cls = cell.points > 0 ? 'pos' : cell.points < 0 ? 'neg' : '';
       const ready = ui.online && seats[player]?.ready ? ` <span class="badge">${t('result.readyMark')}</span>` : '';
       return `<tr>
-        <td class="left">${playerName(game, player)}${ready}</td>
+        <td class="left">${playerName(game, player)}${ready}${rowAwardHtml(game, player)}</td>
         ${withBids ? `<td>${cell.bid}</td>` : ''}
         <td>${cell.tricks}${cell.star ? ' ★' : ''}</td>
         ${withPenalty ? `<td>${cell.penalty < 0 ? plain(cell.penalty) : ''}</td>` : ''}
@@ -835,7 +904,7 @@ function roundEndHtml(ui: UiState, game: GameState): string {
     })
     .join('');
   const last = game.roundIndex + 1 >= game.rounds.length;
-  let body = `<table class="result">
+  let body = `${awardHtml(game)}<table class="result">
     <thead><tr><th class="left">${t('result.player')}</th>${withBids ? `<th>${t('result.bid')}</th>` : ''}<th>${t('result.taken')}</th>${withPenalty ? `<th>${t('result.penalty')}</th>` : ''}<th>${t('result.points')}</th><th>${t('result.total')}</th></tr></thead>
     <tbody>${lines}</tbody></table>`;
 

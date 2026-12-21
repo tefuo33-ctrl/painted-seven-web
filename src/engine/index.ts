@@ -8,3 +8,4 @@ export * from './scoring';
 export * from './settings';
 export * from './game';
 export * from './items';
+export * from './recipes';

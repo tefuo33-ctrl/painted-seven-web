@@ -6,7 +6,9 @@
 import { type Card, isJoker } from './cards';
 import { type GameState, currentRound, playerCount } from './game';
 import { bidsBeforeDeal, hasBidding } from './rounds';
-import { randomInt } from './deck';
+import { type Rng, randomInt } from './deck';
+import { type RecipeHit, findRecipes } from './recipes';
+import { bidFulfilled } from './scoring';
 
 export const ITEM_IDS = [
   'ITEM_BLINDFOLD',
@@ -20,8 +22,13 @@ export const ITEM_IDS = [
 ] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
 
-/** Сколько предметов может быть у игрока одновременно (три ячейки в интерфейсе). */
-export const MAX_ITEMS = 3;
+/**
+ * ВРЕМЕННАЯ НАСТРОЙКА (Тим, 21.12.2026, вместимость не утверждена): сколько предметов может лежать
+ * у игрока одновременно. Меняется здесь — интерфейс показывает по ячейке на предмет.
+ */
+export const ITEM_INVENTORY_CAPACITY = 2;
+/** Старое имя той же настройки. */
+export const MAX_ITEMS = ITEM_INVENTORY_CAPACITY;
 
 /** Предметы, которые применяются на противника. */
 const TARGETED: ReadonlySet<ItemId> = new Set(['ITEM_BLINDFOLD', 'ITEM_WHISKEY', 'ITEM_MONOCLE', 'ITEM_CARD_PRESS']);
@@ -46,7 +53,12 @@ export type ItemReveal =
 /** Событие предмета (публичное: кто, что, на кого) — по нему играются анимации у всех. */
 export interface ItemEvent {
   seq: number;
-  type: 'ITEM_USE_STARTED' | 'ITEM_EFFECT_APPLIED' | 'ITEM_EFFECT_EXPIRED';
+  /**
+   * ITEM_AWARDED — игрок получил предмет (в конце раунда или забрал награду, отдав свой);
+   * ITEM_OFFERED — награда есть, но запас полон: игрок решает (публично — только факт);
+   * ITEM_REFUSED — отказался от награды (или не решил до следующего раунда).
+   */
+  type: 'ITEM_USE_STARTED' | 'ITEM_EFFECT_APPLIED' | 'ITEM_EFFECT_EXPIRED' | 'ITEM_AWARDED' | 'ITEM_OFFERED' | 'ITEM_REFUSED';
   player: number;
   item: ItemId;
   target?: number;
@@ -72,6 +84,25 @@ export interface ItemsState {
   seq: number;
   /** Только в состоянии для игрока (viewFor): разрешённые ему сейчас заказы, посчитанные по полному состоянию. */
   allowedBids?: number[];
+  /**
+   * Снимок первоначальных рук этого раунда (сразу после раздачи; дальше не меняется). Личное: в viewFor
+   * не уходит вовсе.
+   */
+  initialHands?: Card[][];
+  /** Рецепты в первоначальной руке каждого игрока. В viewFor — только свои и не под повязкой до заказа. */
+  combos?: RecipeHit[][];
+  /** Награда ждёт решения (запас полон): какой предмет. В viewFor — только своя. */
+  offers?: (ItemId | null)[];
+  /**
+   * Свой генератор предметов (награды, монокль) — отдельно от тасовки: применение предметов не сдвигает
+   * раздачи. На сервере — криптографический источник. В viewFor не уходит.
+   */
+  rng?: Rng;
+}
+
+/** Предметы в этой партии включены (настройка «Предметы»; у старых сохранений поля нет — включены). */
+export function itemsEnabled(state: GameState): boolean {
+  return state.settings.items !== false;
 }
 
 function filled<T>(state: GameState, value: T): T[] {
@@ -94,7 +125,17 @@ export function itemsOf(state: GameState): ItemsState {
       seq: 0,
     };
   }
-  return state.items;
+  const items = state.items;
+  // Поля получения предметов (у старых сохранений их нет).
+  items.initialHands ??= [];
+  items.combos ??= [];
+  items.offers ??= filled(state, null);
+  items.rng ??= {
+    // Своё зерно из зерна партии (тасовку не трогает: число не берётся из её генератора).
+    seed: (state.rng.seed ^ 0x5f3759df) | 0,
+    ...(state.rng.source ? { source: state.rng.source } : {}),
+  };
+  return items;
 }
 
 /** Выдать предмет (только для разработки и тестов: получения предметов в игре пока нет). */
@@ -102,7 +143,7 @@ export function giveItem(state: GameState, player: number, item: ItemId): void {
   if (!ITEM_IDS.includes(item)) throw new Error('item.unknown');
   if (!Number.isInteger(player) || player < 0 || player >= playerCount(state)) throw new Error('item.badPlayer');
   const inventory = itemsOf(state).inventory[player];
-  if (inventory.length >= MAX_ITEMS) throw new Error('item.inventoryFull');
+  if (inventory.length >= ITEM_INVENTORY_CAPACITY) throw new Error('item.inventoryFull');
   inventory.push(item);
 }
 
@@ -143,6 +184,7 @@ function event(state: GameState, type: ItemEvent['type'], player: number, item: 
 export function itemBlock(state: GameState, player: number, request: ItemRequest): string | null {
   const { item } = request;
   if (!ITEM_IDS.includes(item)) return 'item.unknown';
+  if (!itemsEnabled(state)) return 'item.disabled';
   const items = state.items;
   if (!items || !items.inventory[player]?.includes(item)) return 'item.notOwned';
   if (state.phase === 'gameOver') return 'item.notNow';
@@ -216,7 +258,8 @@ export function useItem(state: GameState, player: number, request: ItemRequest):
       break;
     case 'ITEM_MONOCLE': {
       const hand = state.hands[target!];
-      const card = hand[randomInt(state.rng, 0, hand.length - 1)];
+      // Случайная карта — из генератора предметов, не из тасовки: дальнейшие раздачи не сдвигаются.
+      const card = hand[randomInt(items.rng!, 0, hand.length - 1)];
       items.reveals.push({ player, item, target: target!, card: { ...card } });
       break;
     }
@@ -257,6 +300,74 @@ export function startRoundItems(state: GameState): void {
     items.envelope[p] = false;
     items.used[p] = false;
   }
+  // Награда прошлого раунда, о которой игрок не успел решить, — отказ (предметы у него остаются).
+  items.offers = filled(state, null);
+  items.initialHands = [];
+  items.combos = [];
   items.reveals = [];
   items.log = [];
+}
+
+/**
+ * Сразу после раздачи: снимок первоначальных рук и рецепты в них. Боты — та же проверка, что у людей.
+ * Комбинация сама по себе ничего не даёт: награда — в конце раунда, если заказ выполнен.
+ */
+export function dealtItems(state: GameState): void {
+  if (!itemsEnabled(state)) return;
+  const items = itemsOf(state);
+  items.initialHands = state.hands.map((hand) => hand.map((card) => ({ ...card })));
+  // В «Минусах» и «Плюсах» заказа нет — награды не бывает, и подсвечивать нечего.
+  items.combos = hasBidding(currentRound(state).mode) ? items.initialHands.map((hand) => findRecipes(hand)) : state.hands.map(() => []);
+}
+
+/**
+ * Конец раунда (таблица уже посчитана): у кого в первоначальной руке был рецепт и кто выполнил заказ —
+ * получает один случайный предмет. Заказ берётся из таблицы раунда: это заказ после виски и сигары,
+ * и «выполнен» решает то же правило, что и очки (bidFulfilled). Режимы без заказа наград не дают.
+ * Не больше одной награды на игрока за раунд, сколько бы рецептов ни было. Запас полон — награда ждёт
+ * решения игрока (respondOffer); имеющиеся предметы сами не выбрасываются.
+ */
+export function awardRoundItems(state: GameState): void {
+  if (!itemsEnabled(state) || !hasBidding(currentRound(state).mode)) return;
+  // Только в конце раунда и только по строке таблицы этого раунда — и только один раз за раунд.
+  if (state.phase !== 'roundEnd' || state.sheet.length !== state.roundIndex + 1) return;
+  const items = itemsOf(state);
+  if (items.log.some((e) => e.type === 'ITEM_AWARDED' || e.type === 'ITEM_OFFERED')) return;
+  const row = state.sheet[state.sheet.length - 1];
+  if (!row) return;
+  for (let p = 0; p < playerCount(state); p++) {
+    const hand = items.initialHands?.[p];
+    if (!hand || findRecipes(hand).length === 0) continue;
+    const cell = row.cells[p];
+    if (cell.bid === null || !bidFulfilled(cell.bid, cell.tricks)) continue;
+    const item = ITEM_IDS[randomInt(items.rng!, 0, ITEM_IDS.length - 1)];
+    if (items.inventory[p].length < ITEM_INVENTORY_CAPACITY) {
+      items.inventory[p].push(item);
+      event(state, 'ITEM_AWARDED', p, item);
+    } else {
+      items.offers![p] = item;
+      event(state, 'ITEM_OFFERED', p, item);
+    }
+  }
+}
+
+/**
+ * Ответ на награду при полном запасе: `discard` — какой свой предмет отдать за новый; null — отказаться.
+ * Ошибка (ключ перевода), если награды нет или такого предмета у игрока нет.
+ */
+export function respondOffer(state: GameState, player: number, discard: ItemId | null): void {
+  const items = state.items;
+  const offer = items?.offers?.[player] ?? null;
+  if (!items || offer === null) throw new Error('item.noOffer');
+  if (discard === null) {
+    items.offers![player] = null;
+    event(state, 'ITEM_REFUSED', player, offer);
+    return;
+  }
+  const index = items.inventory[player].indexOf(discard);
+  if (index < 0) throw new Error('item.notOwned');
+  items.inventory[player].splice(index, 1);
+  items.inventory[player].push(offer);
+  items.offers![player] = null;
+  event(state, 'ITEM_AWARDED', player, offer);
 }

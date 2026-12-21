@@ -11,6 +11,7 @@ import {
   type ItemId,
   type ItemRequest,
   giveItem,
+  respondOffer,
   isBlindfolded,
   needsTarget,
   useItem,
@@ -1353,6 +1354,22 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       case 'item-option':
         if (ui.modal.kind === 'item') requestItem({ item: ui.modal.item, option: value === '1' ? 1 : -1 });
         break;
+      case 'item-offer': {
+        // Награда при полном запасе: отдать свой предмет за новый или отказаться («none»).
+        if (!game) break;
+        const discard = value === 'none' ? null : (value as ItemId);
+        if (net) net.send({ t: 'itemOffer', discard });
+        else {
+          try {
+            respondOffer(game, HUMAN, discard);
+            playClickSound();
+          } catch (error) {
+            showNotice(tKey(error instanceof Error ? error.message : String(error)));
+          }
+        }
+        render();
+        break;
+      }
       case 'dev-give-item':
         // Только при разработке (?devitems): выдать себе предмет.
         if (!DEV_ITEMS || !game) break;

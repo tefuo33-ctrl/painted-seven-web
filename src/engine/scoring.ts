@@ -9,6 +9,11 @@ export interface RoundScore {
   star: boolean;
 }
 
+/** Заказ выполнен: взял ровно столько, сколько заказал (и «0 из 0»). Единое правило для очков и наград. */
+export function bidFulfilled(bid: number, tricks: number): boolean {
+  return tricks === bid;
+}
+
 /**
  * @param mode   режим раунда
  * @param bid    заказ (в «Минусах» и «Плюсах» заказа нет — передай null)
@@ -31,7 +36,7 @@ export function scoreRound(
 
   if (bid === null) throw new Error('В этом режиме нужен заказ');
 
-  if (tricks === bid) {
+  if (bidFulfilled(bid, tricks)) {
     // Взял ровно: 10 за взятку (за «0 из 0» — отдельная настройка).
     return { points: bid === 0 ? settings.zeroBidPoints : bid * 10, star: false };
   }

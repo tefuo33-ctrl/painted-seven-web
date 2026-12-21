@@ -18,6 +18,7 @@ import {
   placeBid,
   playCard,
   useItem,
+  ITEM_INVENTORY_CAPACITY,
 } from '../src/engine';
 import { viewFor } from '../src/net/protocol';
 import type { RoundSpec } from '../src/engine/rounds';
@@ -402,12 +403,11 @@ describe('Карточный пресс', () => {
 });
 
 describe('Ячейки предметов', () => {
-  it('больше трёх предметов у игрока быть не может', () => {
+  it('больше ITEM_INVENTORY_CAPACITY (сейчас 2) предметов у игрока быть не может', () => {
     const state = game();
     give(state, 0, 'ITEM_CIGAR');
     give(state, 0, 'ITEM_MONOCLE');
-    give(state, 0, 'ITEM_ENVELOPE');
-    expect(() => give(state, 0, 'ITEM_WHISKEY')).toThrow('item.inventoryFull');
-    expect(state.items!.inventory[0]).toHaveLength(3);
+    expect(() => give(state, 0, 'ITEM_ENVELOPE')).toThrow('item.inventoryFull');
+    expect(state.items!.inventory[0]).toHaveLength(ITEM_INVENTORY_CAPACITY);
   });
 });

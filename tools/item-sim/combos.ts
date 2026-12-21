@@ -119,4 +119,6 @@ export const UNIONS: { id: string; name: string; members: number[] }[] = [
     members: COMBOS.map((c, i) => (c.group === group ? i : -1)).filter((i) => i >= 0),
   })),
   { id: 'ANY_ALL', name: 'Любой кандидат (все группы)', members: COMBOS.map((_, i) => i) },
+  // Набор рецептов, включённый в игру (src/engine/recipes.ts): B1, B2, D1s, D2s, D3s, C2.
+  { id: 'RECIPES_V1', name: 'Рецепты в игре (B1+B2+D1s+D2s+D3s+C2)', members: ['B1', 'B2', 'D1s', 'D2s', 'D3s', 'C2'].map((id) => COMBOS.findIndex((c) => c.id === id)) },
 ];

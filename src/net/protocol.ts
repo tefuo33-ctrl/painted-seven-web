@@ -35,6 +35,8 @@ export type ClientMessage =
   | { t: 'useItem'; request: ItemRequest }
   /** Выдать себе предмет — только на сервере, запущенном для разработки (P7_DEV_ITEMS=1). */
   | { t: 'devGiveItem'; item: string }
+  /** Награда при полном запасе: отдать свой предмет `discard` за новый или отказаться (null). */
+  | { t: 'itemOffer'; discard: string | null }
   /** Пропустить анимацию раздачи — у всех за столом. */
   | { t: 'skipDeal' }
   /** Сесть на место `seat` (0…3, номер места в комнате) или на случайное свободное (без номера) — до начала игры. */
@@ -135,6 +137,10 @@ function itemsView(game: GameState, me: number, seatOf: (player: number) => numb
     reveals,
     log: items.log.map((entry) => ({ ...entry, player: seatOf(entry.player), ...(entry.target === undefined ? {} : { target: seatOf(entry.target) }) })),
     seq: items.seq,
+    // Рецепты в руке — только свои; под повязкой до своего заказа — ничего (подсветка выдала бы карты).
+    // Снимок рук и генератор предметов не уходят никому.
+    combos: turn((items.combos ?? []).map((hits, p) => (p === me && !isBlindfolded(game, me) ? hits.map((hit) => ({ recipe: hit.recipe, cards: hit.cards.map((c) => ({ ...c })) })) : []))),
+    offers: turn((items.offers ?? []).map((offer, p) => (p === me ? offer : null))),
     ...(game.phase === 'bidding' && game.turn === me ? { allowedBids: allowedBids(game, me) } : {}),
   };
 }

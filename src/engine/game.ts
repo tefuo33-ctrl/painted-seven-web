@@ -7,7 +7,7 @@
 
 import { type Card, type Suit, SUITS, createDeck, isJoker, sameCard } from './cards';
 import { type Rng, deal, randomInt, shuffle } from './deck';
-import { type ItemsState, isPressed, startRoundItems } from './items';
+import { type ItemsState, awardRoundItems, dealtItems, isPressed, itemsOf, startRoundItems } from './items';
 import {
   type RoundSpec,
   MIN_PLAYERS,
@@ -170,6 +170,8 @@ export function createGame(options: NewGameOptions = {}): GameState {
   if (layout && layout.length === players && layout.every((seat, i) => Number.isInteger(seat) && seat >= 0 && seat < 4 && layout.indexOf(seat) === i)) {
     state.layout = layout.slice();
   }
+  // Предметы включены — запас, генератор предметов и рецепты есть с начала партии.
+  if (settings.items !== false) itemsOf(state);
   startRound(state);
   return state;
 }
@@ -227,6 +229,7 @@ export function dealCards(state: GameState): void {
   const result = deal(deck, playerCount(state), round.cards, state.dealer);
   state.hands = result.hands;
   state.dealt = true;
+  dealtItems(state); // снимок первоначальных рук и рецепты в них
 
   if (hasTrump(round.mode)) {
     // Есть остаток колоды — козырь показывает его верхняя карта,
@@ -395,6 +398,7 @@ function finishRound(state: GameState): void {
   }
   state.sheet.push({ round, trump: state.trump, dealer: state.dealer, cells });
   state.phase = 'roundEnd';
+  awardRoundItems(state); // награды за рецепт + выполненный заказ
 }
 
 /** Что случилось при просрочке хода: штраф или игрок выбыл из раунда. */

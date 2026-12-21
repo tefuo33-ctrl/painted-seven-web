@@ -46,6 +46,8 @@ export function cleanSettings(raw: unknown): Partial<RuleSettings> {
     jokerRequests: bool(raw.jokerRequests),
     gameLength: oneOf(raw.gameLength, ['full', 'short'] as const),
     map: oneOf(raw.map, ['random', 'sunset', 'night'] as const),
+    // Сетевая партия: предметы — по отдельной настройке «в сети» (по умолчанию выключены).
+    items: bool(raw.onlineItems) ?? false,
   };
   for (const key of Object.keys(settings) as (keyof RuleSettings)[]) {
     if (settings[key] === undefined) delete settings[key];

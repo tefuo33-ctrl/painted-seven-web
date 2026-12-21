@@ -1534,3 +1534,225 @@ button.item-slot:disabled img {
     animation: none;
   }
 }
+
+/* ---------- Получение предметов: комбинация в руке и награда ---------- */
+
+/* Сообщение у руки о моих комбинациях (видит только владелец). */
+.combo-panel {
+  --n: 3px;
+  position: absolute;
+  left: 12px;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  z-index: 2;
+  max-width: min(300px, 70vw);
+  padding: 6px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  background: var(--ui-panel-2);
+  box-shadow:
+    inset 0 0 0 2px var(--ui-edge),
+    inset 0 0 0 4px #d9a93c;
+  pointer-events: auto;
+  animation: combo-in 0.6s ease-out;
+}
+
+.combo-title {
+  color: #ffd56a;
+  font-weight: 700;
+  text-shadow: 1px 1px 0 var(--ui-edge);
+}
+
+.combo summary {
+  cursor: pointer;
+  color: var(--ui-cream);
+}
+
+/* Значок цвета рецепта — тот же цвет, что рамка его карт в руке. */
+.combo summary::after {
+  content: '';
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-left: 6px;
+  background: var(--combo, #ffcc55);
+  box-shadow: 0 0 0 2px var(--ui-edge);
+}
+
+.combo-cards {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+
+.combo-card {
+  width: 30px;
+  height: 45px;
+  box-shadow: 0 0 0 2px var(--combo, #ffcc55);
+}
+
+.combo-rule,
+.combo-hint {
+  font-size: 0.85em;
+  color: var(--ui-cream);
+  opacity: 0.85;
+}
+
+.combo-panel.done .combo-hint {
+  color: #ffd56a;
+  opacity: 1;
+}
+
+.combo-panel.missed {
+  opacity: 0.7;
+}
+
+@keyframes combo-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Моя награда — в окне итогов раунда: футляр открывается, появляется предмет (около 2,5 с), остаётся видна. */
+.award-inline {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 8px;
+}
+
+.award-stage {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  width: 96px;
+  height: 92px;
+}
+
+.award-text {
+  color: #ffd56a;
+  font-weight: 700;
+  text-shadow: 1px 1px 0 var(--ui-edge);
+  animation: award-text 2.6s ease-out both;
+  animation-delay: inherit;
+}
+
+/* Футляр — пиксельная шкатулка; крышка откидывается, из неё поднимается предмет. */
+.award-case {
+  position: absolute;
+  bottom: 0;
+  width: 64px;
+  height: 30px;
+  background: linear-gradient(#7a2f22, #4e1c15);
+  box-shadow: inset 0 0 0 3px #d9a93c, 0 4px 0 #2a0e0a;
+  animation: award-case 2.6s ease-in-out both;
+  animation-delay: inherit;
+}
+
+.award-lid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -12px;
+  height: 12px;
+  background: linear-gradient(#8f3a2b, #6a281d);
+  box-shadow: inset 0 0 0 3px #d9a93c;
+  transform-origin: 50% 100%;
+  animation: award-lid 2.6s ease-in-out both;
+  animation-delay: inherit;
+}
+
+.award-icon {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  margin-bottom: 18px;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 0 8px rgba(255, 210, 90, 0.8));
+  animation: award-item 2.6s ease-out both;
+  animation-delay: inherit;
+}
+
+.award-icon.small {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  vertical-align: middle;
+  animation: none;
+  filter: drop-shadow(0 0 4px rgba(255, 210, 90, 0.8));
+}
+
+.row-award {
+  display: inline-block;
+  animation: award-text 1.2s ease-out both;
+  animation-delay: inherit;
+}
+
+@keyframes award-text {
+  0%, 45% { opacity: 0; }
+  70%, 100% { opacity: 1; }
+}
+
+@keyframes award-case {
+  0% { opacity: 0; transform: scale(0.6); }
+  12% { opacity: 1; transform: scale(1); }
+  20% { transform: scale(1) translateY(-2px); }
+  26%, 100% { opacity: 1; transform: none; }
+}
+
+@keyframes award-lid {
+  0%, 30% { transform: none; }
+  45%, 100% { transform: rotateX(72deg) translateY(-3px); }
+}
+
+@keyframes award-item {
+  0%, 38% { opacity: 0; transform: translateY(26px) scale(0.3); }
+  58% { opacity: 1; transform: translateY(-8px) scale(1.1); }
+  70%, 100% { opacity: 1; transform: none; }
+}
+
+/* Награда при полном запасе: отдать свой предмет за новый или отказаться. */
+.award-offer {
+  margin: 0 0 8px;
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  background: var(--ui-panel-2);
+  box-shadow: inset 0 0 0 2px var(--ui-edge), inset 0 0 0 4px #d9a93c;
+}
+
+.award-offer p {
+  margin: 0;
+  color: var(--ui-cream);
+}
+
+.award-offer .award-icon {
+  animation: none;
+}
+
+.award-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* Узкий (вертикальный) экран: рука занимает низ — сообщение под счётом раунда, слева сверху. */
+@media (max-width: 760px), (max-aspect-ratio: 4/5) {
+  .combo-panel {
+    top: 76px;
+    bottom: auto;
+    max-width: 31vw;
+    padding: 4px 7px 6px;
+    font-size: 0.78em;
+  }
+
+  .combo-card {
+    width: 22px;
+    height: 33px;
+  }
+}

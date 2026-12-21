@@ -226,6 +226,12 @@ wss.on('connection', (socket: LiveSocket, request) => {
         room?.useItem(clientId, request);
         break;
       }
+      case 'itemOffer': {
+        const discard = message.discard === null ? null : cleanItemId(message.discard);
+        if (discard === undefined) throw new Error('err.badRequest');
+        room?.respondOffer(clientId, discard);
+        break;
+      }
       case 'devGiveItem': {
         const item = cleanItemId(message.item);
         if (!item) throw new Error('err.badRequest');

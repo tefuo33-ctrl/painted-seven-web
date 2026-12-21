@@ -14,6 +14,7 @@ import {
   createGame,
   giveItem,
   useItem,
+  respondOffer,
   currentRound,
   dealCards,
   finishTrick,
@@ -235,6 +236,8 @@ export class Room {
       layout: slots.map((entry) => entry.slot),
     });
     this.game.rng.source = secureRandom;
+    // Генератор предметов (награды, монокль) — тоже непредсказуемый.
+    if (this.game.items?.rng) this.game.items.rng.source = secureRandom;
     this.broadcastRoom();
     this.schedule();
   }
@@ -259,6 +262,14 @@ export class Room {
     const index = this.seatOf(clientId);
     if (!this.game || index < 0) throw new Error('err.notInGame');
     useItem(this.game, index, request);
+    this.broadcastState();
+  }
+
+  /** Награда при полном запасе: отдать свой предмет за новый или отказаться. */
+  respondOffer(clientId: string, discard: ItemId | null): void {
+    const index = this.seatOf(clientId);
+    if (!this.game || index < 0) throw new Error('err.notInGame');
+    respondOffer(this.game, index, discard);
     this.broadcastState();
   }
 

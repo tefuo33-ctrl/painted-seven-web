@@ -129,6 +129,30 @@ function getHalo() {
   return haloParts;
 }
 
+/**
+ * Золотой контур карт комбинации (рецепта предмета): тонкая рамка ПОВЕРХ края карты — в веере карты
+ * перекрывают друг друга, и рамка за картой не видна. Внутрь заходит лишь на 1 мм: индексы и рисунок
+ * не закрыты.
+ */
+let comboGeometry: THREE.ShapeGeometry | null = null;
+function getComboGeometry(): THREE.ShapeGeometry {
+  if (!comboGeometry) {
+    const rect = (w: number, h: number) => {
+      const path = new THREE.Path();
+      path.moveTo(-w / 2, -h / 2);
+      path.lineTo(w / 2, -h / 2);
+      path.lineTo(w / 2, h / 2);
+      path.lineTo(-w / 2, h / 2);
+      path.closePath();
+      return path;
+    };
+    const outer = new THREE.Shape(rect(CARD_W + 0.1, CARD_H + 0.1).getPoints());
+    outer.holes.push(rect(CARD_W - 0.02, CARD_H - 0.02));
+    comboGeometry = new THREE.ShapeGeometry(outer);
+  }
+  return comboGeometry;
+}
+
 const UP = new THREE.Vector3(0, 1, 0);
 const spinQuaternion = new THREE.Quaternion();
 
@@ -215,6 +239,35 @@ export class Card3D {
     this.halo.visible = true;
     this.halo.material = this.shimmer;
     this.halo.scale.set(1.06, 1.04, 1);
+  }
+
+  /** Контур комбинации: своя рамка (не трогает лицо и обычную кайму), плавно проявляется и гаснет. */
+  private combo: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial> | null = null;
+  private comboLevel = 0;
+  private comboTarget = new THREE.Color();
+
+  /**
+   * Карта входит в комбинацию из руки (рецепт предмета): тонкий контур цвета рецепта, мягкое мерцание.
+   * `pulse` 0…1 — общая фаза мерцания (у всех карт комбинации одинаковая).
+   */
+  setCombo(color: string | null, pulse: number, delta: number): void {
+    const on = color !== null;
+    this.comboLevel = THREE.MathUtils.clamp(this.comboLevel + (on ? delta / 0.6 : -delta / 0.3), 0, 1);
+    if (this.comboLevel <= 0) {
+      if (this.combo) this.combo.visible = false;
+      return;
+    }
+    if (!this.combo) {
+      const material = new THREE.MeshBasicMaterial({ color: color ?? 0xffd35a, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false });
+      this.combo = new THREE.Mesh(getComboGeometry(), material);
+      this.combo.position.z = CARD_T / 2 + 0.003; // чуть над лицом карты
+      this.mesh.add(this.combo);
+    }
+    this.combo.visible = true;
+    // Цвет рецепта; при смене (карта в двух рецептах) — плавный переход.
+    if (color) this.combo.material.color.lerp(this.comboTarget.set(color), Math.min(1, delta * 6));
+    // Мягкое мерцание: от 0,6 до 0,9 — тонкая рамка, рисунок карты не перекрыт.
+    this.combo.material.opacity = this.comboLevel * (0.6 + 0.3 * pulse);
   }
 
   /** Мгновенно поставить карту в позу. */

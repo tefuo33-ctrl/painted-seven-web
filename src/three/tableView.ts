@@ -3,7 +3,8 @@
 // Правил здесь нет — только раскладка и анимация.
 
 import * as THREE from 'three';
-import { type Card, type JokerEffect, type Suit, cardLabel, isJoker } from '../engine';
+import { type Card, type JokerEffect, type RecipeId, type Suit, cardLabel, isJoker } from '../engine';
+import { RECIPE_COLOR } from '../shared/recipeColors';
 import { SuitEffect } from './suitEffect';
 import { type ItemActors, ItemFx, type ItemShow } from './itemFx';
 import { CARD_H, CARD_SIZE, CARD_T, CARD_W, Card3D, type MoveOptions, type Pose, type PoseSource } from './card3d';
@@ -38,6 +39,8 @@ export interface TableState {
   bidding: boolean;
   /** Мой веер убран вниз за экран: идёт розыгрыш, а ход не мой. */
   handAway: boolean;
+  /** Мои комбинации (рецепты предметов): карты в руке обведены цветом рецепта. Только мои. */
+  combos?: { recipe: RecipeId; cards: Card[] }[];
   /** У чьего места лежит колода: у раздающего, а когда карты розданы — у следующего раздающего. */
   deckSeat: number;
   /** Место раздающего: пока идёт раздача, колода у него. */
@@ -1023,10 +1026,21 @@ export class TableView {
     // Покер во взятке — по состоянию стола (у карт в руке и во взятке одинаковые имена мест).
     const trickHasJoker = this.state?.trick.some((play) => isJoker(play.card)) ?? false;
     let jokerOnTable: Card3D | null = null;
+    // Комбинации в моей руке: контур цвета рецепта у карт, пока они у меня в руке (не во взятке).
+    // Цвета рецептов у каждой карты; карта в двух рецептах плавно меняет цвет (копий карты нет).
+    const comboColors = new Map<string, string[]>();
+    for (const combo of this.state?.combos ?? []) {
+      for (const card of combo.cards) comboColors.set(cardLabel(card), [...(comboColors.get(cardLabel(card)) ?? []), RECIPE_COLOR[combo.recipe]]);
+    }
+    const inHand = new Set((this.state?.hands[0] ?? []).flatMap((c) => (c ? [cardLabel(c)] : [])));
+    const pulse = 0.5 + 0.5 * Math.sin(time * 2.1);
     for (const card of this.cards) {
       const joker = card.mesh.visible && card.face !== null && isJoker(card.face);
       if (joker && trickHasJoker) jokerOnTable = card;
       card.setShimmer(joker && !trickHasJoker ? shimmer : null);
+      const label = card.face ? cardLabel(card.face) : '';
+      const colors = card.mesh.visible && inHand.has(label) ? comboColors.get(label) : undefined;
+      card.setCombo(colors ? colors[Math.floor(time / 1.4) % colors.length] : null, pulse, delta);
     }
     // Масть над покером на столе: что показать, решает игра (TableState.jokerEffect), здесь — только где.
     const effect = this.state?.jokerEffect ?? null;

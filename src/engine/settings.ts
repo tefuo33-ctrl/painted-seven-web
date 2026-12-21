@@ -41,6 +41,13 @@ export interface RuleSettings {
   gameLength: 'full' | 'short';
   /** Карта (время суток за окнами): случайно при каждой партии, закат или ночь. */
   map: MapChoice;
+  /**
+   * Предметы в партии (docs/gameplay/ITEM_CATALOG.md): комбинации в руке, награды, применение.
+   * Ставится до начала партии, одинаково для всех, посреди партии не меняется. Выключено — обычные правила.
+   */
+  items: boolean;
+  /** То же для сетевой игры (отдельный выбор в меню; по умолчанию выключено, пока баланс не проверен). */
+  onlineItems: boolean;
 }
 
 export const DEFAULT_SETTINGS: RuleSettings = {
@@ -59,4 +66,7 @@ export const DEFAULT_SETTINGS: RuleSettings = {
   jokerRequests: true,
   gameLength: 'full',
   map: 'random',
+  // С ботами предметы по умолчанию включены, в сети — выключены (решение Тима, 21.12.2026).
+  items: true,
+  onlineItems: false,
 };

@@ -43,10 +43,13 @@ describe('Проверка данных от браузера', () => {
       junk: 'x'.repeat(10000),
       minusStarBonus: 40,
     });
-    expect(settings).toEqual({ gameLength: 'short', minusStarBonus: 40 });
+    // Предметы в сети — только по «onlineItems»; не сказано — выключены.
+    expect(settings).toEqual({ gameLength: 'short', minusStarBonus: 40, items: false });
     expect(cleanSettings('строка')).toEqual({});
-    expect(cleanSettings({ turnSeconds: 0 })).toEqual({ turnSeconds: 0 });
-    expect(cleanSettings({ turnSeconds: 3 })).toEqual({});
+    expect(cleanSettings({ turnSeconds: 0 })).toEqual({ turnSeconds: 0, items: false });
+    expect(cleanSettings({ turnSeconds: 3 })).toEqual({ items: false });
+    expect(cleanSettings({ items: true })).toEqual({ items: false });
+    expect(cleanSettings({ onlineItems: true })).toEqual({ items: true });
   });
 
   it('номер браузера — только настоящий идентификатор', () => {
