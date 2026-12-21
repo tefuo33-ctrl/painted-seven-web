@@ -40,6 +40,7 @@ import type { Profile } from './profile';
 import { suitIconSvg } from './suitIcons';
 import { itemIcon } from '../three/itemIcons';
 import { RECIPE_COLOR } from '../shared/recipeColors';
+import { itemsGuideHtml } from './itemsGuide';
 
 export const HUMAN = 0;
 
@@ -48,6 +49,7 @@ export type Modal =
   | { kind: 'none' }
   | { kind: 'sheet' }
   | { kind: 'rules' }
+  | { kind: 'guide' }
   | { kind: 'quit' }
   | { kind: 'settings' }
   | { kind: 'play' }
@@ -247,6 +249,7 @@ function menuHtml(ui: UiState): string {
         ], s)}
         <p class="hint">${t('menu.settingsNote')}</p>
       </details>
+      <button class="btn" data-action="open-guide">${t('menu.guide')}</button>
     </div>
   </div>`;
 }
@@ -940,6 +943,8 @@ function overlayHtml(ui: UiState): string {
   switch (ui.modal.kind) {
     case 'rules':
       return modalHtml(t('rules.title'), rulesHtml(), closeButton());
+    case 'guide':
+      return modalHtml(t('guide.title'), itemsGuideHtml(() => onIconReady()), closeButton(), true, 'guide-modal');
     case 'settings':
       return modalHtml(t('settings.title'), settingsHtml(), closeButton());
     case 'sheet':

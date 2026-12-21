@@ -35,6 +35,8 @@ export const ru = {
   'rule.map.random': 'Случайно',
   'rule.map.sunset': 'Закат',
   'rule.map.night': 'Ночь',
+  'menu.guide': 'Предметы и комбинации',
+  'guide.title': 'Предметы и комбинации',
   'rule.items': 'Предметы (с ботами)',
   'rule.onlineItems': 'Предметы (в сети)',
   'rule.items.on': 'Включены',

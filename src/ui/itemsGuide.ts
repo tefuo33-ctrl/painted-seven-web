@@ -1,0 +1,331 @@
+// Экран «Предметы и комбинации» (главное меню): как получить предмет, какие комбинации есть и что
+// делает каждый предмет. Всё — по коду (src/engine/items.ts, src/engine/recipes.ts) и
+// docs/gameplay/ITEM_CATALOG.md; частоты — из docs/gameplay/item-sim (100 000 партий с ботами).
+// Если правила предметов поменяются — поменять и здесь.
+
+import { ACTIVE_RECIPES, ITEM_IDS, ITEM_INVENTORY_CAPACITY, type ItemId, type RecipeId, type Suit } from '../engine';
+import { type TextKey, getLanguage, rankLetter, t } from '../i18n';
+import { RECIPE_COLOR } from '../shared/recipeColors';
+import { itemIcon } from '../three/itemIcons';
+import { suitIconSvg } from './suitIcons';
+
+/** Пример карт рецепта: ранги и масть (масть для примера — у каждого рецепта своя). */
+const EXAMPLE: Record<RecipeId, { ranks: number[]; suit: Suit | 'four' }> = {
+  RECIPE_COURT: { ranks: [11, 12, 13], suit: 'hearts' },
+  RECIPE_CROWN: { ranks: [12, 13, 14], suit: 'spades' },
+  RECIPE_LOW_STAIR: { ranks: [6, 7, 8], suit: 'diamonds' },
+  RECIPE_MID_STAIR: { ranks: [7, 8, 9], suit: 'clubs' },
+  RECIPE_HIGH_STAIR: { ranks: [8, 9, 10], suit: 'hearts' },
+  RECIPE_FOUR_KIND: { ranks: [10, 10, 10, 10], suit: 'four' },
+};
+
+/** Как часто рецепт бывает в руке из 9 карт (by_hand_size.csv): «примерно одна рука из N». */
+const ONE_IN: Record<RecipeId, number> = {
+  RECIPE_COURT: 21, // 4,680%
+  RECIPE_CROWN: 21, // 4,690%
+  RECIPE_LOW_STAIR: 21, // 4,686%
+  RECIPE_MID_STAIR: 21, // 4,674%
+  RECIPE_HIGH_STAIR: 21, // 4,681%
+  RECIPE_FOUR_KIND: 52, // 1,913%
+};
+
+interface ItemFacts {
+  when: string;
+  target: string;
+  lasts: string;
+  sees: string;
+}
+
+interface GuideText {
+  how: string;
+  howList: string[];
+  recipes: string;
+  recipesLead: string;
+  oneIn: (n: number) => string;
+  example: string;
+  items: string;
+  itemsLead: string;
+  when: string;
+  target: string;
+  lasts: string;
+  sees: string;
+  facts: Record<ItemId, ItemFacts>;
+}
+
+const RU: GuideText = {
+  how: 'Как получить предмет',
+  howList: [
+    'После раздачи игра ищет в ваших картах комбинации. Карты комбинации обводятся цветной рамкой, а у руки появляется её название. Это видите только вы.',
+    'Чтобы получить предмет, выполните заказ: возьмите ровно столько взяток, сколько заказали. Заказ «0» без единой взятки тоже считается.',
+    'В конце раунда вы получаете один случайный предмет из восьми. Даже если комбинаций несколько — предмет за раунд один.',
+    'Важны карты, которые вам раздали. Разыгрывать саму комбинацию не нужно.',
+    'В «Минусах» и «Плюсах» заказа нет — там предметов не дают.',
+    `У вас может лежать ${ITEM_INVENTORY_CAPACITY} предмета. Если места нет, можно отдать свой предмет за новый или отказаться. Не решили до следующего раунда — награда сгорает.`,
+    'Предметы хранятся до конца партии. Применять можно не больше одного предмета за раунд.',
+    'Под шёлковой повязкой подсветка появится только после вашего заказа. В «Тёмной» заказывают до раздачи — подсветка появится после раздачи.',
+    'Соперники видят, что вы получили предмет и какой, но не видят ваших комбинаций и карт.',
+    'Предметы включаются в «Правилах партии»: с ботами по умолчанию включены, в сети — выключены. Выключено — обычная игра без предметов.',
+  ],
+  recipes: 'Комбинации',
+  recipesLead: 'Хоть одна комбинация бывает примерно в каждой пятой руке из 9 карт; в руках поменьше — реже. В среднем с ботами выходит около одного предмета на игрока за партию.',
+  oneIn: (n) => `Примерно одна рука из ${n} (9 карт)`,
+  example: 'Пример',
+  items: 'Предметы',
+  itemsLead: 'Все видят, кто, какой предмет и на кого применил. Скрытое — только то, что сказано ниже.',
+  when: 'Когда',
+  target: 'На кого',
+  lasts: 'Сколько действует',
+  sees: 'Кто видит',
+  facts: {
+    ITEM_BLINDFOLD: {
+      when: 'В любой момент партии.',
+      target: 'Противник (на одного — одна повязка за раз).',
+      lasts: 'В следующем раунде с заказом после раздачи — пока он не закажет. Через «Минуса», «Плюса» и «Тёмную» переносится.',
+      sees: 'Все видят значок повязки. Противник заказывает, не видя своих карт.',
+    },
+    ITEM_ENVELOPE: {
+      when: 'В раунде с заказом: во время заказов или после них, до первой карты.',
+      target: 'На себя.',
+      lasts: 'До первой карты раунда.',
+      sees: 'Все видят конверт, но ваш заказ скрыт от других до первой карты.',
+    },
+    ITEM_WHISKEY: {
+      when: 'После всех заказов, до первой карты.',
+      target: 'Противник. Нельзя, если у кого-то из вас двоих конверт.',
+      lasts: 'Сразу и до конца раунда: заказы меняются местами.',
+      sees: 'Все видят новые заказы.',
+    },
+    ITEM_CIGAR: {
+      when: 'После всех заказов, до первой карты.',
+      target: 'На себя: заказ +1 или −1 (от 0 до числа карт).',
+      lasts: 'Сразу и до конца раунда.',
+      sees: 'Все видят новый заказ.',
+    },
+    ITEM_MONOCLE: {
+      when: 'Когда карты розданы.',
+      target: 'Противник с картами на руке.',
+      lasts: 'Сразу: одна случайная карта его руки.',
+      sees: 'Карту видите только вы.',
+    },
+    ITEM_CHESS_KNIGHT: {
+      when: 'Когда карты розданы.',
+      target: 'Ни на кого.',
+      lasts: 'Сразу: у кого семёрка пик (или «ни у кого»).',
+      sees: 'Ответ видите только вы.',
+    },
+    ITEM_PINK_GLASSES: {
+      when: 'Когда карты розданы и есть козырь.',
+      target: 'Ни на кого.',
+      lasts: 'Сразу: сколько козырей у каждого противника (7♠ не считается). У кого больше всех — выделено, при равенстве — все.',
+      sees: 'Числа видите только вы.',
+    },
+    ITEM_CARD_PRESS: {
+      when: 'В любой момент партии.',
+      target: 'Противник.',
+      lasts: 'Весь следующий раунд: он не может сыграть 7♠ как «самую сильную» (как «самую слабую» — может).',
+      sees: 'Все видят значок 7♠ с запретом на его табличке.',
+    },
+  },
+};
+
+const EN: GuideText = {
+  how: 'How to get an item',
+  howList: [
+    'After the deal the game looks for combinations in your cards. Their cards get a coloured frame and the name appears by your hand. Only you see this.',
+    'To get an item, make your bid: take exactly as many tricks as you bid. A bid of 0 with no tricks counts too.',
+    'At the end of the round you get one random item out of eight. Several combinations still give one item per round.',
+    'Only the cards you were dealt matter. You don’t have to play the combination.',
+    'In “Minus” and “Plus” there is no bid — no items there.',
+    `You can hold ${ITEM_INVENTORY_CAPACITY} items. If you are full, give one of yours for the new one or refuse. Undecided by the next round — the reward is lost.`,
+    'Items stay until the end of the game. You can use at most one item per round.',
+    'Under the silk blindfold the highlight appears only after your bid. In “Dark” you bid before the deal — the highlight appears after the deal.',
+    'Opponents see that you got an item and which one, but not your combinations or cards.',
+    'Items are switched in “Game rules”: on by default with bots, off online. Off — the usual game without items.',
+  ],
+  recipes: 'Combinations',
+  recipesLead: 'At least one combination comes in about every fifth 9-card hand; smaller hands get them less often. With bots it is about one item per player per game.',
+  oneIn: (n) => `About one hand in ${n} (9 cards)`,
+  example: 'Example',
+  items: 'Items',
+  itemsLead: 'Everyone sees who used which item and on whom. Only what is said below is hidden.',
+  when: 'When',
+  target: 'On whom',
+  lasts: 'How long',
+  sees: 'Who sees',
+  facts: {
+    ITEM_BLINDFOLD: {
+      when: 'Any time during the game.',
+      target: 'An opponent (one blindfold at a time).',
+      lasts: 'In the next round with a bid after the deal — until they bid. Carries over past “Minus”, “Plus” and “Dark”.',
+      sees: 'Everyone sees the blindfold badge. The opponent bids without seeing their cards.',
+    },
+    ITEM_ENVELOPE: {
+      when: 'In a round with bids: while bidding or after, before the first card.',
+      target: 'Yourself.',
+      lasts: 'Until the first card of the round.',
+      sees: 'Everyone sees the envelope, but your bid is hidden until the first card.',
+    },
+    ITEM_WHISKEY: {
+      when: 'After all bids, before the first card.',
+      target: 'An opponent. Not if either of you has an envelope.',
+      lasts: 'At once, for the round: the bids swap.',
+      sees: 'Everyone sees the new bids.',
+    },
+    ITEM_CIGAR: {
+      when: 'After all bids, before the first card.',
+      target: 'Yourself: bid +1 or −1 (from 0 to the number of cards).',
+      lasts: 'At once, for the round.',
+      sees: 'Everyone sees the new bid.',
+    },
+    ITEM_MONOCLE: {
+      when: 'When the cards are dealt.',
+      target: 'An opponent with cards in hand.',
+      lasts: 'At once: one random card of their hand.',
+      sees: 'Only you see the card.',
+    },
+    ITEM_CHESS_KNIGHT: {
+      when: 'When the cards are dealt.',
+      target: 'Nobody.',
+      lasts: 'At once: who holds the seven of spades (or “nobody”).',
+      sees: 'Only you see the answer.',
+    },
+    ITEM_PINK_GLASSES: {
+      when: 'When the cards are dealt and there is a trump.',
+      target: 'Nobody.',
+      lasts: 'At once: how many trumps each opponent has (7♠ doesn’t count). The most is marked, ties all marked.',
+      sees: 'Only you see the numbers.',
+    },
+    ITEM_CARD_PRESS: {
+      when: 'Any time during the game.',
+      target: 'An opponent.',
+      lasts: 'The whole next round: they can’t play 7♠ as the strongest (as the weakest they can).',
+      sees: 'Everyone sees the crossed 7♠ badge on their plate.',
+    },
+  },
+};
+
+const DE: GuideText = {
+  how: 'So bekommst du einen Gegenstand',
+  howList: [
+    'Nach dem Geben sucht das Spiel Kombinationen in deinen Karten. Ihre Karten bekommen einen farbigen Rahmen, der Name steht bei deiner Hand. Das siehst nur du.',
+    'Erfülle deine Ansage, um einen Gegenstand zu bekommen: genau so viele Stiche wie angesagt. Ansage 0 ohne Stich zählt auch.',
+    'Am Rundenende bekommst du einen zufälligen von acht Gegenständen. Mehrere Kombinationen geben trotzdem einen pro Runde.',
+    'Es zählen die ausgeteilten Karten. Die Kombination musst du nicht ausspielen.',
+    'In „Minus“ und „Plus“ gibt es keine Ansage — dort keine Gegenstände.',
+    `Du kannst ${ITEM_INVENTORY_CAPACITY} Gegenstände haben. Ist kein Platz, gib einen eigenen für den neuen ab oder lehne ab. Bis zur nächsten Runde nicht entschieden — die Belohnung verfällt.`,
+    'Gegenstände bleiben bis zum Partieende. Pro Runde höchstens einen einsetzen.',
+    'Unter der Seidenbinde erscheint die Markierung erst nach deiner Ansage. In „Dunkel“ sagt man vor dem Geben an — die Markierung erscheint nach dem Geben.',
+    'Gegner sehen, dass und welchen Gegenstand du bekommen hast, aber nicht deine Kombinationen und Karten.',
+    'Gegenstände schaltest du in „Partieregeln“: mit Bots standardmäßig an, online aus. Aus — normales Spiel ohne Gegenstände.',
+  ],
+  recipes: 'Kombinationen',
+  recipesLead: 'Mindestens eine Kombination gibt es etwa in jeder fünften Hand mit 9 Karten; in kleineren seltener. Mit Bots ergibt das etwa einen Gegenstand pro Spieler und Partie.',
+  oneIn: (n) => `Etwa eine von ${n} Händen (9 Karten)`,
+  example: 'Beispiel',
+  items: 'Gegenstände',
+  itemsLead: 'Alle sehen, wer welchen Gegenstand auf wen einsetzt. Verborgen ist nur, was unten steht.',
+  when: 'Wann',
+  target: 'Auf wen',
+  lasts: 'Wie lange',
+  sees: 'Wer sieht es',
+  facts: {
+    ITEM_BLINDFOLD: {
+      when: 'Jederzeit in der Partie.',
+      target: 'Ein Gegner (je Gegner eine Binde zugleich).',
+      lasts: 'In der nächsten Runde mit Ansage nach dem Geben — bis er ansagt. Über „Minus“, „Plus“ und „Dunkel“ wird sie verschoben.',
+      sees: 'Alle sehen das Binden-Symbol. Der Gegner sagt an, ohne seine Karten zu sehen.',
+    },
+    ITEM_ENVELOPE: {
+      when: 'In einer Runde mit Ansage: beim Ansagen oder danach, vor der ersten Karte.',
+      target: 'Auf dich selbst.',
+      lasts: 'Bis zur ersten Karte der Runde.',
+      sees: 'Alle sehen den Umschlag, deine Ansage bleibt bis zur ersten Karte verborgen.',
+    },
+    ITEM_WHISKEY: {
+      when: 'Nach allen Ansagen, vor der ersten Karte.',
+      target: 'Ein Gegner. Nicht, wenn einer von euch einen Umschlag hat.',
+      lasts: 'Sofort, für die Runde: die Ansagen werden getauscht.',
+      sees: 'Alle sehen die neuen Ansagen.',
+    },
+    ITEM_CIGAR: {
+      when: 'Nach allen Ansagen, vor der ersten Karte.',
+      target: 'Auf dich selbst: Ansage +1 oder −1 (von 0 bis zur Kartenzahl).',
+      lasts: 'Sofort, für die Runde.',
+      sees: 'Alle sehen die neue Ansage.',
+    },
+    ITEM_MONOCLE: {
+      when: 'Wenn die Karten gegeben sind.',
+      target: 'Ein Gegner mit Karten.',
+      lasts: 'Sofort: eine zufällige Karte seiner Hand.',
+      sees: 'Die Karte siehst nur du.',
+    },
+    ITEM_CHESS_KNIGHT: {
+      when: 'Wenn die Karten gegeben sind.',
+      target: 'Niemand.',
+      lasts: 'Sofort: wer die Pik-Sieben hat (oder „niemand“).',
+      sees: 'Die Antwort siehst nur du.',
+    },
+    ITEM_PINK_GLASSES: {
+      when: 'Wenn die Karten gegeben sind und es Trumpf gibt.',
+      target: 'Niemand.',
+      lasts: 'Sofort: wie viele Trümpfe jeder Gegner hat (7♠ zählt nicht). Die meisten markiert, bei Gleichstand alle.',
+      sees: 'Die Zahlen siehst nur du.',
+    },
+    ITEM_CARD_PRESS: {
+      when: 'Jederzeit in der Partie.',
+      target: 'Ein Gegner.',
+      lasts: 'Die ganze nächste Runde: er kann 7♠ nicht als stärkste spielen (als schwächste schon).',
+      sees: 'Alle sehen das durchgestrichene 7♠ auf seinem Namensschild.',
+    },
+  },
+};
+
+const TEXT: Record<string, GuideText> = { ru: RU, en: EN, de: DE };
+
+function suitIcon(suit: Suit): string {
+  const red = suit === 'diamonds' || suit === 'hearts';
+  return `<span class="suit ${red ? 'red' : 'black'} suit-${suit}" role="img">${suitIconSvg(suit)}</span>`;
+}
+
+/** Пример карт: ранг + пиксельный значок масти (у каре — четыре разные масти). */
+function exampleHtml(recipe: RecipeId): string {
+  const { ranks, suit } = EXAMPLE[recipe];
+  const suits: Suit[] = suit === 'four' ? ['spades', 'clubs', 'diamonds', 'hearts'] : ranks.map(() => suit);
+  return ranks.map((rank, i) => `<span class="guide-card">${rankLetter(rank)}${suitIcon(suits[i])}</span>`).join('');
+}
+
+/** Содержимое экрана «Предметы и комбинации». `onIcon` — перерисовать, когда дорисуется значок предмета. */
+export function itemsGuideHtml(onIcon: () => void): string {
+  const text = TEXT[getLanguage()] ?? RU;
+  const how = text.howList.map((line) => `<li>${line}</li>`).join('');
+  const recipes = ACTIVE_RECIPES.map((id) => `<li class="guide-recipe" style="--combo:${RECIPE_COLOR[id]}">
+      <span class="guide-recipe-head"><span class="guide-swatch"></span><b>${t(`recipe.${id}` as TextKey)}</b></span>
+      <span class="guide-cards">${exampleHtml(id)}</span>
+      <span class="guide-rule">${t(`recipe.${id}.rule` as TextKey)}</span>
+      <span class="guide-often">${text.oneIn(ONE_IN[id])}</span>
+    </li>`).join('');
+  const items = ITEM_IDS.map((id) => {
+    const facts = text.facts[id];
+    const icon = itemIcon(id, onIcon);
+    const picture = icon ? `<img class="guide-item-icon" src="${icon}" alt="">` : '<span class="guide-item-icon">✦</span>';
+    return `<li class="guide-item">
+      <span class="guide-item-head">${picture}<span><b>${t(`item.${id}` as TextKey)}</b><span class="guide-about">${t(`item.${id}.about` as TextKey)}</span></span></span>
+      <dl>
+        <dt>${text.when}</dt><dd>${facts.when}</dd>
+        <dt>${text.target}</dt><dd>${facts.target}</dd>
+        <dt>${text.lasts}</dt><dd>${facts.lasts}</dd>
+        <dt>${text.sees}</dt><dd>${facts.sees}</dd>
+      </dl>
+    </li>`;
+  }).join('');
+  return `<div class="guide">
+    <h3>${text.how}</h3>
+    <ul class="guide-how">${how}</ul>
+    <h3>${text.recipes}</h3>
+    <p class="guide-lead">${text.recipesLead}</p>
+    <ul class="guide-recipes">${recipes}</ul>
+    <h3>${text.items}</h3>
+    <p class="guide-lead">${text.itemsLead}</p>
+    <ul class="guide-items">${items}</ul>
+  </div>`;
+}

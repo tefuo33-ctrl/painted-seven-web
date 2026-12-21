@@ -1756,3 +1756,165 @@ button.item-slot:disabled img {
     height: 33px;
   }
 }
+
+/* ---------- Экран «Предметы и комбинации» ---------- */
+
+.guide h3 {
+  margin: 12px 0 6px;
+  color: var(--ui-gold-hi);
+  text-shadow: 2px 2px 0 var(--ui-edge);
+}
+
+.guide h3:first-child {
+  margin-top: 0;
+}
+
+.guide ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-how li {
+  position: relative;
+  margin: 4px 0;
+  padding-left: 16px;
+  color: var(--ui-cream);
+}
+
+.guide-how li::before {
+  content: '♦';
+  position: absolute;
+  left: 0;
+  color: var(--ui-gold-hi);
+  font-size: 0.8em;
+}
+
+.guide-lead {
+  margin: 0 0 8px;
+  color: var(--ui-cream);
+  opacity: 0.85;
+}
+
+.guide-recipes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.guide-recipe,
+.guide-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: var(--ui-panel-2);
+  box-shadow: inset 0 0 0 2px var(--ui-edge);
+}
+
+.guide-recipe {
+  box-shadow: inset 0 0 0 2px var(--ui-edge), inset 4px 0 0 2px var(--combo);
+}
+
+.guide-recipe-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.guide-swatch {
+  width: 12px;
+  height: 12px;
+  background: var(--combo);
+  box-shadow: 0 0 0 2px var(--ui-edge);
+}
+
+.guide-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* Карта-пример: ранг и пиксельная масть на светлом «листе», с рамкой цвета рецепта. */
+.guide-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 5px;
+  color: #2a1a12;
+  font-weight: 700;
+  background: #f3e6c8;
+  box-shadow: 0 0 0 2px var(--combo);
+}
+
+.guide-card .suit svg {
+  width: 13px;
+  height: 14px;
+}
+
+.guide-rule,
+.guide-often,
+.guide-about {
+  color: var(--ui-cream);
+  font-size: 0.9em;
+}
+
+.guide-often {
+  opacity: 0.75;
+}
+
+.guide-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guide-item-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.guide-item-head > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.guide-item-icon {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.25);
+  box-shadow: inset 0 0 0 2px var(--ui-edge);
+  image-rendering: pixelated;
+}
+
+.guide-item dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 10px;
+  margin: 2px 0 0;
+  font-size: 0.9em;
+}
+
+.guide-item dt {
+  color: var(--ui-gold-hi);
+}
+
+.guide-item dd {
+  margin: 0;
+  color: var(--ui-cream);
+}
+
+@media (max-width: 560px) {
+  .guide-item dl {
+    grid-template-columns: 1fr;
+  }
+
+  .guide-item dd {
+    margin-bottom: 4px;
+  }
+}

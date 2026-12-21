@@ -1140,7 +1140,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     void advance();
   }
 
-  function setModal(kind: 'rules' | 'sheet' | 'quit' | 'settings' | 'play'): void {
+  function setModal(kind: 'rules' | 'guide' | 'sheet' | 'quit' | 'settings' | 'play'): void {
     ui.modal = { kind };
     render();
   }
@@ -1290,10 +1290,11 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         break;
       }
       case 'open-rules':
+      case 'open-guide':
       case 'open-sheet':
       case 'open-quit':
       case 'open-settings':
-        setModal(action.slice(5) as 'rules' | 'sheet' | 'quit' | 'settings');
+        setModal(action.slice(5) as 'rules' | 'guide' | 'sheet' | 'quit' | 'settings');
         break;
       case 'close-modal':
         ui.modal = { kind: 'none' };

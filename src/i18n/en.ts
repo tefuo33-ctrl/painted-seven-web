@@ -32,6 +32,8 @@ export const en: Dictionary = {
   'rule.map.random': 'Random',
   'rule.map.sunset': 'Sunset',
   'rule.map.night': 'Night',
+  'menu.guide': 'Items and combinations',
+  'guide.title': 'Items and combinations',
   'rule.items': 'Items (with bots)',
   'rule.onlineItems': 'Items (online)',
   'rule.items.on': 'On',
