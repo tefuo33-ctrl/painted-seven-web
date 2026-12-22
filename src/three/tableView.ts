@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { type Card, type ItemId, type JokerEffect, type RecipeId, type Suit, cardLabel, isJoker } from '../engine';
 import { RECIPE_COLOR } from '../shared/recipeColors';
+import { NoTrumpEffect } from './noTrumpEffect';
 import { SuitEffect } from './suitEffect';
 import { FirstPerson } from './firstPerson';
 import { type ItemActors, ItemFx, type ItemShow } from './itemFx';
@@ -220,6 +221,8 @@ export class TableView {
   private trumpTimer = 0;
   /** Масть над покером на столе (вместо прежнего жёлтого ромба). */
   private suitEffect = new SuitEffect();
+  /** Бескозырка: масть крутится и разбивается. */
+  readonly noTrump = new NoTrumpEffect((suit) => this.suitEffect.suitModel(suit));
   /** Анимации предметов на столе. */
   private itemFx = new ItemFx();
   /** Предметы игроков на кругах. */
@@ -294,7 +297,7 @@ export class TableView {
     this.group.add(this.trumpCard.mesh);
 
     // Эффект покера: большая масть над покером, когда им сходили (в руке — только переливы каймы).
-    this.group.add(this.suitEffect.group);
+    this.group.add(this.suitEffect.group, this.noTrump.group);
     this.group.add(this.itemFx.group);
     this.group.add(this.shelf.group);
     this.group.add(this.contacts.mesh, this.sparkles.mesh, this.handSparkles.mesh);
@@ -1223,6 +1226,7 @@ export class TableView {
       this.suitEffect.hide();
     }
     this.suitEffect.update(delta);
+    this.noTrump.update(delta, this.stage.camera);
     this.itemFx.update(delta);
     this.shelf.update(delta);
     this.firstPerson.update(delta);
@@ -1244,6 +1248,7 @@ export class TableView {
     this.shelf.restart();
     this.sparkles.clear();
     this.handSparkles.clear();
+    this.noTrump.clear();
   }
 
   /** Новые применения предметов — показать; раскрытые конверты — открыть. */

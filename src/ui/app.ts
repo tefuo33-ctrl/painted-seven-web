@@ -109,6 +109,8 @@ function store(key: string, value: unknown): void {
  */
 const DEAL_SHOTS: ShotName[] = ['top', 'highSide', 'lowFar'];
 const DEAL_SHOT_SECONDS = 2.4;
+/** Бескозырка: середина стола с моей стороны, невысоко — крутящаяся масть крупно, за ней игроки. */
+const NO_TRUMP_SHOT: Shot = { elevation: 27 * (Math.PI / 180), azimuth: 0, frameRadius: 5.6, fov: 42, center: new THREE.Vector3(0, 1.5, 0) };
 /** Сколько секунд камера плавно переходит между видом сверху и своими картами (при скорости 1). */
 const VIEW_TRANSITION = 0.8;
 /** Первый раз за партию камера «садится» за стол медленнее. */
@@ -185,7 +187,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     headFit: (seat, fits) => players.headFit(seat, fits),
   };
   // Мои предметы — в моих руках: интерфейс на это время уходит в тень, чтобы их не закрывать.
-  stage.lively = () => ui.screen === 'game' && table.busy;
+  stage.lively = () => ui.screen === 'game' && (table.busy || table.noTrump.playing);
   table.firstPerson.onActive = (active) => root.classList.toggle('first-person', active);
   table.onGlassesWorn = () => {
     ui.pinkTint = performance.now();
@@ -275,7 +277,24 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   /** Что сейчас нарисовано в комнате с друзьями ('' — другой экран). */
   let lobbyShown = '';
 
+  /** Раунд, под который сейчас поставлен свет. */
+  let moodKey = '';
+  /** Свет раунда: «Тёмная», «Плюса», «Минуса». Между раундами и в меню — обычный. */
+  function updateRoundLight(): void {
+    const game = ui.screen === 'game' ? ui.game : null;
+    const over = !game || game.phase === 'roundEnd' || game.phase === 'gameOver';
+    const mode = over ? 'normal' : currentRound(game).mode;
+    const key = over ? '' : `${session}:${game.roundIndex}`;
+    if (key === moodKey) return;
+    // Раунд начался у нас на глазах: ещё не ходили и не взяли ни одной взятки. Иначе — продолжили с середины.
+    const fresh = !!game && !over && game.trick.length === 0 && game.taken.every((taken) => taken === 0);
+    moodKey = key;
+    stage.setRound(mode, fresh);
+    if (mode !== 'noTrump') table.noTrump.clear();
+  }
+
   function render(): void {
+    updateRoundLight();
     if (ui.pinkTint && performance.now() - ui.pinkTint > PINK_TINT_MS) ui.pinkTint = null;
     // Узнал что-то предметом — значок на табличке появится, когда анимация закончится.
     const reveals = ui.game?.items?.reveals ?? [];
@@ -749,7 +768,9 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     }
     if (!dealShuffled && !dealSkipped) {
       dealShuffled = true;
-      showRoundIntro();
+      // Бескозырка: пока раздающий тасует, над столом крутится масть; разбилась — заставка и раздача.
+      const noTrump = ui.game !== null && currentRound(ui.game).mode === 'noTrump' ? showNoTrump() : null;
+      if (!noTrump) showRoundIntro();
       // Раздающий сам тасует колоду (если раздаю я — моих рук не видно).
       const dealer = ui.game ? seatOf(ui.game, ui.game.dealer) : -1;
       // У каждого своя манера тасовать: рифл на столе, «из руки в руку» или пачками.
@@ -757,10 +778,11 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       playShuffleSound(style, gfx.dealSpeed);
       if (dealer > 0) {
         players.setActivity(dealer, `shuffle_${style}`);
-        stage.director.cutToShot(handsShot(dealer)); // камера — на руки раздающего
+        if (!noTrump) stage.director.cutToShot(handsShot(dealer)); // камера — на руки раздающего
       }
       await table.shuffle(gfx.dealSpeed, style);
       if (dealer > 0) players.setActivity(dealer, null);
+      await noTrump;
       const game = ui.game;
       // Дальше — раздача: снова ракурсы по кругу.
       if (!dealSkipped && game) {
@@ -768,6 +790,22 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         stage.director.play(DEAL_SHOTS, DEAL_SHOT_SECONDS, dealSpread(total) + DEAL_TIMING.hold);
       }
     }
+  }
+
+  /** Масть крутится над серединой стола и разбивается; камера — на неё. Обещание — когда пора раздавать. */
+  async function showNoTrump(): Promise<void> {
+    const mySession = session;
+    stage.director.cutToShot(NO_TRUMP_SHOT);
+    await table.noTrump.play(gfx.dealSpeed);
+    const pause = async (seconds: number) => {
+      const until = performance.now() + (seconds * 1000) / gfx.dealSpeed;
+      while (performance.now() < until && !dealSkipped && mySession === session) await sleep(50);
+      return !dealSkipped && mySession === session;
+    };
+    // Осколки разлетелись — и только потом заставка «Без козыря».
+    if (!(await pause(DEAL_TIMING.noTrumpBreak * 0.45))) return;
+    showRoundIntro();
+    await pause(DEAL_TIMING.noTrumpBreak * 0.55);
   }
 
   /** Манера тасовать — своя у каждого игрока (по имени: у одного и того же всегда одна). */
@@ -864,6 +902,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   }
 
   function abortDeal(): void {
+    table.noTrump.clear();
     hideRoundIntro();
     players.clearActivity();
     dealSkipped = true;
@@ -879,6 +918,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
 
   function skipDeal(): void {
     if (!ui.dealing) return;
+    table.noTrump.clear();
     hideRoundIntro();
     players.clearActivity();
     dealSkipped = true;

@@ -122,9 +122,17 @@ export function initShine(renderer: THREE.WebGLRenderer, sky: Sky): void {
 /** Время суток сменилось: другое небо в отражениях и другой контурный свет. */
 export function setShineSky(sky: Sky): void {
   current = sky;
-  rimUniform.value.copy(RIM[sky]);
+  rimUniform.value.copy(RIM[sky]).multiplyScalar(reflectLevel);
   const texture = hallTexture(sky);
   for (const material of reflective) material.envMap = texture;
+}
+
+let reflectLevel = 1;
+/** Свет в зале убавили («Тёмная»): отражения зала и контурный свет слабее. 1 — обычно. */
+export function setShineLevel(level: number): void {
+  reflectLevel = level;
+  rimUniform.value.copy(RIM[current]).multiplyScalar(level);
+  for (const material of reflective) material.envMapIntensity = (material.userData.reflect as number) * level;
 }
 
 /** Комната повёрнута вокруг стола — море в отражениях должно быть с той же стороны. */
@@ -169,7 +177,8 @@ export function matte<T extends THREE.Material>(material: T): T {
 export function shiny<T extends THREE.MeshStandardMaterial>(material: T, look: ShineLook): T {
   material.metalness = look.metalness;
   material.roughness = look.roughness;
-  material.envMapIntensity = look.reflect;
+  material.userData.reflect = look.reflect;
+  material.envMapIntensity = look.reflect * reflectLevel;
   material.envMap = hallTexture(current);
   material.envMapRotation.y = roomTurn;
   reflective.add(material);

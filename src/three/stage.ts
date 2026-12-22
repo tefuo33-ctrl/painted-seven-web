@@ -11,7 +11,10 @@ import { QUALITY, gfx, updateSnap } from './gfx';
 import { buildLocation } from './location';
 import { MENU_FOV, type MenuFlight, createMenuFlight } from './menuFlight';
 import { type Obstacle, type OrbitView, OrbitCamera } from './orbit';
+import type { RoundMode } from '../engine';
 import { SKY } from './sunset';
+import { setCardLight } from './card3d';
+import { RoundMood } from './roundMood';
 import { initShine, setShineTurn } from './shine';
 import { FLOOR_Y, SEATS, SEAT_DISTANCE, buildChairs, buildTable } from './table';
 
@@ -55,6 +58,10 @@ const GRADE = `
 const VIGNETTE = `
     float edgeShade(vec2 uv, float strength) {
       return strength * smoothstep(0.35, 0.85, distance(uv, vec2(0.5)));
+    }
+    // Цветной свет раунда поверх картинки: сильнее у краёв кадра, в середине почти нет — карты читаются.
+    float washShade(vec2 uv, float level) {
+      return level * mix(0.05, 0.5, smoothstep(0.2, 0.75, distance(uv, vec2(0.5))));
     }`;
 
 const VignetteShader = {
@@ -62,6 +69,7 @@ const VignetteShader = {
     tDiffuse: { value: null as THREE.Texture | null },
     uStrength: { value: 0.5 },
     uSunset: { value: 0 },
+    uWash: { value: new THREE.Vector4() },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -73,12 +81,14 @@ const VignetteShader = {
     uniform sampler2D tDiffuse;
     uniform float uStrength;
     uniform float uSunset;
+    uniform vec4 uWash;
     varying vec2 vUv;
     ${GRADE}
     ${VIGNETTE}
     void main() {
       vec4 color = texture2D(tDiffuse, vUv);
-      gl_FragColor = vec4(gradeColor(color.rgb, uSunset) * (1.0 - edgeShade(vUv, uStrength)), color.a);
+      vec3 graded = gradeColor(color.rgb, uSunset) * (1.0 - edgeShade(vUv, uStrength));
+      gl_FragColor = vec4(mix(graded, uWash.rgb, washShade(vUv, uWash.a)), color.a);
     }`,
 };
 
@@ -121,6 +131,8 @@ export interface Stage {
   menuFlight: MenuFlight;
   /** Время суток за окнами (закат / ночь) — по партии. */
   setSky(sky: 'sunset' | 'night'): void;
+  /** Какой идёт раунд — под него свет (roundMood.ts). `fresh` — раунд только что начался, а не продолжен с середины. */
+  setRound(mode: RoundMode, fresh: boolean): void;
   /**
    * Мои руки с предметом — отдельным проходом поверх сцены (firstPerson.ts): своя камера в начале координат
    * с углом обзора основной. Пока active выключен, проход не рисуется.
@@ -169,6 +181,14 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
   `${GRADE}
   vec3 CustomToneMapping( vec3 color ) { return gradeColor(color, toneMappingExposure); }`,
 );
+
+/** Главный свет с тенями; в «Тёмной» его почти нет: светит только лампа над столом. */
+const KEY_COLOR = 0xffd2a0;
+const KEY_LIGHT = 1.2;
+const KEY_LIGHT_DARK = 0.16;
+const WHITE = new THREE.Color(1, 1, 1);
+/** Насколько темнеют края кадра в «Тёмной» (обычно — gfx.vignette). */
+const VIGNETTE_DARK = 0.8;
 
 /** Слой, который рисуется прямо на холст в полном разрешении (мои карты). */
 export const CRISP_LAYER = 1;
@@ -222,7 +242,7 @@ export function createStage(container: HTMLElement): Stage {
   scene.add(chairs.group);
 
   // Главный свет с тенями: сверху и чуть со стороны заката.
-  const key = new THREE.DirectionalLight(0xffd2a0, 1.2);
+  const key = new THREE.DirectionalLight(KEY_COLOR, KEY_LIGHT);
   // Почти отвесно, как от лампы: тени короткие и мягкие.
   key.position.set(-3, 18, 4);
   key.target.position.set(0, 0, 1);
@@ -263,10 +283,15 @@ export function createStage(container: HTMLElement): Stage {
   const edges = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
     new THREE.ShaderMaterial({
-      uniforms: { uStrength: { value: gfx.vignette } },
+      uniforms: { uStrength: { value: gfx.vignette }, uWash: { value: new THREE.Vector4() } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: `uniform float uStrength; varying vec2 vUv; ${VIGNETTE}
-        void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0 - pow(1.0 - edgeShade(vUv, uStrength), 1.0 / 2.2)); }`,
+      fragmentShader: `uniform float uStrength; uniform vec4 uWash; varying vec2 vUv; ${VIGNETTE}
+        void main() {
+          float shade = 1.0 - pow(1.0 - edgeShade(vUv, uStrength), 1.0 / 2.2);
+          float wash = washShade(vUv, uWash.a);
+          float alpha = 1.0 - (1.0 - shade) * (1.0 - wash);
+          gl_FragColor = vec4(pow(uWash.rgb, vec3(1.0 / 2.2)) * wash / max(alpha, 1e-4), alpha);
+        }`,
       transparent: true,
       depthTest: false,
       depthWrite: false,
@@ -464,6 +489,21 @@ export function createStage(container: HTMLElement): Stage {
     camera.updateProjectionMatrix();
   }
 
+  /** Свет раунда (roundMood.ts): лампа, комната, края кадра, поправка карт. */
+  const mood = new RoundMood();
+  function applyMood(): void {
+    const { darkness, tint, color } = mood;
+    location.setMood(mood);
+    key.color.set(KEY_COLOR).lerp(WHITE, darkness);
+    key.color.lerp(color, tint * 0.7);
+    key.intensity = THREE.MathUtils.lerp(KEY_LIGHT, KEY_LIGHT_DARK, darkness);
+    setCardLight(darkness);
+    for (const { uStrength, uWash } of [vignette.uniforms, edges.material.uniforms]) {
+      uStrength.value = THREE.MathUtils.lerp(gfx.vignette, VIGNETTE_DARK, darkness);
+      (uWash.value as THREE.Vector4).set(color.r * 0.5, color.g * 0.5, color.b * 0.5, tint);
+    }
+  }
+
   function applySettings(): void {
     const profile = QUALITY[gfx.quality];
     renderer.toneMapping = direct() ? THREE.CustomToneMapping : THREE.NoToneMapping;
@@ -471,8 +511,7 @@ export function createStage(container: HTMLElement): Stage {
     bloom.enabled = gfx.bloom && profile.bloom && !mobile;
     bloom.strength = gfx.bloomStrength;
     // Виньетка и цветокоррекция — на любом качестве: здесь одним проходом, на прямом пути — в материалах и листом edges.
-    vignette.uniforms.uStrength.value = gfx.vignette;
-    edges.material.uniforms.uStrength.value = gfx.vignette;
+    applyMood();
     const shadows = profile.shadowMap > 0 && !mobile;
     renderer.shadowMap.enabled = shadows;
     key.castShadow = shadows;
@@ -639,7 +678,8 @@ export function createStage(container: HTMLElement): Stage {
     }
     location.update(time);
     // Оттенок цветокоррекции — по времени суток за окнами.
-    renderer.toneMappingExposure = vignette.uniforms.uSunset.value = location.sky() === 'sunset' ? 1 : 0;
+    renderer.toneMappingExposure = vignette.uniforms.uSunset.value = (location.sky() === 'sunset' ? 1 : 0) * (1 - mood.darkness);
+    if (mood.update(delta)) applyMood();
     // Камера дальнего фона смотрит так же, как основная.
     backgroundCamera.position.copy(camera.position);
     backgroundCamera.quaternion.copy(camera.quaternion);
@@ -742,6 +782,7 @@ export function createStage(container: HTMLElement): Stage {
     setMenu,
     menuFlight: flight,
     setSky: (sky) => location.setSky(sky),
+    setRound: (mode, fresh) => mood.set(mode, fresh),
     ready: location.ready,
   };
   renderer.setAnimationLoop(frame);

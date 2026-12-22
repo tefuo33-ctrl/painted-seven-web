@@ -110,6 +110,8 @@ export interface Hall {
   group: THREE.Group;
   /** Показать запечённый свет заката или ночи. */
   setSky(sky: Sky): void;
+  /** Настроение раунда: множитель запечённого света (1 — обычный). */
+  setTint(tint: THREE.Color): void;
 }
 
 /**
@@ -149,10 +151,17 @@ function buildHall(model: THREE.Object3D): Hall {
   });
   const root = sceneRoot();
   root.inner.add(model);
+  let shown: Sky = 'sunset';
+  const mood = new THREE.Color(1, 1, 1);
   return {
     group: root.outer,
+    setTint(tint) {
+      mood.copy(tint);
+      material.color.copy(HALL_TINT[shown]).multiply(mood);
+    },
     setSky(sky) {
-      material.color.copy(HALL_TINT[sky]);
+      shown = sky;
+      material.color.copy(HALL_TINT[sky]).multiply(mood);
       for (const { geometry, colors } of sets) geometry.setAttribute('color', colors[sky]);
     },
   };
@@ -163,6 +172,13 @@ const GLOW_MATERIALS: { sky?: THREE.MeshBasicMaterial; glow?: THREE.MeshBasicMat
 
 /** Материалы панорамы: картинка без освещения (по одному на картинку). */
 const PANORAMA_MATERIALS = new Map<string, THREE.MeshBasicMaterial>();
+
+const panoramaTint = new THREE.Color(1, 1, 1);
+/** Настроение раунда: множитель всей картинки за окнами. */
+export function tintPanorama(tint: THREE.Color): void {
+  panoramaTint.copy(tint);
+  for (const material of PANORAMA_MATERIALS.values()) material.color.copy(tint);
+}
 
 /**
  * Закат мягче: жёлтое солнце и его дорожка на воде — розово-персиковые и не такие яркие, небо чуть розовее.
@@ -191,7 +207,7 @@ function prepare(model: THREE.Object3D): void {
       let basic = PANORAMA_MATERIALS.get(material.uuid);
       if (!basic) {
         if (material.map) material.map.colorSpace = THREE.SRGBColorSpace;
-        basic = new THREE.MeshBasicMaterial({ map: material.map, depthWrite: false, fog: false, side: THREE.DoubleSide });
+        basic = new THREE.MeshBasicMaterial({ map: material.map, color: panoramaTint, depthWrite: false, fog: false, side: THREE.DoubleSide });
         if (/sunset/i.test(material.name)) softenSun(basic);
         PANORAMA_MATERIALS.set(material.uuid, basic);
       }
