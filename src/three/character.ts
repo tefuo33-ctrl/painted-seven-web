@@ -93,7 +93,7 @@ interface Template {
 type Paint = Map<string, { tint?: THREE.Color; scale?: THREE.Color }>;
 
 /** Материалы кожи: само тело, веки и ямочки на лице. */
-const SKIN_MATERIALS = ['Vox_BlockSkin', 'Vox_BlockLid', 'Vox_BlockDimple'];
+const SKIN_MATERIALS = ['Vox_BlockSkin', 'Vox_BlockLid', 'Vox_BlockDimple', 'Vox_BlockFold'];
 
 /**
  * Слои одежды: чем больше число, тем «снаружи» вещь. Внутренние слои чуть утапливаются внутрь,
@@ -120,6 +120,8 @@ const COVERED_BODY = /^M_body__(torso|pelvis|upperarm_[LR]|forearm_[LR]|thigh_[L
 type FaceFeature = 'brow' | 'eyes' | 'mouth';
 const FEATURE_OF: Record<string, FaceFeature> = {
   Vox_BlockBrow: 'brow',
+  Vox_BlockBrowHair: 'brow', // брови и усы цвета волос
+  Vox_BlockFold: 'brow', // складки кожи у бровей
   Vox_BlockLid: 'eyes',
   Vox_BlockEyeWhite: 'eyes',
   Vox_BlockPupil: 'eyes',
@@ -161,6 +163,9 @@ export function bakePart(mesh: THREE.Mesh, inset: number, paint: Paint = new Map
   const material = mesh.material as THREE.MeshStandardMaterial;
   const recolor = paint.get(material.name);
   const tint = (recolor?.tint ?? material.color ?? new THREE.Color(1, 1, 1)).clone();
+  // Оттенки вещи в вершинах поделены на `shade` (extras материала): основной цвет вещи — ровно выбранный,
+  // а лацканы и полоски светлее его. Нет такого числа — оттенки как есть.
+  if (recolor?.tint) tint.multiplyScalar((material.userData.shade as number | undefined) ?? 1);
   if (recolor?.scale) tint.multiply(recolor.scale);
   const count = position.count;
   const positions = new Float32Array(count * 3);
@@ -210,9 +215,14 @@ export function bakePart(mesh: THREE.Mesh, inset: number, paint: Paint = new Map
     normals[i * 3] = nx;
     normals[i * 3 + 1] = ny;
     normals[i * 3 + 2] = nz;
-    colors[i * 3] = (color ? color.getX(i) : 1) * tint.r;
-    colors[i * 3 + 1] = (color ? color.getY(i) : 1) * tint.g;
-    colors[i * 3 + 2] = (color ? color.getZ(i) : 1) * tint.b;
+    const r = (color ? color.getX(i) : 1) * tint.r;
+    const g = (color ? color.getY(i) : 1) * tint.g;
+    const b = (color ? color.getZ(i) : 1) * tint.b;
+    // Не ярче 1 — уменьшаем цвет целиком, а не по каналам: иначе светлые полоски уходили в желтизну.
+    const peak = Math.max(1, r, g, b);
+    colors[i * 3] = r / peak;
+    colors[i * 3 + 1] = g / peak;
+    colors[i * 3 + 2] = b / peak;
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -599,6 +609,7 @@ function outfitModel(loaded: Template, skin: Skin, seated: boolean): THREE.Objec
 const BOT_GLASSES: Record<string, { width: number; y: number; front: number }> = {
   young_woman_cubes: { width: 0.262, y: 0.158, front: 0.158 },
   man_01: { width: 0.31, y: 0.193, front: 0.228 },
+  man_02: { width: 0.31, y: 0.248, front: 0.23 },
   man_03: { width: 0.325, y: 0.17, front: 0.205 },
 };
 const GLASSES_NODE = 'M_glasses_sunglasses__head';
@@ -668,6 +679,9 @@ function assembleOutfit(loaded: Template, skin: Skin, seated: boolean): THREE.Ob
         paint.set('Vox_Tint_trousers', tint);
       } else paint.set(name === 'eyes' ? 'Vox_BlockPupil' : `Vox_Tint_${name}`, tint);
     }
+    // Брови и усы (у моделей, где они цвета волос) красятся вместе с волосами.
+    const hairPaint = paint.get('Vox_Tint_hair');
+    if (hairPaint) paint.set('Vox_BlockBrowHair', hairPaint);
   } else {
     const suit = new THREE.Color(outfit.color);
     paint.set('Vox_Tint_jacket', { tint: suit });
@@ -910,6 +924,7 @@ const CIGAR_GRIPS: Record<string, CigarGrip> = {
 };
 // male_base — тот же скелет, но кубики кисти чуть другие: сигара на 6 мм ближе к ладони и на 2,5 мм выше.
 CIGAR_GRIPS.male_base = { ...CIGAR_GRIPS.male_solid, center: [-0.084, -0.1175, -0.011] };
+CIGAR_GRIPS.man_02 = CIGAR_GRIPS.man_01; // кисти одинаковые
 /**
  * Кисть-«лего» (кольцо «C», пальцы не гнутся, отверстие 2 см — сигара толщиной 4,7 см в него не входит):
  * сигара прижата снаружи к прорези кольца, под его серединой (сдвиг от середины кольца, левая кисть).

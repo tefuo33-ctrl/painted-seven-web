@@ -45,7 +45,7 @@ describe('Цвета ботов', () => {
 
   it('волосы и одежда не кислотные; у каждой модели — только её цвета', () => {
     const random = seeded(11);
-    for (const model of [MALE_MODEL, GIRL_MODEL]) {
+    for (const { model } of LOOKS) {
       for (let i = 0; i < 200; i++) {
         const colors = botColors(model, random);
         expect(Object.keys(colors).sort()).toEqual([...lookOf(model).keys].sort());
@@ -74,7 +74,7 @@ describe('Цвета ботов', () => {
       models.forEach((model) => seen.add(model));
     }
     expect(seen).toEqual(new Set(LOOKS.map((look) => look.model)));
-    for (const model of ['man_01', 'man_03']) {
+    for (const model of ['man_01', 'man_02', 'man_03']) {
       expect(sanitizeSkin(lookSkin(model))).toMatchObject({ model, character: model, gender: 'male' });
     }
   });
