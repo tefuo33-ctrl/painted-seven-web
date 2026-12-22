@@ -87,6 +87,11 @@ export class SuitEffect {
     this.visible = false;
   }
 
+  /** Готовая модель масти (для бескозырки, noTrumpEffect.ts); null — ещё не загрузилась. */
+  suitModel(suit: Suit): THREE.Object3D | null {
+    return this.models.get(`suit_${suit}` as ModelName) ?? null;
+  }
+
   /** Сейчас показано (для проверки из консоли и тестов). */
   get current(): { suit: Suit; badge: SuitBadge } | null {
     return this.visible ? this.shown : null;

@@ -421,7 +421,7 @@ export class Room {
           // Камера сверху, тасовка, карты по одной, возврат камеры (src/shared/dealTiming.ts);
           // подъём камеры и тасовка у игроков уже шли, пока сервер ждал BEFORE_DEAL.
           const total = currentRound(game).cards * game.playerNames.length;
-          this.dealPause = this.dealSkipped ? SKIPPED_DEAL_PAUSE : Math.max(1600, dealSeconds(total) * 1000 - BEFORE_DEAL + 300);
+          this.dealPause = this.dealSkipped ? SKIPPED_DEAL_PAUSE : Math.max(1600, dealSeconds(total, 1, currentRound(game).mode === 'noTrump') * 1000 - BEFORE_DEAL + 300);
         });
         break;
       case 'bidding':

@@ -6,9 +6,10 @@
 import * as THREE from 'three';
 import { createLoader } from './loader';
 import { smooth } from './gfx';
-import { type Hall, LANTERN_POSITIONS, SKY, type Sky, URL_SKY, lightingFor, loadPanorama, loadSunsetScene, mergeStatic } from './sunset';
-import { setShineSky, shiny } from './shine';
-import { METRE } from './table';
+import { type Hall, LANTERN_POSITIONS, SKY, type Sky, URL_SKY, lightingFor, loadPanorama, loadSunsetScene, mergeStatic, tintPanorama } from './sunset';
+import type { RoundMood } from './roundMood';
+import { setShineLevel, setShineSky, shiny } from './shine';
+import { METRE, TABLE_RADIUS } from './table';
 
 /** Потолок зала в координатах игры: (3.6 м − 0.72 м) · METRE; до него доходит цепь люстры. */
 const CEILING_Y = 21;
@@ -21,6 +22,17 @@ const SUN_LIGHT = 2.2;
 const AMBIENT_LIGHT = 1.1;
 const SKY_LIGHT = 0.9;
 const LANTERN_LIGHT = 30;
+/** Обычно лампа светит на всё, что ниже неё; в «Тёмной» — белым конусом только на стол, с мягким краем. */
+const LAMP_ANGLE = Math.PI / 2 - 0.01;
+const LAMP_EDGE = 0.02;
+const DARK_COLOR = new THREE.Color(0xfffaf4);
+const DARK_LIGHT = 74;
+const DARK_EDGE = 0.4;
+/** Сколько остаётся в «Тёмной»: от света зала и вида за окнами, от общего света на людях. */
+const DARK_HALL = new THREE.Color(0.13, 0.13, 0.16);
+const DARK_AMBIENT = 0.2;
+/** Отражённый от сукна белый свет: чуть подсвечивает людей снизу. */
+const DARK_BOUNCE = new THREE.Color(0.75, 0.8, 0.78);
 
 export interface Location {
   group: THREE.Group;
@@ -32,6 +44,8 @@ export interface Location {
   setSky(sky: Sky): void;
   /** Что сейчас за окнами. */
   sky(): Sky;
+  /** Свет под настроение раунда («Тёмная», «Плюса», «Минуса»). */
+  setMood(mood: RoundMood): void;
 }
 
 /**
@@ -48,6 +62,8 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
   const metre = METRE;
   const attachY = 1.6 * metre;
   const chandelier = new THREE.Group();
+  /** Свечи люстры: в «Тёмной» они тоже почти гаснут. */
+  const candles: { material: THREE.MeshStandardMaterial; emissive: THREE.Color }[] = [];
   chandelier.position.set(0, attachY, 0);
   // По имени её прячет камера раздачи (вид сверху), чтобы люстра не закрывала стол.
   chandelier.name = 'chandelier';
@@ -73,6 +89,7 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
           mesh.castShadow = false; // тень люстры легла бы пятном на сукно
           mesh.receiveShadow = false;
           const material = mesh.material as THREE.MeshStandardMaterial;
+          if (material.emissive) candles.push({ material, emissive: material.emissive.clone() });
           if (/bronze/i.test(material.name)) shiny(material, { metalness: 0.8, roughness: 0.4, reflect: 1.3 });
         });
         chandelier.add(part);
@@ -83,9 +100,21 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
   );
 
   // Главный свет — точка в люстре над столом: чем выше, тем мягче пятно на сукне.
-  const light = new THREE.PointLight(TABLE_COLOR, TABLE_LIGHT, 70, 1.0);
-  light.position.set(0, attachY - 0.5 * metre, 0);
-  group.add(light);
+  // Прожектор вместо точки: обычно он раскрыт на полсферы вниз (вид тот же), в «Тёмной» сужается до стола.
+  // Так не нужен второй источник света, а телефону каждый из них заметен.
+  const light = new THREE.SpotLight(TABLE_COLOR, TABLE_LIGHT, 70, LAMP_ANGLE, LAMP_EDGE, 1.0);
+  const lampY = attachY - 0.5 * metre;
+  light.position.set(0, lampY, 0);
+  group.add(light, light.target);
+  const darkAngle = Math.atan((TABLE_RADIUS * 1.25) / lampY);
+  /** Настроение раунда: насколько темно, сила цветного света и его цвет. */
+  const mood = { dark: 0, wash: 0, color: new THREE.Color() };
+  const roomTint = new THREE.Color(1, 1, 1);
+  /** Подкрасить цвет светом раунда, яркость та же. */
+  const washed = (color: THREE.Color, amount: number) => {
+    const strength = Math.max(color.r, color.g, color.b);
+    return color.lerp(new THREE.Color().copy(mood.color).multiplyScalar(strength), amount * mood.wash);
+  };
 
   // Пока сцена заката грузится — тёплое закатное небо и мягкий общий свет вокруг стола.
   let sky: Sky = SKY;
@@ -100,15 +129,20 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
   const hemis: THREE.HemisphereLight[] = [];
   const applyLight = (value: Sky) => {
     const light = lightingFor(value);
+    const fade = THREE.MathUtils.lerp(1, DARK_AMBIENT, mood.dark);
     for (const sun of suns) {
-      sun.color.copy(light.sunColor);
-      sun.intensity = SUN_LIGHT * light.sunStrength;
+      washed(sun.color.copy(light.sunColor), 0.8);
+      sun.intensity = SUN_LIGHT * light.sunStrength * fade;
       sun.position.copy(light.sunDirection).multiplyScalar(60);
     }
-    for (const ambient of ambients) ambient.color.copy(light.ambient);
+    for (const ambient of ambients) {
+      washed(ambient.color.copy(light.ambient), 0.8);
+      ambient.intensity = AMBIENT_LIGHT * fade;
+    }
     for (const hemi of hemis) {
-      hemi.color.copy(light.skyTop);
-      hemi.groundColor.copy(light.skyGround);
+      washed(hemi.color.copy(light.skyTop), 0.8);
+      washed(hemi.groundColor.copy(light.skyGround).lerp(DARK_BOUNCE, mood.dark), 0.8);
+      hemi.intensity = SKY_LIGHT * fade;
     }
   };
   // Панорамы — по одной на время суток, грузятся один раз.
@@ -129,6 +163,7 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
       scene.background = null; // небо теперь рисуется дальним фоном
       group.add(near.group);
       hall = near;
+      hall.setTint(roomTint);
       panoramas.set(sky, Promise.resolve(first));
       for (const target of [group, background]) {
         const sun = new THREE.DirectionalLight();
@@ -157,6 +192,22 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
     group,
     ready,
     sky: () => sky,
+    setMood({ darkness, tint, color }) {
+      mood.dark = darkness;
+      mood.wash = tint;
+      mood.color.copy(color);
+      washed(light.color.set(TABLE_COLOR).lerp(DARK_COLOR, darkness), 0.7);
+      light.intensity = THREE.MathUtils.lerp(TABLE_LIGHT, DARK_LIGHT, darkness);
+      // Конус сужается плавно, от полсферы до стола.
+      light.angle = THREE.MathUtils.lerp(LAMP_ANGLE, darkAngle, darkness);
+      light.penumbra = THREE.MathUtils.lerp(LAMP_EDGE, DARK_EDGE, darkness);
+      applyLight(sky);
+      const room = washed(roomTint.setRGB(1, 1, 1).lerp(DARK_HALL, darkness), 0.75);
+      hall?.setTint(room);
+      setShineLevel(THREE.MathUtils.lerp(1, 0.35, darkness));
+      for (const { material, emissive } of candles) material.emissive.copy(emissive).multiply(room);
+      tintPanorama(room.clone().multiplyScalar(THREE.MathUtils.lerp(1, 0.6, darkness))); // за окнами ещё темнее
+    },
     setSky(next) {
       const wanted = URL_SKY ?? next;
       if (wanted === sky) return;
@@ -177,7 +228,7 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
     },
     update(time) {
       lanterns.forEach((lantern, i) => {
-        lantern.intensity = LANTERN_LIGHT * (1 + Math.sin(time * (6 + i) + i * 3) * 0.06);
+        lantern.intensity = LANTERN_LIGHT * (1 - mood.dark) * (1 + Math.sin(time * (6 + i) + i * 3) * 0.06);
       });
     },
   };

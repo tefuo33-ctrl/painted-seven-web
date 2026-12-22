@@ -44,6 +44,18 @@ const LOD_BIAS = -0.9;
 /** Холодный отблеск на карте (семёрка пик легла на стол): точка (мир) и сила 0…1. */
 export const cardFlash = { value: new THREE.Vector4() };
 
+/**
+ * Поправка света для карт на столе: лампа тёплая, и бумага желтела — чуть возвращаем белизну. В «Тёмной» лампа белая,
+ * и поправка другая (setCardLight).
+ */
+const CARD_LIGHT_WARM = new THREE.Vector3(0.56, 0.83, 1.06);
+const CARD_LIGHT_WHITE = new THREE.Vector3(0.58, 0.62, 0.62);
+const cardLight = { value: CARD_LIGHT_WARM.clone() };
+/** `white` — насколько лампа над столом белая (0 — обычный раунд, 1 — «Тёмная»). */
+export function setCardLight(white: number): void {
+  cardLight.value.lerpVectors(CARD_LIGHT_WARM, CARD_LIGHT_WHITE, white);
+}
+
 /** Ребро карты: тонкая светлая кромка сверху и тёмная снизу — видно толщину бумаги. */
 const EDGE_LIGHT = `
       vec2 cardUv = fract(vMapUv * vec2(10.0, 5.0));
@@ -127,9 +139,10 @@ function getMaterials(): Record<Look, THREE.MeshLambertMaterial> {
         previous.call(material, shader, renderer);
         sharpArt(shader, map);
         shader.uniforms.uCardFlash = cardFlash;
+        shader.uniforms.uCardLight = cardLight;
         shader.vertexShader = `varying vec3 vCardAt;\n${shader.vertexShader}`.replace('#include <project_vertex>', '#include <project_vertex>\n\tvCardAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
         // Лёгкий глянец бумаги: отражение люстры под своим углом, поэтому в полёте карта на миг светлеет.
-        shader.fragmentShader = `uniform vec4 uCardFlash;\nvarying vec3 vCardAt;\n${shader.fragmentShader}`.replace(
+        shader.fragmentShader = `uniform vec4 uCardFlash;\nuniform vec3 uCardLight;\nvarying vec3 vCardAt;\n${shader.fragmentShader}`.replace(
           '#include <opaque_fragment>',
           `${EDGE_LIGHT}
       vec3 toLamp = normalize((viewMatrix * vec4(0.0, 8.0, 0.0, 1.0)).xyz + vViewPosition);
@@ -137,7 +150,7 @@ function getMaterials(): Record<Look, THREE.MeshLambertMaterial> {
       // Лампа тёплая — бумага желтела; чуть возвращаем белизну. И слабее общий свет: иначе бумага упирается
       // в потолок ниже, а рисунок светлеет дальше — масти и фигуры бледнели.
       // Своё свечение карты (подсвеченная) не красим: оно и так нейтральное, иначе уходит в сиреневый.
-      outgoingLight = (outgoingLight - totalEmissiveRadiance) * vec3(0.56, 0.83, 1.06) + totalEmissiveRadiance * vec3(0.8, 0.74, 0.62);
+      outgoingLight = (outgoingLight - totalEmissiveRadiance) * uCardLight + totalEmissiveRadiance * vec3(0.8, 0.74, 0.62);
       outgoingLight *= 1.0 + 0.08 * rim + 0.14 * gloss; // умножением: прибавка засвечивала тёмный рисунок
       // Потолок — с сохранением оттенка: по каналам отдельно бумага уходила в желтизну и зелень.
       outgoingLight *= min(1.0, ${cap.toFixed(3)} / max(max(outgoingLight.r, outgoingLight.g), max(outgoingLight.b, 1e-4)));

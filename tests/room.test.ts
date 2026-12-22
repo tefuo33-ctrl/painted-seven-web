@@ -268,5 +268,5 @@ describe('Имена ботов и коды комнат', () => {
 
 /** Сколько ждать от старта раунда до начала заказа: пауза сервера перед раздачей и анимация раздачи. */
 function dealWait(game: GameState): number {
-  return Math.ceil(dealSeconds(game.rounds[game.roundIndex].cards * game.playerNames.length) * 1000) + 500;
+  return Math.ceil(dealSeconds(game.rounds[game.roundIndex].cards * game.playerNames.length, 1, game.rounds[game.roundIndex].mode === 'noTrump') * 1000) + 500;
 }
