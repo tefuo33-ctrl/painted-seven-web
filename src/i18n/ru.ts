@@ -262,6 +262,7 @@ export const ru = {
   'wardrobe.man1': 'Мужчина 1',
   'wardrobe.man2': 'Мужчина 2',
   'wardrobe.man3': 'Мужчина 3',
+  'wardrobe.man4': 'Мужчина 4',
   'wardrobe.hint': 'Потяните персонажа, чтобы повернуть его.',
   'item.ITEM_BLINDFOLD': 'Шёлковая повязка',
   'item.ITEM_BLINDFOLD.about': 'Противник в следующем раунде закажет, не видя своих карт.',

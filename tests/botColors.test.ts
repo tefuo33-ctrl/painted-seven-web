@@ -74,7 +74,7 @@ describe('Цвета ботов', () => {
       models.forEach((model) => seen.add(model));
     }
     expect(seen).toEqual(new Set(LOOKS.map((look) => look.model)));
-    for (const model of ['man_01', 'man_02', 'man_03']) {
+    for (const model of ['man_01', 'man_02', 'man_03', 'man_04']) {
       expect(sanitizeSkin(lookSkin(model))).toMatchObject({ model, character: model, gender: 'male' });
     }
   });

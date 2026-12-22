@@ -39,7 +39,7 @@ export interface Look {
   character?: string;
   gender: Gender;
   /** Название в гардеробе (ключ перевода). */
-  name: 'wardrobe.male' | 'wardrobe.female' | 'wardrobe.man1' | 'wardrobe.man2' | 'wardrobe.man3';
+  name: 'wardrobe.male' | 'wardrobe.female' | 'wardrobe.man1' | 'wardrobe.man2' | 'wardrobe.man3' | 'wardrobe.man4';
   /** Свои очки персонажа (вещь модели): у игрока надеты всегда, у бота вместо них — тёмные, знак бота. */
   ownGlasses?: string;
   keys: ColorKey[];
@@ -90,6 +90,15 @@ export const LOOKS: Look[] = [
     ownGlasses: 'man03_glasses',
     keys: ['skin', 'hair', 'coat', 'sweater', 'shirt', 'tie', 'trousers', 'shoes', 'eyes'],
     defaults: { skin: 0xcfa184, hair: 0x402917, coat: 0x0d111c, sweater: 0xcdb693, shirt: 0xb4c6d6, tie: 0x9c7469, trousers: 0x282732, shoes: 0x241b16, eyes: 0x3e2616 },
+  },
+  {
+    model: 'man_04',
+    character: 'man_04',
+    gender: 'male',
+    name: 'wardrobe.man4',
+    ownGlasses: 'man04_glasses',
+    keys: ['skin', 'hair', 'sweater', 'trousers', 'shoes', 'eyes'],
+    defaults: { skin: 0xe2b691, hair: 0x693d28, sweater: 0x222327, trousers: 0x343436, shoes: 0x6f3e1e, eyes: 0x422418 },
   },
 ];
 

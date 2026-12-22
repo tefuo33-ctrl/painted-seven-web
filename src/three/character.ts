@@ -5,6 +5,7 @@
 // деталей M_face_<эмоция>__head: переключаем их, и персонаж улыбается, хмурится, удивляется.
 
 import * as THREE from 'three';
+import { HABITS, type Habit, type HabitFingers, habitFor, habitPoint, habitTrack } from './habits';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MALE_MODEL } from '../shared/skin';
@@ -619,6 +620,7 @@ const BOT_GLASSES: Record<string, { width: number; y: number; front: number }> =
   man_01: { width: 0.31, y: 0.193, front: 0.228 },
   man_02: { width: 0.31, y: 0.248, front: 0.23 },
   man_03: { width: 0.325, y: 0.17, front: 0.205 },
+  man_04: { width: 0.34, y: 0.215, front: 0.23 },
 };
 const GLASSES_NODE = 'M_glasses_sunglasses__head';
 
@@ -842,6 +844,18 @@ const PINCH_FINGERS: readonly (readonly [string, number])[] = [
  */
 const POKER = { fromCenter: 6.05, step: 0.1, peekStep: 0.17, lift: 0.62, lean: 0.2 };
 const POKER_FINGERS: readonly (readonly [string, number])[] = [1, 2, 3, 4].flatMap((i) => [[`finger${i}`, -0.12] as const, [`finger${i}b`, -0.2] as const]);
+/** Пальцы в жестах-привычках (левая кисть, поворот вокруг z) и где их кончики в кисти (м). */
+const HABIT_FINGERS: Record<HabitFingers, { bend: readonly (readonly [string, number])[]; tip: readonly [number, number, number] }> = {
+  pinch: {
+    bend: [...[1, 2, 3].flatMap((i) => [[`finger${i}`, -0.9] as const, [`finger${i}b`, -0.9] as const]), ['finger4', -0.55], ['finger4b', -0.35], ['thumb', -0.75], ['thumbb', 0.2]],
+    tip: [-0.055, -0.1, 0.03],
+  },
+  point: {
+    bend: [...[1, 2, 3].flatMap((i) => [[`finger${i}`, -1.35] as const, [`finger${i}b`, -1.4] as const]), ['finger4', -0.1], ['finger4b', -0.1], ['thumb', -1.1], ['thumbb', 0]],
+    tip: [-0.01, -0.125, 0.035],
+  },
+  soft: { bend: [...[1, 2, 3, 4].flatMap((i) => [[`finger${i}`, -0.25] as const, [`finger${i}b`, -0.2] as const]), ['thumb', -0.3], ['thumbb', 0]], tip: [-0.03, -0.1, 0] },
+};
 const FREE_THROWS = new Set<Throw>(['throwfree_r', 'throwfree_l']);
 /** Во сколько раз быстрее клипа играем бросок: персонаж бросает резко, без долгого замаха. */
 export const THROW_SPEED = 1.8;
@@ -953,6 +967,7 @@ const CIGAR_GRIPS: Record<string, CigarGrip> = {
 // male_base — тот же скелет, но кубики кисти чуть другие: сигара на 6 мм ближе к ладони и на 2,5 мм выше.
 CIGAR_GRIPS.male_base = { ...CIGAR_GRIPS.male_solid, center: [-0.084, -0.1175, -0.011] };
 CIGAR_GRIPS.man_02 = CIGAR_GRIPS.man_01; // кисти одинаковые
+CIGAR_GRIPS.man_04 = CIGAR_GRIPS.man_01;
 /**
  * Кисть-«лего» (кольцо «C», пальцы не гнутся, отверстие 2 см — сигара толщиной 4,7 см в него не входит):
  * сигара прижата снаружи к прорези кольца, под его серединой (сдвиг от середины кольца, левая кисть).
@@ -1186,6 +1201,20 @@ export class Character {
   private ikParent = new THREE.Quaternion();
   private ikFrom = new THREE.Quaternion();
 
+  /** Привычка, которую он сейчас делает: какой рукой, секунда, началось ли лицо; через сколько следующая сама. */
+  private habit: { act: Habit; side: 'L' | 'R'; time: number; mood: boolean } | null = null;
+  private habitWait = 25 + Math.random() * 50;
+  private habitWeight = 0;
+  private habitShape: HabitFingers = 'soft';
+  /** Очки на лице (мировые или тёмные) и их исходное место: жест их сдвигает. */
+  private faceGlasses: { node: THREE.Object3D; home: THREE.Vector3 }[] = [];
+  private hbTip = new THREE.Vector3();
+  private hbTurn = new THREE.Quaternion();
+  private hbX = new THREE.Vector3();
+  private hbY = new THREE.Vector3();
+  private hbZ = new THREE.Vector3();
+  private hbMat = new THREE.Matrix4();
+
   private seated: boolean;
   private skin: Skin;
   private model: THREE.Object3D | null = null;
@@ -1277,6 +1306,11 @@ export class Character {
           this.faces.set(emotion, parts);
         }
       });
+      this.habit = null;
+      this.faceGlasses = [];
+      model.traverse((object) => {
+        if (/^M_[a-z0-9_]*glasses/.test(object.name)) this.faceGlasses.push({ node: object, home: object.position.clone() });
+      });
       if (this.seated) {
         this.joint('M_thigh_L').rotation.x = -1.3;
         this.joint('M_thigh_R').rotation.x = -1.3;
@@ -1362,6 +1396,7 @@ export class Character {
   /** Руки берутся за дело: тасовать, раздавать — или возвращаются к обычной позе (null). */
   setActivity(activity: Activity): void {
     if (activity === this.activity) return;
+    if (activity) this.stopHabit();
     this.activity = activity;
     // Тасовка и раздача начинаются с начала цикла (деление колоды, первый бросок).
     if (activity) this.actions.get(activity)?.reset().play();
@@ -1439,6 +1474,7 @@ export class Character {
     const holds = SIT_POSES[this.cigarSit ?? (this.losing ? 'pose_loser' : this.sitPose)];
     this.throwHolder = holds === 'L' ? 'L' : 'R';
     const free: Throw = this.throwHolder === 'L' ? 'throwfree_r' : 'throwfree_l';
+    this.stopHabit(); // свободная рука нужна для броска
     // Свободная рука держит сигару — бросает рука с веером (прежний бросок той же рукой).
     const freeBusy = this.cigar !== null && this.cigar.side !== this.throwHolder;
     this.throwClip = this.actions.has(free) && !freeBusy && !this.poker ? free : this.throwHolder === 'L' ? 'throw_l' : 'throw_r';
@@ -2110,9 +2146,91 @@ export class Character {
     this.behavior.nod();
   }
 
+  /** Жест, который начнётся чуть позже (после события партии). */
+  private habitNext: { act: Habit; wait: number } | null = null;
+
+  /** Сделать свой жест сейчас (по имени; без имени — главный). false — рука занята. */
+  doHabit(name?: string): boolean {
+    const all = HABITS[modelOf(this.skin)] ?? [];
+    const act = name ? all.find((habit) => habit.name === name) : all[0];
+    return !!act && this.startHabit(act);
+  }
+
+  private startHabit(act: Habit): boolean {
+    const side = this.fanSide === 'L' ? 'R' : 'L'; // рука без карт
+    const busy = this.activity || this.throwClip || this.gestureClip || this.cigar || this.habit || this.reachWeight > 0 || !this.seated;
+    // Вещь на голове (повязка, монокль, розовые очки) или повязка — лицо трогать нельзя.
+    if (busy || (act.side && act.side !== side) || (act.anchor === 'head' && this.headSocket)) return false;
+    if (act.glasses && this.faceGlasses.every(({ node }) => !node.visible)) return false;
+    this.habit = { act, side, time: 0, mood: false };
+    return true;
+  }
+
+  private stopHabit(): void {
+    this.habit = null;
+    this.habitNext = null;
+  }
+
+  /** Жест-привычка: рука идёт к лицу поверх позы, очки — за рукой. Зовётся после позы и головы. */
+  private updateHabit(delta: number): void {
+    this.habitWait -= delta;
+    if (this.habitNext && (this.habitNext.wait -= delta) <= 0) {
+      this.startHabit(this.habitNext.act);
+      this.habitNext = null;
+    }
+    if (this.habitWait <= 0) {
+      this.habitWait = 45 + Math.random() * 60;
+      const all = HABITS[modelOf(this.skin)] ?? [];
+      const act = all[Math.random() < 0.65 ? 0 : Math.floor(Math.random() * all.length)];
+      if (act) this.startHabit(act);
+    }
+    const now = this.habit;
+    if (now) {
+      now.time += delta;
+      const { act } = now;
+      if (!now.mood && now.time >= act.mood.at) {
+        now.mood = true;
+        this.behavior.feel(act.mood.feelings[Math.floor(Math.random() * act.mood.feelings.length)], Priority.Social, act.mood.hold);
+        if (act.mood.gaze) this.behavior.glance(act.mood.gaze, act.mood.hold);
+      }
+      // Рука занята другим делом (сигара, жест, карты перешли в неё) — бросает на полпути.
+      if (this.cigar || this.gestureClip || now.side === this.fanSide || now.time >= act.seconds) this.habit = null;
+    }
+    const lift = now && now.act.glasses ? habitTrack(now.act.glasses, now.time) : 0;
+    const follow = 1 - Math.exp(-(now ? 30 : 10) * delta);
+    for (const { node, home } of this.faceGlasses) node.position.y += (home.y + lift - node.position.y) * follow;
+    if (this.habit) {
+      const { act, side, time } = this.habit;
+      const sign = side === 'L' ? 1 : -1;
+      const anchor = this.joint(act.anchor === 'head' ? 'M_head' : 'M_torso');
+      anchor.updateWorldMatrix(true, false);
+      // Кисть в системе головы: пальцы (−y) — вдоль point, ладонь (−x у левой, +x у правой) — вдоль palm.
+      const y = this.hbY.set(act.point[0] * sign, act.point[1], act.point[2]).normalize().negate();
+      const x = this.hbX.set(act.palm[0] * sign, act.palm[1], act.palm[2]).multiplyScalar(-sign);
+      x.addScaledVector(y, -x.dot(y)).normalize();
+      this.hbTurn.setFromRotationMatrix(this.hbMat.makeBasis(x, y, this.hbZ.crossVectors(x, y)));
+      habitPoint(act, time, this.cgPos);
+      this.cgPos.x *= sign;
+      const tip = HABIT_FINGERS[act.fingers].tip;
+      this.cgPos.sub(this.hbTip.set(tip[0] * sign, tip[1], tip[2]).applyQuaternion(this.hbTurn));
+      anchor.localToWorld(this.cgPos);
+      this.hbTurn.premultiply(anchor.getWorldQuaternion(this.cgParent));
+      this.habitShape = act.fingers;
+      // Последние полсекунды рука уже возвращается в позу.
+      this.reach(side, time < act.seconds - 0.55 ? this.cgPos : null, this.hbTurn);
+      this.habitWeight = this.reachWeight;
+    } else if (this.habitWeight > 0) {
+      if (!this.cigar) this.reach(this.reachSide, null);
+      this.habitWeight = this.reachWeight;
+    }
+  }
+
   /** Событие партии для этого персонажа: реакцию выбирает его характер. */
   event(event: CharacterEvent): void {
     this.behavior.onEvent(event);
+    const act = habitFor(modelOf(this.skin), event.type);
+    // Не в ту же секунду, а чуть погодя: сначала сам ход или карты.
+    if (act) this.habitNext = { act, wait: 0.9 + Math.random() * 1.2 };
   }
 
   /** Показать эмоцию на `seconds` секунд (как игровое событие). */
@@ -2241,8 +2359,10 @@ export class Character {
     const yaw = smoking
       ? this.cigar!.side === 'R' ? -0.1 : 0.1
       : this.activity || mind.gaze.kind === 'table' ? 0 : mind.gaze.kind === 'cards' ? cardsYaw : this.targetYaw;
-    const nod = mind.nod + Math.sin(t * 0.7) * 0.02;
-    head.rotation.y += (headRest.y + yaw + mind.shake - head.rotation.y) * (1 - Math.exp(-3.2 * tempo * delta));
+    const bow = this.habit?.act.bow ? habitTrack(this.habit.act.bow, this.habit.time) : 0;
+    const nod = mind.nod + Math.sin(t * 0.7) * 0.02 + bow;
+    const turn = this.habit?.act.turn ? habitTrack(this.habit.act.turn, this.habit.time) * (this.habit.side === 'L' ? 1 : -1) : 0;
+    head.rotation.y += (headRest.y + yaw + turn + mind.shake - head.rotation.y) * (1 - Math.exp(-3.2 * tempo * delta));
     // Навеселе: голова качается вслед за корпусом (с отставанием, сильнее) и чуть свешивается вперёд.
     // Это цель плавного движения головы, а не добавка за кадр — иначе наклон копился бы.
     const drunkRoll = tipsy > 0 ? Math.sin(t * 1.15 - 0.9) * 0.14 * tipsy : 0;
@@ -2276,11 +2396,14 @@ export class Character {
 
     // Предмет в руке: рука тянется к нему поверх позы (вход ~0.35 с, выход ~0.5 с).
     this.planCigar();
+    if (!this.cigar) this.updateHabit(delta);
+    else this.habit = null;
     // Рука тянется и возвращается с плавным разгоном и торможением (за ~0.45 с и ~0.6 с), без рывка в первом кадре.
-    this.reachLinear = THREE.MathUtils.clamp(this.reachLinear + (this.reachWant ? delta / 0.45 : -delta / 0.6), 0, 1);
+    this.reachLinear = THREE.MathUtils.clamp(this.reachLinear + (this.reachWant ? delta / 0.45 : -delta / (this.throwClip || this.activity ? 0.16 : 0.6)), 0, 1);
     this.reachWeight = smoothstep(this.reachLinear);
     if (this.reachWeight > 0.005) this.solveReach(this.reachSide, this.reachTarget, this.reachWeight, this.reachTurn);
     else this.reachWeight = 0;
+    if (this.habitWeight > 0) this.bendFingers(this.reachSide, HABIT_FINGERS[this.habitShape].bend, this.reachWeight);
     this.holdPoker(this.fanSide, delta, mind.gaze.kind === 'cards' && !smoking);
     this.holdFan(this.fanSide, delta);
     this.holdCigar();

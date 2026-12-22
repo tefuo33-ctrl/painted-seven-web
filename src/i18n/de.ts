@@ -251,6 +251,7 @@ export const de: Dictionary = {
   'wardrobe.man1': 'Mann 1',
   'wardrobe.man2': 'Mann 2',
   'wardrobe.man3': 'Mann 3',
+  'wardrobe.man4': 'Mann 4',
   'wardrobe.hint': 'Ziehen Sie die Figur, um sie zu drehen.',
   'item.ITEM_BLINDFOLD': 'Seidene Augenbinde',
   'item.ITEM_BLINDFOLD.about': 'Nächste Runde sagt der Gegner an, ohne seine Karten zu sehen.',

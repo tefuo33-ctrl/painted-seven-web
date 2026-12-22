@@ -177,6 +177,28 @@
    ],
    "clips": "__man_02",
    "hide": []
+  },
+  "man_04": {
+   "parent": "M_head",
+   "position": [
+    0.0,
+    0.215,
+    0.205
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "clips": "__man_04",
+   "hide": [
+    "M_man04_glasses__head"
+   ]
   }
  }
 }

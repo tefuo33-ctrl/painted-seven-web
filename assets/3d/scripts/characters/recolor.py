@@ -23,13 +23,14 @@ ITEMS = {
     "man_03": dict(hair="hair", hair2="hair", coat="coat", coat_dark="coat", lapel="coat", skirt_standing="coat", skirt_seated="coat",
                    sweater="sweater", shirt="shirt", shirt_dark="shirt", tie="tie", tie2="tie", tie_dark="tie",
                    trousers="trousers", shoes="shoes", skin_dark="SKIN"),
+    "man_04": dict(hair="hair", shirt="sweater", trousers="trousers", shoes="shoes"),
 }
 # цвета бровей и усов; остальное в материале бровей — складки кожи
-BROWS = {"man_01": {"926218", "ac761e"}, "man_02": {"583a24", "4e3420"}, "man_03": {"422a18"}}
+BROWS = {"man_01": {"926218", "ac761e"}, "man_02": {"583a24", "4e3420"}, "man_03": {"422a18"}, "man_04": {"623a24"}}
 # у man_02 веки опущенных глаз лежали в материале бровей
 LIDS = {"man_02": {"d4966c"}}
 # внутри рта: не зависит от цвета кожи
-INSIDE = {"4c1216", "9c2228", "d6686c", "461214", "962428", "d0686a", "5c1c20", "a43c3a"}
+INSIDE = {"4c1216", "9c2228", "d6686c", "461214", "962428", "d0686a", "5c1c20", "a43c3a", "4a1414", "a63630", "ce685c"}
 
 
 def srgb(v):

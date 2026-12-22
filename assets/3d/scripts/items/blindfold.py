@@ -64,6 +64,7 @@ HEADS = {
     "man_01":            dict(socket=(0.0, -0.199, 0.195), W=0.2, back=0.22),
     "man_02":            dict(socket=(0.0, -0.205, 0.25), W=0.2, back=0.22),
     "man_03":            dict(socket=(0.0, -0.174, 0.162), W=0.2, back=0.22),
+    "man_04":            dict(socket=(0.0, -0.205, 0.215), W=0.23, back=0.22),
 }
 DEFAULT = "purple_suit"
 
