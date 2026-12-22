@@ -157,6 +157,26 @@
    ],
    "clips": "__man_01",
    "hide": []
+  },
+  "man_02": {
+   "parent": "M_head",
+   "position": [
+    0.0,
+    0.25,
+    0.205
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "clips": "__man_02",
+   "hide": []
   }
  }
 }

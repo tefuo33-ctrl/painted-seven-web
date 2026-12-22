@@ -190,6 +190,7 @@ EYES = {
     "male_solid":        dict(pos=(-0.08, -0.198, 0.25), scale=1.0),
     "male_base":         dict(pos=(-0.08, -0.198, 0.25), scale=1.0),
     "man_01":            dict(pos=(-0.06, -0.207, 0.195), scale=0.75),
+    "man_02":            dict(pos=(-0.075, -0.207, 0.25), scale=0.75),
     "man_03":            dict(pos=(-0.0715, -0.182, 0.162), scale=0.8),
 }
 

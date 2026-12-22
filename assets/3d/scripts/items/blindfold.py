@@ -62,6 +62,7 @@ HEADS = {
     "male_solid":        dict(socket=(0.0, -0.19, 0.26), W=0.255, back=0.25),
     "male_base":         dict(socket=(0.0, -0.19, 0.26), W=0.29, back=0.25),
     "man_01":            dict(socket=(0.0, -0.199, 0.195), W=0.2, back=0.22),
+    "man_02":            dict(socket=(0.0, -0.205, 0.25), W=0.2, back=0.22),
     "man_03":            dict(socket=(0.0, -0.174, 0.162), W=0.2, back=0.22),
 }
 DEFAULT = "purple_suit"
