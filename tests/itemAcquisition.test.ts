@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { chooseBid, chooseMove } from '../src/ai/bot';
 import {
   type GameState,
+  type ItemId,
+  rewardCount,
   ITEM_IDS,
   ITEM_INVENTORY_CAPACITY,
   allowedBids,
@@ -190,10 +192,41 @@ describe('Награды', () => {
     expect(early.items!.inventory[0]).toHaveLength(0);
   });
 
+  it('за 1–2 комбинации один предмет, за 3 и больше — два (и не больше)', () => {
+    expect([0, 1, 2, 3, 4, 5, 6].map(rewardCount)).toEqual([0, 1, 1, 2, 2, 2, 2]);
+    const three = (inventory: ItemId[]) => {
+      const game = createGame({ seed: 11, firstDealer: 3 });
+      for (const item of inventory) giveItem(game, 0, item);
+      game.rounds = [{ mode: 'normal', cards: 6 }, { mode: 'normal', cards: 6 }];
+      dealCards(game);
+      game.hands[0] = parseCards('♥В ♥Д ♥К ♥Т ♣6 ♣7 ♣8'); // Двор, Корона, Нижняя лесенка
+      dealtItems(game);
+      game.phase = 'roundEnd';
+      game.sheet.push({ round: game.rounds[0], trump: null, dealer: 3, cells: [{ bid: 1, tricks: 1 }, none, none, none].map((c) => ({ ...c, points: 0, star: false, penalty: 0, total: 0 })) });
+      awardRoundItems(game);
+      return game;
+    };
+    expect(three([]).items!.inventory[0]).toHaveLength(2);
+    // Место на один: первый сразу в запас, второй — на выбор.
+    const one = three(['ITEM_CIGAR']);
+    expect(one.items!.inventory[0]).toHaveLength(2);
+    expect(one.items!.offers![0]).not.toBeNull();
+    // Запас полон: спрашиваем о наградах по очереди; отказ от первой не отменяет вторую.
+    const full = three(['ITEM_CIGAR', 'ITEM_CIGAR']);
+    const second = full.items!.nextOffers![0]!;
+    expect(second).not.toBeNull();
+    expect(viewFor(full, 0).items!.nextOffers).toBeUndefined();
+    respondOffer(full, 0, null);
+    expect(full.items!.offers![0]).toBe(second);
+    respondOffer(full, 0, 'ITEM_CIGAR');
+    expect(full.items!.inventory[0]).toEqual(['ITEM_CIGAR', second]);
+    expect(full.items!.offers![0]).toBeNull();
+  });
+
   it('10: награды получают несколько игроков сразу (глобального лимита нет)', () => {
     const game = endedRound([{ bid: 2, tricks: 2 }, none, { bid: 3, tricks: 3 }, none]);
     expect(game.items!.inventory[0]).toHaveLength(1);
-    expect(game.items!.inventory[2]).toHaveLength(1);
+    expect(game.items!.inventory[2]).toHaveLength(2); // три лесенки в руке — два предмета
   });
 
   it('11/12: запас полон → награда ждёт решения; отказ или обмен на свой предмет; сам ничего не выбрасывается', () => {
@@ -234,13 +267,13 @@ describe('Награды', () => {
         const row = game.sheet[game.sheet.length - 1];
         const items = game.items!;
         for (let p = 0; p < 4; p++) {
-          const hasRecipe = findRecipes(items.initialHands![p] ?? []).length > 0;
+          const rewards = rewardCount(findRecipes(items.initialHands![p] ?? []).length);
           const cell = row.cells[p];
           const fulfilled = hasBidding(row.round.mode) && cell.bid !== null && cell.bid === cell.tricks;
           const got = items.log.filter((e) => (e.type === 'ITEM_AWARDED' || e.type === 'ITEM_OFFERED') && e.player === p).length;
-          expect(got).toBe(hasRecipe && fulfilled ? 1 : 0);
-          // Добавлено не больше одного, ничего не пропало.
-          expect(items.inventory[p].length - before[p]).toBe(items.log.some((e) => e.type === 'ITEM_AWARDED' && e.player === p) ? 1 : 0);
+          expect(got).toBe(fulfilled ? rewards : 0);
+          // Добавлено столько, сколько выдано, ничего не пропало.
+          expect(items.inventory[p].length - before[p]).toBe(items.log.filter((e) => e.type === 'ITEM_AWARDED' && e.player === p).length);
           awarded += got;
         }
       });

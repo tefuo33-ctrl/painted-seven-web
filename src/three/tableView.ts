@@ -213,6 +213,10 @@ export class TableView {
   private state: TableState | null = null;
   /** Цвета рамок карт моих комбинаций и состояние, для которого они посчитаны. */
   private comboColors = new Map<string, string[]>();
+  /** Панель «Комбинации» открыта: карты комбинаций в моей руке светятся (само по себе свечение раздражало). */
+  combosShown = false;
+  /** Место карты в моей руке слева направо — для волны свечения. */
+  private comboPlace = new Map<string, number>();
   private comboFor: TableState | null = null;
   /** Веер сейчас убран (см. TableState.handAway). */
   private handAway = false;
@@ -1044,12 +1048,13 @@ export class TableView {
     // Покер во взятке — по состоянию стола (у карт в руке и во взятке одинаковые имена мест).
     const trickHasJoker = this.state?.trick.some((play) => isJoker(play.card)) ?? false;
     let jokerOnTable: Card3D | null = null;
-    // Комбинации в моей руке: контур цвета рецепта у карт, пока они у меня в руке (не во взятке).
-    // Цвета рецептов у каждой карты; карта в двух рецептах плавно меняет цвет (копий карты нет).
+    // Комбинации в моей руке: цвета рецептов у каждой карты, пока она у меня в руке (не во взятке).
     // Считаем, когда меняется состояние стола, а не каждый кадр.
     if (this.comboFor !== this.state) {
       this.comboFor = this.state;
       this.comboColors.clear();
+      this.comboPlace.clear();
+      (this.state?.hands[0] ?? []).forEach((c, index) => c && this.comboPlace.set(cardLabel(c), index));
       const inHand = new Set((this.state?.hands[0] ?? []).flatMap((c) => (c ? [cardLabel(c)] : [])));
       for (const combo of this.state?.combos ?? []) {
         for (const card of combo.cards) {
@@ -1058,13 +1063,12 @@ export class TableView {
         }
       }
     }
-    const pulse = 0.5 + 0.5 * Math.sin(time * 2.1);
     for (const card of this.cards) {
       const joker = card.mesh.visible && card.face !== null && isJoker(card.face);
       if (joker && trickHasJoker) jokerOnTable = card;
       card.setShimmer(joker && !trickHasJoker ? shimmer : null);
-      const colors = card.mesh.visible && card.face && this.comboColors.size > 0 ? this.comboColors.get(cardLabel(card.face)) : undefined;
-      card.setCombo(colors ? colors[Math.floor(time / 1.4) % colors.length] : null, pulse, delta);
+      const label = this.combosShown && card.mesh.visible && card.face ? cardLabel(card.face) : '';
+      card.setCombo((label && this.comboColors.get(label)) || null, (this.comboPlace.get(label) ?? 0) * 0.55, time, delta);
     }
     // Мои карты у самых глаз — чётким слоем, в полном разрешении экрана.
     for (const card of this.cards) {

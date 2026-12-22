@@ -272,6 +272,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   let lastItemCount = 0;
   /** Для какого раунда плашка комбинаций уже разворачивалась (раз за раунд). */
   let comboShownFor = '';
+  /** Для какого раунда открывали панель комбинаций: в новом раунде она закрыта. */
+  let comboPanelFor = '';
   /** Сколько личных результатов предметов уже показано в этом раунде: новый — с задержкой, после анимации. */
   let lastReveals = 0;
 
@@ -292,6 +294,9 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     lastReveals = reveals.length;
     // Нашлись комбинации — плашка разворачивается на пару секунд и сама сворачивается.
     const comboKey = ui.screen === 'game' && myCombos(ui).length > 0 ? `${session}:${ui.game!.roundIndex}` : '';
+    if (comboKey !== comboPanelFor) ui.combosOpen = false;
+    comboPanelFor = comboKey;
+    table.combosShown = ui.combosOpen === true;
     if (comboKey && comboKey !== comboShownFor) {
       comboShownFor = comboKey;
       ui.comboToast = performance.now();
@@ -1233,7 +1238,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     void advance();
   }
 
-  function setModal(kind: 'rules' | 'guide' | 'sheet' | 'quit' | 'settings' | 'play' | 'combos'): void {
+  function setModal(kind: 'rules' | 'guide' | 'sheet' | 'quit' | 'settings' | 'play'): void {
     ui.modal = { kind };
     render();
   }
@@ -1387,8 +1392,12 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       case 'open-sheet':
       case 'open-quit':
       case 'open-settings':
-      case 'open-combos':
-        setModal(action.slice(5) as 'rules' | 'guide' | 'sheet' | 'quit' | 'settings' | 'combos');
+        setModal(action.slice(5) as 'rules' | 'guide' | 'sheet' | 'quit' | 'settings');
+        break;
+      case 'toggle-combos':
+        ui.combosOpen = !ui.combosOpen;
+        ui.comboToast = null; // плашка с названиями больше не нужна: их видно в панели
+        render();
         break;
       case 'close-modal':
         ui.modal = { kind: 'none' };

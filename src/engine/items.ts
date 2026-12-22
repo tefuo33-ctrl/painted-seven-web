@@ -93,6 +93,8 @@ export interface ItemsState {
   combos?: RecipeHit[][];
   /** Награда ждёт решения (запас полон): какой предмет. В viewFor — только своя. */
   offers?: (ItemId | null)[];
+  /** Вторая награда того же раунда: спросим о ней после ответа на первую. В viewFor не уходит. */
+  nextOffers?: (ItemId | null)[];
   /**
    * Свой генератор предметов (награды, монокль) — отдельно от тасовки: применение предметов не сдвигает
    * раздачи. На сервере — криптографический источник. В viewFor не уходит.
@@ -130,6 +132,7 @@ export function itemsOf(state: GameState): ItemsState {
   items.initialHands ??= [];
   items.combos ??= [];
   items.offers ??= filled(state, null);
+  items.nextOffers ??= filled(state, null);
   items.rng ??= {
     // Своё зерно из зерна партии (тасовку не трогает: число не берётся из её генератора).
     seed: (state.rng.seed ^ 0x5f3759df) | 0,
@@ -316,6 +319,7 @@ export function startRoundItems(state: GameState): void {
   }
   // Награда прошлого раунда, о которой игрок не успел решить, — отказ (предметы у него остаются).
   items.offers = filled(state, null);
+  items.nextOffers = filled(state, null);
   items.initialHands = [];
   items.combos = [];
   items.reveals = [];
@@ -334,12 +338,17 @@ export function dealtItems(state: GameState): void {
   items.combos = hasBidding(currentRound(state).mode) ? items.initialHands.map((hand) => findRecipes(hand)) : state.hands.map(() => []);
 }
 
+/** Сколько предметов даёт выполненный заказ (решение Тима, 22.12.2026): 1–2 комбинации — один, 3 и больше — два. */
+export function rewardCount(combos: number): number {
+  return combos >= 3 ? 2 : combos >= 1 ? 1 : 0;
+}
+
 /**
  * Конец раунда (таблица уже посчитана): у кого в первоначальной руке был рецепт и кто выполнил заказ —
- * получает один случайный предмет. Заказ берётся из таблицы раунда: это заказ после виски и сигары,
+ * получает случайные предметы (сколько — rewardCount). Заказ берётся из таблицы раунда: это заказ после виски и сигары,
  * и «выполнен» решает то же правило, что и очки (bidFulfilled). Режимы без заказа наград не дают.
- * Не больше одной награды на игрока за раунд, сколько бы рецептов ни было. Запас полон — награда ждёт
- * решения игрока (respondOffer); имеющиеся предметы сами не выбрасываются.
+ * Запас полон — награда ждёт решения игрока (respondOffer), вторая — после первой; имеющиеся предметы
+ * сами не выбрасываются.
  */
 export function awardRoundItems(state: GameState): void {
   if (!itemsEnabled(state) || !hasBidding(currentRound(state).mode)) return;
@@ -351,16 +360,20 @@ export function awardRoundItems(state: GameState): void {
   if (!row) return;
   for (let p = 0; p < playerCount(state); p++) {
     const hand = items.initialHands?.[p];
-    if (!hand || findRecipes(hand).length === 0) continue;
+    const rewards = hand ? rewardCount(findRecipes(hand).length) : 0;
+    if (rewards === 0) continue;
     const cell = row.cells[p];
     if (cell.bid === null || !bidFulfilled(cell.bid, cell.tricks)) continue;
-    const item = ITEM_IDS[randomInt(items.rng!, 0, ITEM_IDS.length - 1)];
-    if (items.inventory[p].length < ITEM_INVENTORY_CAPACITY) {
-      items.inventory[p].push(item);
-      event(state, 'ITEM_AWARDED', p, item);
-    } else {
-      items.offers![p] = item;
-      event(state, 'ITEM_OFFERED', p, item);
+    for (let n = 0; n < rewards; n++) {
+      const item = ITEM_IDS[randomInt(items.rng!, 0, ITEM_IDS.length - 1)];
+      if (items.inventory[p].length < ITEM_INVENTORY_CAPACITY) {
+        items.inventory[p].push(item);
+        event(state, 'ITEM_AWARDED', p, item);
+      } else {
+        if (items.offers![p] === null) items.offers![p] = item;
+        else items.nextOffers![p] = item;
+        event(state, 'ITEM_OFFERED', p, item);
+      }
     }
   }
 }
@@ -373,8 +386,10 @@ export function respondOffer(state: GameState, player: number, discard: ItemId |
   const items = state.items;
   const offer = items?.offers?.[player] ?? null;
   if (!items || offer === null) throw new Error('item.noOffer');
+  const next = items.nextOffers?.[player] ?? null;
   if (discard === null) {
-    items.offers![player] = null;
+    items.offers![player] = next;
+    if (items.nextOffers) items.nextOffers[player] = null;
     event(state, 'ITEM_REFUSED', player, offer);
     return;
   }
@@ -382,6 +397,7 @@ export function respondOffer(state: GameState, player: number, discard: ItemId |
   if (index < 0) throw new Error('item.notOwned');
   items.inventory[player].splice(index, 1);
   items.inventory[player].push(offer);
-  items.offers![player] = null;
+  items.offers![player] = next;
+  if (items.nextOffers) items.nextOffers[player] = null;
   event(state, 'ITEM_AWARDED', player, offer);
 }

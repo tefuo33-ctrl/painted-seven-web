@@ -12,6 +12,7 @@ import {
   isPressed,
   itemBlock,
   needsTarget,
+  rewardCount,
   type JokerDemand,
   type JokerMode,
   type RoundSpec,
@@ -55,7 +56,6 @@ export type Modal =
   | { kind: 'settings' }
   | { kind: 'play' }
   /** Мои комбинации в этом раунде: карты, правило и что за них будет. */
-  | { kind: 'combos' }
   /** Предмет: выбрать цель (противника) или направление сигары. */
   | { kind: 'item'; item: ItemId }
   | { kind: 'joker'; mode: JokerMode | null; pickSuit: boolean; showFor?: JokerDemand | '' };
@@ -86,6 +86,8 @@ export interface UiState {
   revealAt?: number;
   /** Когда нашлись комбинации (performance.now): плашка на пару секунд разворачивается сама. */
   comboToast?: number | null;
+  /** Открыта панель «Комбинации»: карты комбинаций в руке светятся, пока она открыта. */
+  combosOpen?: boolean;
   /** Игра с друзьями: состояние комнаты (null — играем одни против ботов). */
   online: OnlineState | null;
   /** Код комнаты, который человек вводит сам. */
@@ -577,9 +579,8 @@ function itemPicture(item: ItemId, size = ''): string {
 
 /** Награда у игрока в таблице итогов раунда: значок полученного предмета (комбинацию не видно). */
 function rowAwardHtml(game: GameState, player: number): string {
-  const award = (game.items?.log ?? []).filter((e) => e.type === 'ITEM_AWARDED' && e.player === player).slice(-1)[0];
-  if (!award || player === HUMAN) return '';
-  return ` <span class="row-award" style="${awardDelay(award.seq)}" title="${t('award.got', { item: t(`item.${award.item}` as TextKey) })}">${itemPicture(award.item, ' small')}</span>`;
+  if (player === HUMAN) return '';
+  return (game.items?.log ?? []).filter((e) => e.type === 'ITEM_AWARDED' && e.player === player).map((award) => `<span class="row-award" style="${awardDelay(award.seq)}" title="${t('award.got', { item: t(`item.${award.item}` as TextKey) })}">${itemPicture(award.item, ' small')}</span> `).join('');
 }
 
 /** Мои комбинации, которые сейчас можно показать (под повязкой до своего заказа — ни одной: выдали бы карты). */
@@ -594,7 +595,8 @@ export const COMBO_TOAST_MS = 2600;
 
 /**
  * Кнопка комбинаций рядом с предметами: веер из карточек цвета рецептов. Когда комбинации нашлись, она на
- * пару секунд сама разворачивается в плашку с названиями и сворачивается обратно; нажатие — окно с картами.
+ * пару секунд сама разворачивается в плашку с названиями и сворачивается обратно. Нажатие открывает панель и
+ * зажигает карты в руке, повторное — закрывает.
  */
 function comboChipHtml(ui: UiState): string {
   const hits = myCombos(ui);
@@ -604,20 +606,25 @@ function comboChipHtml(ui: UiState): string {
   const names = hits.map((hit) => t(`recipe.${hit.recipe}` as TextKey)).join(', ');
   const since = ui.comboToast ? performance.now() - ui.comboToast : Infinity;
   const open = since < COMBO_TOAST_MS ? ` open" style="animation-delay:-${Math.round(since)}ms` : '';
-  return `<button class="combo-chip${open}" data-action="open-combos" title="${title}" aria-label="${title}: ${names}">
+  return `<button class="combo-chip${ui.combosOpen ? ' active' : ''}${open}" data-action="toggle-combos" aria-expanded="${ui.combosOpen === true}" title="${title}" aria-label="${title}: ${names}">
     <span class="combo-fan n${Math.min(3, hits.length)}">${fan}</span><span class="combo-names"><b>${title}</b>${names}</span>
   </button>`;
 }
 
-/** Окно «Комбинации»: какие карты в каждой, правило и что нужно сделать, чтобы получить предмет. */
-function combosModalHtml(ui: UiState): string {
-  const list = myCombos(ui)
+/**
+ * Панель «Комбинации» над кнопкой: какие карты в каждой и что сделать, чтобы получить предмет.
+ * Не окно: стол не затемняет и играть не мешает — в это время карты комбинаций светятся в руке.
+ */
+function comboPanelHtml(ui: UiState): string {
+  const hits = myCombos(ui);
+  if (!ui.combosOpen || hits.length === 0) return '';
+  const list = hits
     .map((hit) => {
       const cards = hit.cards.map((card) => `<img class="combo-card" src="${cardImage(card)}" alt="${cardLabel(card)}">`).join('');
-      return `<li style="--combo:${RECIPE_COLOR[hit.recipe]}"><span class="combo-cards">${cards}</span><span class="combo-text"><b>${t(`recipe.${hit.recipe}` as TextKey)}</b><small>${t(`recipe.${hit.recipe}.rule` as TextKey)}</small></span></li>`;
+      return `<li style="--combo:${RECIPE_COLOR[hit.recipe]}" title="${t(`recipe.${hit.recipe}.rule` as TextKey)}"><span class="combo-cards">${cards}</span><b>${t(`recipe.${hit.recipe}` as TextKey)}</b></li>`;
     })
     .join('');
-  return modalHtml(t('combo.titleMany'), `<ul class="combo-list">${list}</ul><p class="hint">${t('combo.hint')}</p>`, closeButton(), false, 'combos-modal');
+  return `<div class="combo-panel"><ul class="combo-list">${list}</ul><p class="hint">${t(rewardCount(hits.length) > 1 ? 'combo.hintTwo' : 'combo.hint')}</p></div>`;
 }
 
 /**
@@ -633,10 +640,11 @@ function awardHtml(game: GameState): string {
       .join('');
     return `<div class="award-offer">${itemPicture(offer)}<p>${t('award.offer', { item: t(`item.${offer}` as TextKey), n: inventory.length })}</p><div class="award-buttons">${swaps}<button class="btn small" data-action="item-offer" data-value="none">${t('award.refuse')}</button></div></div>`;
   }
-  const award = (game.items?.log ?? []).filter((e) => e.type === 'ITEM_AWARDED' && e.player === HUMAN).slice(-1)[0];
+  const awards = (game.items?.log ?? []).filter((e) => e.type === 'ITEM_AWARDED' && e.player === HUMAN);
   // Комбинация была, а предмета нет — коротко почему.
-  if (!award) return (game.items?.combos?.[HUMAN]?.length ?? 0) > 0 ? `<p class="hint award-missed">${t('combo.missed')}</p>` : '';
-  return `<div class="award-inline" style="${awardDelay(award.seq)}"><span class="award-stage"><span class="award-case"><span class="award-lid"></span></span>${itemPicture(award.item)}</span><span class="award-text">${t('award.got', { item: t(`item.${award.item}` as TextKey) })}</span></div>`;
+  if (awards.length === 0) return (game.items?.combos?.[HUMAN]?.length ?? 0) > 0 ? `<p class="hint award-missed">${t('combo.missed')}</p>` : '';
+  const shown = awards.map((award) => `<div class="award-inline" style="${awardDelay(award.seq)}"><span class="award-stage"><span class="award-case"><span class="award-lid"></span></span>${itemPicture(award.item)}</span><span class="award-text">${awards.length > 1 ? t(`item.${award.item}` as TextKey) : t('award.got', { item: t(`item.${award.item}` as TextKey) })}</span></div>`);
+  return `<div class="award-row">${shown.join('')}</div>`;
 }
 
 /** Выдача предметов — только при разработке, с «?devitems» в адресе. */
@@ -793,7 +801,7 @@ function hudHtml(ui: UiState, game: GameState): string {
     ${plates}
     <div class="bottom${actions ? ' bidding' : ''}">
       <div class="tools">
-        <div class="tools-left">${comboChipHtml(ui)}${itemSlotsHtml(ui, game)}</div>
+        <div class="tools-left">${comboPanelHtml(ui)}${comboChipHtml(ui)}${itemSlotsHtml(ui, game)}</div>
         ${cornerButtonsHtml(ui)}
       </div>
       ${kicked}
@@ -952,7 +960,7 @@ function roundEndHtml(ui: UiState, game: GameState): string {
       const cls = cell.points > 0 ? 'pos' : cell.points < 0 ? 'neg' : '';
       const ready = ui.online && seats[player]?.ready ? ` <span class="badge">${t('result.readyMark')}</span>` : '';
       return `<tr>
-        <td class="left">${playerName(game, player)}${ready}${rowAwardHtml(game, player)}</td>
+        <td class="left">${rowAwardHtml(game, player)}${playerName(game, player)}${ready}</td>
         ${withBids ? `<td>${cell.bid}</td>` : ''}
         <td>${cell.tricks}${cell.star ? ' ★' : ''}</td>
         ${withPenalty ? `<td>${cell.penalty < 0 ? plain(cell.penalty) : ''}</td>` : ''}
@@ -1006,8 +1014,6 @@ function overlayHtml(ui: UiState): string {
       return game ? modalHtml(t('sheet.title'), sheetHtml(game), closeButton(), true) : '';
     case 'item':
       return game ? itemModalHtml(game, ui.modal.item) : '';
-    case 'combos':
-      return game && myCombos(ui).length > 0 ? combosModalHtml(ui) : '';
     case 'play':
       // «Играть»: новая партия с ботами, продолжить сохранённую, игра с друзьями.
       return modalHtml(

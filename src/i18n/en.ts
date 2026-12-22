@@ -53,6 +53,7 @@ export const en: Dictionary = {
   'combo.title': 'Combination',
   'combo.titleMany': 'Combinations',
   'combo.hint': 'Make your bid to get an item',
+  'combo.hintTwo': 'Make your bid to get 2 items',
   'combo.done': 'Bid made — the item is yours',
   'combo.missed': 'Bid missed — no item',
   'award.got': 'New item: {item}',

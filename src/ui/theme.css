@@ -1550,7 +1550,7 @@ button.item-slot:disabled img {
 
 /* ---------- Получение предметов: комбинация в руке и награда ---------- */
 
-/* Кнопка моих комбинаций (вижу только я): веер карточек цвета рецептов — те же цвета, что рамки карт в руке.
+/* Кнопка моих комбинаций (вижу только я): веер карточек цвета рецептов — те же цвета, что свечение карт в руке.
    Когда комбинации нашлись, на пару секунд разворачивается в плашку с названиями. */
 .combo-chip {
   --chip: 72px;
@@ -1652,12 +1652,55 @@ button.item-slot:disabled img {
   }
 }
 
-/* Окно «Комбинации». */
+/* Панель открыта: кнопка нажата, карты в руке светятся. */
+.combo-chip.active {
+  background: rgba(74, 48, 20, 0.97);
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 6px var(--ui-gold-hi);
+}
+
+/* Панель «Комбинации» — над кнопкой, стол и руку не закрывает. */
+.tools-left {
+  position: relative;
+}
+
+.combo-panel {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 3;
+  box-sizing: border-box;
+  width: 244px; /* слева от веера и кнопок заказа */
+  max-height: 50vh;
+  padding: 13px;
+  overflow-y: auto;
+  color: var(--ui-cream);
+  background: rgba(30, 19, 12, 0.96);
+  box-shadow:
+    inset 0 0 0 3px var(--ui-edge),
+    inset 0 0 0 5px var(--ui-gold);
+  pointer-events: auto;
+}
+
+.combo-panel .hint {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* Узкий экран: кнопки заказа стоят в два ряда — панель выше них. */
+@media (max-width: 900px) {
+  .bottom.bidding .combo-panel {
+    bottom: calc(100% + 98px); /* два ряда кнопок и подсказка про запрещённый заказ */
+    max-height: 40vh;
+  }
+}
+
 .combo-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin: 0 0 12px;
+  gap: 9px;
+  margin: 0 0 10px;
   padding: 0;
   list-style: none;
 }
@@ -1665,40 +1708,39 @@ button.item-slot:disabled img {
 .combo-list li {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
+}
+
+.combo-list b {
+  font-size: 15px;
+  line-height: 1.15;
+  text-align: left;
+  color: var(--ui-gold-hi);
 }
 
 .combo-cards {
   display: flex;
   flex: none;
-  gap: 6px;
+  gap: 5px;
 }
 
+/* Мини-карта в рамке цвета комбинации — того же, что её свечение в руке. */
 .combo-card {
-  width: 38px;
-  height: 57px;
-  box-shadow: 0 0 0 3px var(--combo, #ffcc55);
-}
-
-.combo-text {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  text-align: left;
-}
-
-.combo-text b {
-  font-size: 18px;
-  line-height: 1.15;
-  color: var(--ui-gold-hi);
-}
-
-.combo-text small {
-  font-size: 13px;
-  line-height: 1.25;
+  width: 26px;
+  height: 39px;
+  box-shadow: 0 0 0 2px var(--combo, #ffcc55);
 }
 
 /* Моя награда — в окне итогов раунда: футляр открывается, появляется предмет (около 2,5 с), остаётся видна. */
+/* Две награды за раунд — рядом. */
+.award-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 20px;
+  text-align: center;
+}
+
 .award-inline {
   display: flex;
   flex-direction: column;
