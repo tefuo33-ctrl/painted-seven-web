@@ -10,6 +10,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MALE_MODEL } from '../shared/skin';
 import { createLoader } from './loader';
+import { addRim } from './shine';
 import { softenNormals } from './softNormals';
 import { METRE } from './table';
 import { Behavior, type BehaviorOutput, type CharacterEvent, type FaceSet, type Feeling, type Gaze, type Personality, PERSONALITIES, Priority } from './behavior';
@@ -145,6 +146,7 @@ BODY_MATERIAL.shadowSide = THREE.BackSide;
 const BODY_MAX_LIGHT = 0.88;
 const BODY_SOFT_FROM = 0.55;
 BODY_MATERIAL.onBeforeCompile = (shader) => {
+  addRim(shader); // контурный свет — до потолка яркости (shine.ts)
   const from = BODY_SOFT_FROM.toFixed(2);
   const room = (BODY_MAX_LIGHT - BODY_SOFT_FROM).toFixed(2);
   shader.fragmentShader = shader.fragmentShader.replace(

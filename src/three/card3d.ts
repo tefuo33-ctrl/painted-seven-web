@@ -41,6 +41,14 @@ let materials: Record<Look, THREE.MeshLambertMaterial> | null = null;
 /** Сдвиг уровня детализации текстуры карт: отрицательный — чётче (−1 = вдвое подробнее). */
 const LOD_BIAS = -0.9;
 
+/** Холодный отблеск на карте (семёрка пик легла на стол): точка (мир) и сила 0…1. */
+export const cardFlash = { value: new THREE.Vector4() };
+
+/** Ребро карты: тонкая светлая кромка сверху и тёмная снизу — видно толщину бумаги. */
+const EDGE_LIGHT = `
+      vec2 cardUv = fract(vMapUv * vec2(10.0, 5.0));
+      float rim = smoothstep(0.978, 0.99, cardUv.y) - smoothstep(0.022, 0.01, cardUv.y);`;
+
 /** Самая большая яркость лица карты (0…1): ниже порога свечения bloom, карта никогда не «горит». */
 const CARD_MAX_LIGHT = 0.84;
 
@@ -84,7 +92,19 @@ function getHandMaterials(): Record<Look, THREE.MeshBasicMaterial> {
     const map = getCardAtlas();
     const make = (color: number) => {
       const material = new THREE.MeshBasicMaterial({ map, color, alphaTest: 0.5, toneMapped: false, fog: false });
-      material.onBeforeCompile = (shader) => sharpArt(shader, map);
+      material.onBeforeCompile = (shader) => {
+        sharpArt(shader, map);
+        // Мягкая полоса света стоит на месте, карта проходит под ней: поднял или сдвинул — чуть заиграла.
+        shader.vertexShader = `varying vec3 vCardAt;\n${shader.vertexShader}`.replace('#include <project_vertex>', '#include <project_vertex>\n\tvCardAt = mvPosition.xyz;');
+        shader.fragmentShader = `varying vec3 vCardAt;\n${shader.fragmentShader}`.replace(
+          '#include <opaque_fragment>',
+          `${EDGE_LIGHT}
+      vec2 seen = vCardAt.xy / -vCardAt.z;
+      float gloss = exp(-pow((seen.x * 0.35 + seen.y + 0.3) * 9.0, 2.0));
+      outgoingLight *= 1.0 + 0.07 * gloss + 0.08 * rim;
+      #include <opaque_fragment>`,
+        );
+      };
       material.customProgramCacheKey = () => 'card-hand';
       return material;
     };
@@ -106,9 +126,23 @@ function getMaterials(): Record<Look, THREE.MeshLambertMaterial> {
       material.onBeforeCompile = (shader, renderer) => {
         previous.call(material, shader, renderer);
         sharpArt(shader, map);
-        shader.fragmentShader = shader.fragmentShader.replace(
+        shader.uniforms.uCardFlash = cardFlash;
+        shader.vertexShader = `varying vec3 vCardAt;\n${shader.vertexShader}`.replace('#include <project_vertex>', '#include <project_vertex>\n\tvCardAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        // Лёгкий глянец бумаги: отражение люстры под своим углом, поэтому в полёте карта на миг светлеет.
+        shader.fragmentShader = `uniform vec4 uCardFlash;\nvarying vec3 vCardAt;\n${shader.fragmentShader}`.replace(
           '#include <opaque_fragment>',
-          `outgoingLight = min(outgoingLight, vec3(${cap.toFixed(3)}));\n#include <opaque_fragment>`,
+          `${EDGE_LIGHT}
+      vec3 toLamp = normalize((viewMatrix * vec4(0.0, 8.0, 0.0, 1.0)).xyz + vViewPosition);
+      float gloss = pow(max(dot(normal, normalize(toLamp + normalize(vViewPosition))), 0.0), 60.0);
+      // Лампа тёплая — бумага желтела; чуть возвращаем белизну. И слабее общий свет: иначе бумага упирается
+      // в потолок ниже, а рисунок светлеет дальше — масти и фигуры бледнели.
+      // Своё свечение карты (подсвеченная) не красим: оно и так нейтральное, иначе уходит в сиреневый.
+      outgoingLight = (outgoingLight - totalEmissiveRadiance) * vec3(0.56, 0.83, 1.06) + totalEmissiveRadiance * vec3(0.8, 0.74, 0.62);
+      outgoingLight *= 1.0 + 0.08 * rim + 0.14 * gloss; // умножением: прибавка засвечивала тёмный рисунок
+      // Потолок — с сохранением оттенка: по каналам отдельно бумага уходила в желтизну и зелень.
+      outgoingLight *= min(1.0, ${cap.toFixed(3)} / max(max(outgoingLight.r, outgoingLight.g), max(outgoingLight.b, 1e-4)));
+      outgoingLight += vec3(0.1, 0.1, 0.42) * uCardFlash.w * (1.0 - smoothstep(0.6, 1.3, distance(vCardAt, uCardFlash.xyz)));
+      #include <opaque_fragment>`,
         );
       };
       material.customProgramCacheKey = () => `card-matte-${cap}`;
@@ -275,17 +309,17 @@ export class Card3D {
 
   /**
    * Карта входит в комбинации с цветами `colors` и панель комбинаций открыта; null — не светится.
-   * `offset` — место карты в руке: волна свечения идёт через весь веер.
+   * `offset` — место карты в руке: волна свечения идёт через весь веер. `gold` 1…0 — короткий золотой контур.
    */
-  setCombo(colors: readonly string[] | null, offset: number, time: number, delta: number): void {
-    if (!colors && this.comboLevel <= 0) return;
+  setCombo(colors: readonly string[] | null, offset: number, time: number, delta: number, gold = 0): void {
+    if (!colors && this.comboLevel <= 0 && gold <= 0 && !this.combo?.mesh.visible) return;
     this.comboLevel = THREE.MathUtils.clamp(this.comboLevel + (colors ? delta / 0.3 : -delta / 0.2), 0, 1);
     if (!this.combo) {
       this.combo = new ComboGlow(CARD_W, CARD_H);
       this.combo.mesh.position.z = CARD_T / 2 + 0.003; // чуть над лицом карты
       this.mesh.add(this.combo.mesh);
     }
-    this.combo.update(colors, offset, time, this.comboLevel);
+    this.combo.update(colors, offset, time, this.comboLevel, gold);
   }
 
   /** Мгновенно поставить карту в позу. */

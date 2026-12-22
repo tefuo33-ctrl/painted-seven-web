@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { createLoader } from './loader';
+import { flash, shiny } from './shine';
 import { playGoldSound } from '../ui/sound';
 import { METRE, SEATS, TRICK_TRAY, seatPoint } from './table';
 
@@ -15,9 +16,14 @@ const BAR_SCALE = METRE;
 /** Размеры слитка в метрах: ширина низа и высота (длина 12 см). */
 const BAR_WIDTH = 0.055;
 const BAR_HEIGHT = 0.035;
-/** Ещё не взятая взятка — тусклая бронза, взятая — яркое золото. */
-const WAITING_TINT = 0xb8a488;
-const GLOW = 0xffb02e;
+/** Ещё не взятая взятка — тёмное старое золото, взятая — полированное. */
+const WAITING_TINT = new THREE.Color(0.42, 0.42, 0.2);
+/** Под тёплой лампой золото рыжело — возвращаем ему желтизну. */
+const LIT_TINT = new THREE.Color(0.95, 1.16, 0.75);
+const LIT = { metalness: 0.88, roughness: 0.32, reflect: 2.6, headroom: 0.6 };
+const WAITING = { metalness: 0.75, roughness: 0.5, reflect: 0.8 };
+/** Собственное тепло взятого слитка: чтобы в тени он не гас до коричневого. */
+const GLOW = 0xffa020;
 /** Пирамидка: сколько слитков в каждом слое снизу вверх. */
 const LAYERS = [4, 3, 2];
 const FLIGHT = 0.6;
@@ -57,9 +63,7 @@ export function loadTemplate(): Promise<THREE.Mesh | null> {
         });
         const mesh = found as THREE.Mesh | null;
         if (!mesh) return null;
-        const material = mesh.material as THREE.MeshStandardMaterial;
-        material.emissive.set(GLOW);
-        material.emissiveIntensity = 0;
+        shiny(mesh.material as THREE.MeshStandardMaterial, LIT);
         return mesh;
       })
       .catch((error) => {
@@ -81,6 +85,8 @@ export class GoldBars {
   private litMaterial: THREE.MeshStandardMaterial | null = null;
   private waitingMaterial: THREE.MeshStandardMaterial | null = null;
   private pending: { bids: (number | null)[]; taken: number[] } | null = null;
+  /** Слиток лёг на стол (для искр). */
+  onLand: (at: THREE.Vector3) => void = () => {};
   /** Откуда вылетают слитки места (кисти игрока; для меня — низ экрана). */
   private origin: (seat: number) => THREE.Vector3;
 
@@ -90,10 +96,12 @@ export class GoldBars {
     void loadTemplate().then((model) => {
       if (!model) return;
       this.model = model;
-      const lit = (model.material as THREE.MeshStandardMaterial).clone();
-      lit.emissiveIntensity = 0.16;
-      this.waitingMaterial = (model.material as THREE.MeshStandardMaterial).clone();
-      this.waitingMaterial.color.set(WAITING_TINT);
+      const lit = shiny((model.material as THREE.MeshStandardMaterial).clone(), LIT);
+      lit.color.copy(LIT_TINT);
+      lit.emissive.set(GLOW);
+      lit.emissiveIntensity = 0.12;
+      this.waitingMaterial = shiny((model.material as THREE.MeshStandardMaterial).clone(), WAITING);
+      this.waitingMaterial.color.copy(WAITING_TINT);
       this.litMaterial = lit;
       if (this.pending) this.sync(this.pending.bids, this.pending.taken);
     });
@@ -131,9 +139,36 @@ export class GoldBars {
       // Взятые взятки зажигают слитки снизу вверх.
       const active = this.bars[seat].filter((bar) => !bar.leaving);
       active.forEach((bar, i) => {
-        bar.mesh.material = (i < (taken[seat] ?? 0) ? this.litMaterial : this.waitingMaterial) ?? this.model!.material;
+        const material = (i < (taken[seat] ?? 0) ? this.litMaterial : this.waitingMaterial) ?? this.model!.material;
+        // Взятка взята — слиток загорается с отблеском.
+        if (bar.landed && bar.mesh.material !== material && material === this.litMaterial) flash(bar.to, 0.75, 1.1);
+        bar.mesh.material = material;
       });
     }
+  }
+
+  /** Слитки, которые спокойно лежат: по ним изредка проходит блик. */
+  resting(): THREE.Object3D[] {
+    return this.bars.flatMap((bars) => bars.filter((bar) => bar.landed && !bar.leaving).map((bar) => bar.mesh));
+  }
+
+  /** Слитки, лежащие у места `seat` в нижнем ряду. */
+  private bottom(seat: number): Bar[] {
+    return this.bars[seat].slice(0, LAYERS[0]).filter((bar) => bar.landed && !bar.leaving);
+  }
+
+  /** Сколько слитков лежит у места `seat` в нижнем ряду — для тени под ними. */
+  spread(seat: number): number {
+    return this.bottom(seat).length;
+  }
+
+  /** Середина лежащих слитков нижнего ряда (ряд растёт от края ячейки) и поворот ряда. */
+  place(seat: number): { x: number; z: number; yaw: number } {
+    const bars = this.bottom(seat);
+    const { x, z, yaw } = STACKS[seat];
+    if (bars.length === 0) return { x, z, yaw };
+    const mean = (axis: 'x' | 'z') => bars.reduce((sum, bar) => sum + bar.to[axis], 0) / bars.length;
+    return { x: mean('x'), z: mean('z'), yaw };
   }
 
   private arrive(seat: number, index: number, order: number): void {
@@ -196,6 +231,8 @@ export class GoldBars {
           bar.landed = true;
           bar.mesh.position.copy(bar.to);
           playGoldSound();
+          flash(bar.to, 0.75, 1.1); // лёг — поймал свет, соседние слитки чуть отразили
+          this.onLand(bar.to);
         }
       }
     }

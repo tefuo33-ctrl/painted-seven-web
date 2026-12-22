@@ -10,15 +10,16 @@ export type Quality = 'high' | 'medium' | 'low';
  * `directRatio` — то же, когда рисуем сразу на экран (телефон и «Низкое»), `crispRatio` — плотность своих карт и рук, `effects` — цветокоррекция и
  * свечение (без них картинка рисуется сразу на экран — самый быстрый путь),
  * `samples` — сглаживание краёв MSAA, `shadowMap` — размер карты теней (0 — без теней).
+ * `bloomScale` — размер картинки свечения от размера сцены, `sparkles` — доля искр событий.
  * Подстройка разрешения на ходу (adaptive) уменьшает плотность ещё, если кадры долго не успевают.
  */
 export const QUALITY: Record<
   Quality,
-  { maxRatio: number; crispRatio: number; directRatio: number; samples: number; bloom: boolean; shadowMap: number; effects: boolean }
+  { maxRatio: number; crispRatio: number; directRatio: number; samples: number; bloom: boolean; shadowMap: number; effects: boolean; bloomScale: number; sparkles: number }
 > = {
-  high: { maxRatio: 2, crispRatio: 2.5, directRatio: 2, samples: 4, bloom: true, shadowMap: 2048, effects: true },
-  medium: { maxRatio: 1.1, crispRatio: 2, directRatio: 1.5, samples: 2, bloom: false, shadowMap: 1024, effects: true },
-  low: { maxRatio: 0.8, crispRatio: 1.25, directRatio: 1.1, samples: 0, bloom: false, shadowMap: 0, effects: false },
+  high: { maxRatio: 2, crispRatio: 2.5, directRatio: 2, samples: 4, bloom: true, shadowMap: 2048, effects: true, bloomScale: 0.75, sparkles: 1 },
+  medium: { maxRatio: 1.1, crispRatio: 2, directRatio: 1.5, samples: 2, bloom: true, shadowMap: 1024, effects: true, bloomScale: 0.4, sparkles: 0.7 },
+  low: { maxRatio: 0.8, crispRatio: 1.25, directRatio: 1.1, samples: 0, bloom: false, shadowMap: 0, effects: false, bloomScale: 0, sparkles: 0.4 },
 };
 
 /** Настройки картинки. Позже их можно будет менять в меню. */
@@ -35,7 +36,7 @@ export const gfx = {
   /** Сила дрожания вершин: 0 — выключено, 1 — как на PS1, больше — грубее. */
   snapStrength: 0,
   bloom: true,
-  bloomStrength: 0.16,
+  bloomStrength: 0.24,
   /** Сила виньетки: 0 — выключена. */
   vignette: 0.42,
   /** Скорость раздачи (камера сверху и полёт карт): 1 — обычная, больше — быстрее. */

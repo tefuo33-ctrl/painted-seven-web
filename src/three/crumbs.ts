@@ -3,6 +3,7 @@
 // Пул один на стол, все кубики — одна отрисовка. Пока ничего не летит, update ничего не делает.
 
 import * as THREE from 'three';
+import { matte } from './shine';
 
 export type CrumbKind = 'dust' | 'drops' | 'sparks' | 'wax';
 
@@ -48,7 +49,7 @@ export class Crumbs {
   private readonly color = new THREE.Color();
 
   constructor() {
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), POOL);
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), matte(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 })), POOL);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     this.dummy.scale.setScalar(0);
