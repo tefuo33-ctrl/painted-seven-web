@@ -91,7 +91,8 @@ def export(file_id, root):
         o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=exp, export_format="GLB", use_selection=True, export_yup=True,
                               export_animations=True, export_animation_mode="NLA_TRACKS",
-                              export_force_sampling=True, export_frame_step=1)
+                              export_force_sampling=True, export_frame_step=1,
+                              export_optimize_animation_keep_anim_object=True)
     shutil.copyfile(exp, pub)
     return pub
 

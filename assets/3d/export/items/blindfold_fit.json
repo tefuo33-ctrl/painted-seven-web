@@ -115,6 +115,28 @@
     1
    ],
    "clips": "__male_base"
+  },
+  "man_03": {
+   "parent": "M_head",
+   "position": [
+    0.0,
+    0.162,
+    0.174
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "clips": "__man_03",
+   "hide": [
+    "M_man03_glasses__head"
+   ]
   }
  }
 }
