@@ -147,10 +147,15 @@ interface Standing {
   root: THREE.Group;
   age: number;
   leaving: number;
+  /** Только что получен (а не стоял при загрузке). */
+  fresh: boolean;
 }
 
 export class ItemShelf {
   readonly group = new THREE.Group();
+  /** Новый предмет опустился на круг (не при загрузке стола). */
+  onLand: (at: THREE.Vector3) => void = () => {};
+  private synced = false;
   private slots: (Standing | null)[][] = [0, 1, 2, 3].map(() => ITEM_SLOTS.map(() => null));
   private gone: Standing[] = [];
 
@@ -169,18 +174,35 @@ export class ItemShelf {
       });
       for (const item of left) {
         const free = slots.indexOf(null);
-        if (free >= 0) slots[free] = this.put(item, seat, free);
+        if (free >= 0) slots[free] = this.put(item, seat, free, this.synced);
       }
     });
+    this.synced = true;
   }
 
-  private put(item: ItemId, seat: number, slot: number): Standing {
+  /** Новая партия: то, что на кругах с самого начала, — не награда. */
+  restart(): void {
+    this.synced = false;
+  }
+
+  /** Предметы, которые спокойно стоят: по ним изредка проходит блик. */
+  resting(): THREE.Object3D[] {
+    return this.slots.flatMap((slots) => slots.filter((s): s is Standing => !!s?.root.visible && s.age > APPEAR).map((s) => s.root));
+  }
+
+  /** Насколько стоит предмет на круге (0…1) — для тени под ним. */
+  presence(seat: number, slot: number): number {
+    const standing = this.slots[seat][slot];
+    return standing?.root.visible ? Math.min(1, standing.age / APPEAR) : 0;
+  }
+
+  private put(item: ItemId, seat: number, slot: number, fresh: boolean): Standing {
     const root = new THREE.Group();
     const [right, fromCenter] = ITEM_SLOTS[slot];
     root.position.copy(seatPoint(seat, right, 0, fromCenter));
     root.visible = false;
     this.group.add(root);
-    const standing: Standing = { item, root, age: 0, leaving: 0 };
+    const standing: Standing = { item, root, age: 0, leaving: 0, fresh };
     void template(item).then((model) => {
       if (!model) return;
       root.add(model.clone());
@@ -199,6 +221,10 @@ export class ItemShelf {
         const rest = (1 - k) ** 3;
         standing.root.position.y = rest * 1.2;
         standing.root.scale.setScalar(METRE * (1 - rest));
+        if (k >= 1 && standing.fresh) {
+          standing.fresh = false;
+          this.onLand(standing.root.position);
+        }
       }
     }
     this.gone = this.gone.filter((standing) => {

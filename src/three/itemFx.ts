@@ -15,6 +15,7 @@ import { FELT_RADIUS, METRE, seatPoint } from './table';
 import { CigarSmoke } from './cigarSmoke';
 import { MouthSmoke } from './mouthSmoke';
 import { Crumbs } from './crumbs';
+import { flash } from './shine';
 import { CLIP_CUES, SET_SOUND } from './itemCues';
 import { playItemSound } from '../ui/itemSounds';
 
@@ -139,6 +140,8 @@ interface Live {
   closeClip?: THREE.AnimationClip | null;
   /** Сигара: дым из огонька. */
   smoke?: CigarSmoke;
+  /** Сигара: огонёк — с какой секунды тлеет и когда затяжка (с от начала показа). */
+  ember?: { material: THREE.MeshStandardMaterial; litAt: number; puffAt: number };
   /** Сигара в руке персонажа: место, рука, части модели, когда началась затяжка. */
   hand?: {
     seat: number;
@@ -163,10 +166,21 @@ function emberMaterial(model: THREE.Object3D): THREE.MeshStandardMaterial | null
   model.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh || (mesh.material as THREE.Material).name !== 'Cigar_EmberOrange') return;
-    found ??= (mesh.material as THREE.MeshStandardMaterial).clone();
+    if (!found) {
+      found = (mesh.material as THREE.MeshStandardMaterial).clone();
+      found.color.multiplyScalar(0.35); // свой цвет почти не виден: у угля «горит» свечение, а не краска
+      found.emissive.setRGB(1, 0.37, 0.05); // краснее нельзя: цветокоррекция гасит чистый красно-оранжевый
+    }
     mesh.material = found;
   });
   return found;
+}
+
+/** Огонёк сигары: `lit` — секунд как зажгли, `puff` — секунд от затяжки. Тлеет, чуть дыша, а при затяжке разгорается. */
+function emberGlow(lit: number, puff: number): number {
+  if (lit < 0) return 0;
+  const breath = 1.1 + 0.2 * Math.sin(lit * 2.3) + 0.1 * Math.sin(lit * 5.1);
+  return Math.min(1, lit / 0.3) * (breath + 2.2 * Math.exp(-((puff / 0.45) ** 2)));
 }
 
 /**
@@ -223,11 +237,12 @@ export class ItemFx {
         at: start + cue.at,
         run: () => {
           if (cue.sound) playItemSound(cue.sound);
-          if (!cue.crumbs || !model) return;
+          if (!model || (!cue.crumbs && !cue.flash)) return;
           const from = (cue.node && model.getObjectByName(cue.node)) || model;
-          const at = this.group.worldToLocal(from.getWorldPosition(new THREE.Vector3()));
+          const at = from.getWorldPosition(new THREE.Vector3());
           at.y += (cue.lift ?? 0) * METRE;
-          this.crumbs.burst(cue.crumbs, at);
+          if (cue.flash) flash(at, cue.flash, 0.55);
+          if (cue.crumbs) this.crumbs.burst(cue.crumbs, this.group.worldToLocal(at));
         },
       });
     }
@@ -273,7 +288,7 @@ export class ItemFx {
       const start = (): void => playOver(mixer, clip, running);
       if (duration === 0) start();
       else live.queue!.push({ at: duration, run: start });
-      this.cue(live.queue!, name, duration, null);
+      this.cue(live.queue!, name, duration, object);
       duration += clip.duration;
     }
     live.queue!.sort((a, b) => a.at - b.at);
@@ -401,6 +416,7 @@ export class ItemFx {
       const owned: THREE.Material[] = [];
       let duration = 0;
       let takeAt = -1;
+      let glow: Live['ember'];
       for (const clip of clips) {
         // Сигару возьмёт персонаж: перед затяжкой рука берёт её со стола (Cigar_Puff — позже).
         if (handSide && clip.name === 'Cigar_Puff') {
@@ -419,10 +435,11 @@ export class ItemFx {
           if (ember) {
             owned.push(ember);
             ember.emissiveIntensity = 0;
-            queue.push({ at: duration + CIGAR_LIT_AT, run: () => (ember.emissiveIntensity = 1) });
+            glow = { material: ember, litAt: duration + CIGAR_LIT_AT, puffAt: Infinity };
           }
           if (smoke) queue.push({ at: duration + CIGAR_LIT_AT, run: () => smoke.setLit(true) });
         }
+        if (clip.name === 'Cigar_Puff' && glow) glow.puffAt = duration + CIGAR_PUFF_AT;
         if (clip.name === 'Cigar_Puff' && smoke) queue.push({ at: duration + CIGAR_PUFF_AT, run: () => smoke.puff() });
         duration += clip.duration;
         // Кладут сигару, когда рука её отпустила.
@@ -453,7 +470,7 @@ export class ItemFx {
       }
       queue.sort((a, b) => a.at - b.at);
       if (clips.length === 0) duration = 2;
-      const live: Live = { root, mixer, left: show.item === 'ITEM_ENVELOPE' ? Infinity : duration + HOLD, age: 0, placed: !!fp, leaving: 0, queue, owned, smoke };
+      const live: Live = { root, mixer, left: show.item === 'ITEM_ENVELOPE' ? Infinity : duration + HOLD, age: 0, placed: !!fp, leaving: 0, queue, owned, smoke, ember: glow };
       const body = model.getObjectByName('Cigar_Body');
       if (handSide && body && takeAt >= 0) {
         live.hand = { seat: show.seat, side: handSide, body, takeAt, exhaled: false, clipPos: body.position.clone(), clipQuat: body.quaternion.clone() };
@@ -575,6 +592,7 @@ export class ItemFx {
         if (live.left <= 0) live.smoke.setLit(false);
         live.smoke.update(delta);
       }
+      if (live.ember) live.ember.material.emissiveIntensity = emberGlow(live.age - live.ember.litAt, live.age - live.ember.puffAt);
       if (live.hand) this.holdCigar(live, live.hand);
       if (live.left <= 0) live.leaving += delta;
       const vanish = 1 - Math.min(1, live.leaving / FADE);

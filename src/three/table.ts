@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { createLoader } from './loader';
+import { shiny } from './shine';
 import { softenNormals } from './softNormals';
 import { PALETTE, hex, paintedTexture, smooth } from './gfx';
 
@@ -73,6 +74,8 @@ export function buildTable(): THREE.Group {
         const felt = /Felt/.test((mesh.material as THREE.Material).name);
         mesh.receiveShadow = felt;
         if (!felt) softenNormals(mesh.geometry, 0.03, 0.85);
+        // Латунная разметка ячеек — металл: слегка ловит свет люстры.
+        if (/Brass/.test((mesh.material as THREE.Material).name)) shiny(mesh.material as THREE.MeshStandardMaterial, { metalness: 0.6, roughness: 0.45, reflect: 1.1 });
       });
       group.remove(fallback);
       group.add(model);

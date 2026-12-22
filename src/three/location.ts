@@ -7,16 +7,18 @@ import * as THREE from 'three';
 import { createLoader } from './loader';
 import { smooth } from './gfx';
 import { type Hall, LANTERN_POSITIONS, SKY, type Sky, URL_SKY, lightingFor, loadPanorama, loadSunsetScene, mergeStatic } from './sunset';
+import { setShineSky, shiny } from './shine';
 import { METRE } from './table';
 
 /** Потолок зала в координатах игры: (3.6 м − 0.72 м) · METRE; до него доходит цепь люстры. */
 const CEILING_Y = 21;
 /** Мягкий тёплый свет над столом (карты при этом не желтеют). */
 const TABLE_COLOR = 0xffe0bc;
-const TABLE_LIGHT = 38;
+const TABLE_LIGHT = 52;
 /** Свет сцены заката: солнце, общий свет, небо и фонари на балюстраде. */
 const SUN_LIGHT = 2.2;
-const AMBIENT_LIGHT = 1.6;
+/** Общий свет слабее прежнего (1.6): тени и дальние стороны темнее, стол под люстрой выделяется. Чёрных теней нет. */
+const AMBIENT_LIGHT = 1.1;
 const SKY_LIGHT = 0.9;
 const LANTERN_LIGHT = 30;
 
@@ -70,6 +72,8 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
           if (!mesh.isMesh) return;
           mesh.castShadow = false; // тень люстры легла бы пятном на сукно
           mesh.receiveShadow = false;
+          const material = mesh.material as THREE.MeshStandardMaterial;
+          if (/bronze/i.test(material.name)) shiny(material, { metalness: 0.8, roughness: 0.4, reflect: 1.3 });
         });
         chandelier.add(part);
       }
@@ -117,6 +121,7 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
     background.add(far);
     hall?.setSky(value); // запечённый свет комнаты — под то же небо
     applyLight(value);
+    setShineSky(value); // отражения в золоте и стекле, контурный свет
   };
   const ready = loadSunsetScene(sky)
     .then(({ near, far: first }) => {

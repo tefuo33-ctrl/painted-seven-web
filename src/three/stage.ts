@@ -11,6 +11,8 @@ import { QUALITY, gfx, updateSnap } from './gfx';
 import { buildLocation } from './location';
 import { MENU_FOV, type MenuFlight, createMenuFlight } from './menuFlight';
 import { type Obstacle, type OrbitView, OrbitCamera } from './orbit';
+import { SKY } from './sunset';
+import { initShine, setShineTurn } from './shine';
 import { FLOOR_Y, SEATS, SEAT_DISTANCE, buildChairs, buildTable } from './table';
 
 /**
@@ -194,6 +196,7 @@ export function createStage(container: HTMLElement): Stage {
   // рисуется первой; ближняя сцена — поверх, с очищенной глубиной.
   const background = new THREE.Scene();
   const backgroundCamera = new THREE.PerspectiveCamera(50, 1, 20, 60000);
+  initShine(renderer, SKY); // отражения готовы раньше моделей: шейдеры не пересобираются
   const location = buildLocation(scene, background);
   // Пока грузится терраса — маленький крутящийся значок внизу экрана.
   const loading = document.createElement('div');
@@ -206,6 +209,7 @@ export function createStage(container: HTMLElement): Stage {
     // Место k — это поворот комнаты на k·90° вокруг стола (по часовой, если смотреть сверху).
     location.group.rotation.y = VIEW_TURN + (seat * Math.PI) / 2;
     background.rotation.y = VIEW_TURN + (seat * Math.PI) / 2;
+    setShineTurn(VIEW_TURN + (seat * Math.PI) / 2);
   };
   /** Подстройка разрешения на ходу: 1 — как в настройках, меньше — если кадры долго не успевают. */
   let adaptiveScale = 1;
@@ -218,7 +222,7 @@ export function createStage(container: HTMLElement): Stage {
   scene.add(chairs.group);
 
   // Главный свет с тенями: сверху и чуть со стороны заката.
-  const key = new THREE.DirectionalLight(0xffd2a0, 0.9);
+  const key = new THREE.DirectionalLight(0xffd2a0, 1.2);
   // Почти отвесно, как от лампы: тени короткие и мягкие.
   key.position.set(-3, 18, 4);
   key.target.position.set(0, 0, 1);
@@ -230,7 +234,7 @@ export function createStage(container: HTMLElement): Stage {
   key.shadow.camera.near = 2;
   key.shadow.camera.far = 50;
   key.shadow.radius = 5;
-  key.shadow.intensity = 0.55;
+  key.shadow.intensity = 0.68;
   key.shadow.bias = -0.0025;
   key.shadow.normalBias = 0.04;
   scene.add(key, key.target);
@@ -300,6 +304,12 @@ export function createStage(container: HTMLElement): Stage {
     scene.background = sky;
   }
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), gfx.bloomStrength, 0.5, 0.9);
+  // Свечение мягкое — считаем его в меньшем размере (QUALITY.bloomScale): вид тот же, а видеокарте легче.
+  const bloomSize = bloom.setSize.bind(bloom);
+  bloom.setSize = (width, height) => {
+    const scale = QUALITY[gfx.quality].bloomScale || 1;
+    bloomSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+  };
   composer.addPass(bloom);
   const vignette = new ShaderPass(VignetteShader);
   composer.addPass(vignette);

@@ -78,7 +78,7 @@ const LIGHTING: Record<Sky, { sunDirection: THREE.Vector3; sunColor: THREE.Color
     sunDirection: new THREE.Vector3(0, 65.5, -3500).normalize(),
     // Не прямое солнце, а розово-оранжевое свечение неба: слабее и розовее.
     sunColor: new THREE.Color(0.98, 0.42, 0.36),
-    sunStrength: 0.5,
+    sunStrength: 0.8,
     ambient: new THREE.Color(0x7c5a58),
     skyTop: new THREE.Color(0xffc8c0),
     skyGround: ROOM_GROUND,
@@ -87,7 +87,7 @@ const LIGHTING: Record<Sky, { sunDirection: THREE.Vector3; sunColor: THREE.Color
   night: {
     sunDirection: new THREE.Vector3(-0.0354, 0.0531, -0.998).normalize(),
     sunColor: new THREE.Color(0.55, 0.65, 1.0),
-    sunStrength: 0.26,
+    sunStrength: 0.42,
     ambient: ROOM_AMBIENT,
     skyTop: ROOM_TOP,
     skyGround: ROOM_GROUND,
@@ -120,12 +120,20 @@ function bakedMaterial(): THREE.MeshBasicMaterial {
   const material = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n\tvColor.rgb *= vColor.rgb;');
+    // Глубже тени и живее свет: тёмные углы темнее, пятна света у ламп остаются, а сами лампы и свечи горят
+    // ярче порога свечения — вокруг них мягкий ореол.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float hallLuma = dot(vColor.rgb, vec3(0.3, 0.55, 0.15));
+      outgoingLight *= mix(0.62, 1.12, smoothstep(0.02, 0.3, hallLuma)) + 1.1 * smoothstep(0.62, 0.95, hallLuma);
+      #include <opaque_fragment>`,
+    );
   };
   return material;
 }
 
-/** Оттенок запечённого света зала: на закате камень розовее и не такой яркий, ночью — как запечён. */
-const HALL_TINT: Record<Sky, THREE.Color> = { sunset: new THREE.Color(0.86, 0.74, 0.86), night: new THREE.Color(1, 1, 1) };
+/** Оттенок запечённого света зала: на закате камень розовее и не такой яркий, ночью холоднее и темнее стола. */
+const HALL_TINT: Record<Sky, THREE.Color> = { sunset: new THREE.Color(0.86, 0.74, 0.86), night: new THREE.Color(0.8, 0.84, 1.0) };
 
 function buildHall(model: THREE.Object3D): Hall {
   const material = bakedMaterial();

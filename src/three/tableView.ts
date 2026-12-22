@@ -8,14 +8,17 @@ import { RECIPE_COLOR } from '../shared/recipeColors';
 import { SuitEffect } from './suitEffect';
 import { FirstPerson } from './firstPerson';
 import { type ItemActors, ItemFx, type ItemShow } from './itemFx';
-import { CARD_H, CARD_SIZE, CARD_T, CARD_W, Card3D, type MoveOptions, type Pose, type PoseSource } from './card3d';
+import { CARD_H, CARD_SIZE, CARD_T, CARD_W, Card3D, cardFlash, type MoveOptions, type Pose, type PoseSource } from './card3d';
 import { THROW_RELEASE, THROW_SPEED } from './character';
+import { ContactShadows } from './contactShadows';
 import { GoldBars } from './goldBars';
 import { DEAL_TIMING, dealInterval } from '../shared/dealTiming';
 import { DeckStack } from './deckStack';
-import type { Stage } from './stage';
+import { flash, updateShine } from './shine';
+import { Sparkles } from './sparkles';
+import { CRISP_LAYER, type Stage } from './stage';
 import { ItemShelf } from './itemShelf';
-import { FELT_RADIUS, METRE, SEATS, TABLE_GROWTH, TRICK_TRAY, seatPoint } from './table';
+import { FELT_RADIUS, ITEM_SLOTS, ITEM_SLOT_RADIUS, METRE, SEATS, TABLE_GROWTH, TRICK_TRAY, seatPoint } from './table';
 
 /**
  * Что видит один игрок. Места считаются от него: 0 — он сам, дальше по часовой стрелке.
@@ -145,6 +148,9 @@ export interface DealOptions {
  * броска в анимации персонажа: свободная рука берёт карту из веера, замахивается и бросает.
  */
 const THROW_HOLD = THROW_RELEASE / THROW_SPEED;
+/** Сколько горит золотой контур найденной комбинации и холодный отблеск семёрки пик (с). */
+const FOUND_SECONDS = 1.9;
+const JOKER_FLASH_SECONDS = 1;
 const AXIS_X = new THREE.Vector3(1, 0, 0);
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
@@ -228,6 +234,20 @@ export class TableView {
   /** Место карты в моей руке слева направо — для волны свечения. */
   private comboPlace = new Map<string, number>();
   private comboFor: TableState | null = null;
+  /** Найденная комбинация: какая уже показана, ждёт ли показа и сколько горит контур (с). */
+  private foundKey = '';
+  private foundFor: TableState | null = null;
+  private foundWaiting = false;
+  private foundAge = Infinity;
+  /** Искры событий: над столом и отдельно у моих карт (они рисуются чётким слоем, поверх сцены). */
+  private sparkles = new Sparkles();
+  private handSparkles = new Sparkles();
+  private jokerFlash = Infinity;
+  /** Отблеск для семёрки пик этой взятки уже был. */
+  private jokerAccented = false;
+  /** Тени под предметами (по местам и кругам) и под слитками. */
+  private contacts = new ContactShadows(SEATS.length * (ITEM_SLOTS.length + 1));
+  private contactSizes: number[] = [];
   /** Веер сейчас убран (см. TableState.handAway). */
   private handAway = false;
   /** Где сейчас колода и куда ложится козырь. */
@@ -277,6 +297,14 @@ export class TableView {
     this.group.add(this.suitEffect.group);
     this.group.add(this.itemFx.group);
     this.group.add(this.shelf.group);
+    this.group.add(this.contacts.mesh, this.sparkles.mesh, this.handSparkles.mesh);
+    this.handSparkles.mesh.layers.set(CRISP_LAYER);
+    this.shelf.onLand = (at) => {
+      const top = at.clone().setY(0.5);
+      flash(at, 1.2, 0.9);
+      this.sparkles.burst('gold', top, 4, 0.45);
+      this.sparkles.burst('rose', top, 3, 0.45);
+    };
 
     // Тень под летящей картой: мягкое тёмное пятно на сукне. Видна и без теней рендера (телефон).
     const shadowCanvas = document.createElement('canvas');
@@ -303,7 +331,62 @@ export class TableView {
       if (seat === 0) return new THREE.Vector3(0, -1.6, -5).applyMatrix4(this.stage.camera.matrixWorld);
       return this.handAnchor(seat)?.position.clone() ?? seatPoint(seat, 0, 2, 6.5 * TABLE_GROWTH);
     });
+    this.gold.onLand = (at) => this.sparkles.burst('gold', at.clone().setY(at.y + 0.28), 2, 0.2);
     stage.onFrame((time, delta) => this.update(time, delta));
+  }
+
+  /** Семёрка пик легла на стол, теперь её видят все: короткий холодный отблеск и несколько искр. Из рук — никогда. */
+  private accentJoker(card: Card3D): void {
+    const { x, y, z } = card.mesh.position;
+    cardFlash.value.set(x, y, z, 0);
+    this.jokerFlash = 0;
+    this.sparkles.burst('spade', card.mesh.position, 6, 0.6);
+  }
+
+  /** Тени под тем, что стоит на сукне: пересчитываются, только когда что-то поставили или убрали. */
+  private updateContacts(): void {
+    let index = 0;
+    const size = (value: number): boolean => {
+      const changed = this.contactSizes[index] !== value;
+      this.contactSizes[index] = value;
+      return changed;
+    };
+    for (let seat = 0; seat < SEATS.length; seat++) {
+      ITEM_SLOTS.forEach(([right, fromCenter], slot) => {
+        const presence = this.shelf.presence(seat, slot);
+        if (size(presence)) {
+          const at = seatPoint(seat, right, 0, fromCenter);
+          const width = ITEM_SLOT_RADIUS * METRE * 2.7 * presence;
+          this.contacts.set(index, at.x, at.z, width, width);
+        }
+        index++;
+      });
+      const bars = this.gold.spread(seat);
+      if (size(bars)) {
+        // Ряд слитков растёт от середины ячейки: ширина — по их числу, длина слитка — вдоль его поворота.
+        const { x, z, yaw } = GoldBars.place(seat);
+        this.contacts.set(index, x, z, bars ? 1.35 : 0, bars * 0.44 + 0.35, yaw);
+      }
+      index++;
+    }
+  }
+
+  /** Комбинация нашлась: контур по её картам и несколько искр — один раз, когда карты уже в руке. */
+  private updateFound(delta: number): void {
+    if (this.foundWaiting && !this.dealRun && !this.dealHold && !this.combosShown) {
+      const found = this.cards.filter((card) => card.mesh.visible && card.key.startsWith('c:') && this.comboColors.has(card.key.slice(2)));
+      if (found.length > 0 && !found.some((card) => card.moving)) {
+        this.foundWaiting = false;
+        this.foundAge = 0;
+        for (const card of found) {
+          const { mesh } = card;
+          const top = new THREE.Vector3((Math.random() - 0.5) * CARD_W, CARD_H / 2, 0.02).applyMatrix4(mesh.matrixWorld);
+          const kind = card.face?.suit === 'spades' ? 'spade' : 'rose';
+          (this.handOnTable ? this.sparkles : this.handSparkles).burst(kind, top, 2, 0.12 * mesh.scale.x, mesh.scale.x);
+        }
+      }
+    }
+    if (this.foundAge < FOUND_SECONDS) this.foundAge += delta;
   }
 
   /** Соперник на месте `seat` начал бросок карты (замах): карта полетит из его руки. */
@@ -1106,12 +1189,27 @@ export class TableView {
         }
       }
     }
+    const combos = this.state?.combos ?? [];
+    if (this.comboFor === this.state && this.foundFor !== this.state) {
+      this.foundFor = this.state;
+      const key = combos.map((combo) => `${combo.recipe}:${combo.cards.map(cardLabel).join()}`).join('|');
+      if (key !== this.foundKey) this.foundWaiting = key !== '';
+      this.foundKey = key;
+    }
+    this.updateFound(delta);
+    const gold = this.foundAge < FOUND_SECONDS ? 1 - this.foundAge / FOUND_SECONDS : 0;
     for (const card of this.cards) {
       const joker = card.mesh.visible && card.face !== null && isJoker(card.face);
       if (joker && trickHasJoker) jokerOnTable = card;
       card.setShimmer(joker && !trickHasJoker ? shimmer : null);
-      const label = this.combosShown && card.mesh.visible && card.face ? cardLabel(card.face) : '';
-      card.setCombo((label && this.comboColors.get(label)) || null, (this.comboPlace.get(label) ?? 0) * 0.55, time, delta);
+      const label = (this.combosShown || gold > 0) && card.mesh.visible && card.face ? cardLabel(card.face) : '';
+      const colors = (label && this.comboColors.get(label)) || null;
+      card.setCombo(this.combosShown ? colors : null, (this.comboPlace.get(label) ?? 0) * 0.55, time, delta, colors ? gold : 0);
+    }
+    if (!trickHasJoker) this.jokerAccented = false;
+    else if (jokerOnTable && !jokerOnTable.moving && !this.jokerAccented) {
+      this.jokerAccented = true;
+      this.accentJoker(jokerOnTable);
     }
     // Мои карты у самых глаз — чётким слоем, в полном разрешении экрана.
     for (const card of this.cards) {
@@ -1128,12 +1226,24 @@ export class TableView {
     this.itemFx.update(delta);
     this.shelf.update(delta);
     this.firstPerson.update(delta);
+    this.updateContacts();
+    this.sparkles.update(delta);
+    this.handSparkles.update(delta);
+    if (this.jokerFlash < JOKER_FLASH_SECONDS) {
+      this.jokerFlash += delta;
+      const k = Math.min(1, this.jokerFlash / JOKER_FLASH_SECONDS);
+      cardFlash.value.w = Math.min(1, k / 0.15) * (1 - k);
+    }
+    updateShine(delta, () => [...this.gold.resting(), ...this.shelf.resting()]);
   }
 
   /** Новая партия: предметы прошлой убрать, её события больше не считаются показанными. */
   resetItems(): void {
     this.lastItemSeq = -1;
     this.itemFx.clear();
+    this.shelf.restart();
+    this.sparkles.clear();
+    this.handSparkles.clear();
   }
 
   /** Новые применения предметов — показать; раскрытые конверты — открыть. */
