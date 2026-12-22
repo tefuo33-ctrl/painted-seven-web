@@ -557,12 +557,23 @@ body.scene-only #app {
   font-size: 12px;
 }
 
-.mine-row {
-  display: flex;
-  flex-wrap: wrap;
+/* Моя табличка — ровно по центру экрана, значок покера — справа от неё. */
+.mine-row,
+.bottom .mine-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: center;
+  align-self: stretch;
   gap: 8px;
+}
+
+.mine-row .plate.mine {
+  grid-column: 2;
+}
+
+.mine-row .joker-badge {
+  grid-column: 3;
+  justify-self: start;
 }
 
 .joker-badge {
@@ -878,9 +889,16 @@ body.scene-only #app {
   display: none;
 }
 
+/* Один или два ряда кнопок, каждый ровно по центру экрана. */
 .bids {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.bid-row {
+  display: flex;
   justify-content: center;
   gap: 6px;
 }
@@ -1111,19 +1129,6 @@ body.scene-only #app {
   }
 }
 
-/* ---------- Лампа над столом ---------- */
-
-.btn.lamp-btn {
-  min-width: 36px;
-  filter: grayscale(1) brightness(0.8);
-}
-
-.btn.lamp-btn.lamp-on {
-  filter: none;
-  border-color: var(--gold);
-  box-shadow: 0 0 10px rgba(255, 196, 90, 0.6);
-}
-
 /* ---------- Телефон: подсказки и заказ не закрывают стол ---------- */
 
 @media (max-width: 719px), (max-height: 500px) {
@@ -1144,14 +1149,6 @@ body.scene-only #app {
     max-width: 100%;
     padding: 4px 10px;
     font-size: 12px;
-  }
-
-  /* Моя табличка и бейдж покера — мелко, над веером (панель сама встаёт над картами). */
-  .bottom .mine-row {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    justify-content: center;
   }
 
   .plate {
@@ -1175,10 +1172,8 @@ body.scene-only #app {
     gap: 4px;
   }
 
-  /* Кнопки заказа переносятся на несколько строк (в «тёмной» их до десяти) и не налезают друг на друга. */
-  .bids {
-    flex-wrap: wrap;
-    max-width: 100%;
+  .bids,
+  .bid-row {
     gap: 4px;
   }
 
@@ -1252,7 +1247,8 @@ body.scene-only #app {
   /* Слева комбинации и предметы, в середине кнопки заказа, справа вид; под ними — моя табличка. */
   .bottom {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    /* Боковые колонки одинаковые: заказ по центру экрана, есть слева предметы или нет. */
+    grid-template-columns: minmax(48px, 1fr) auto minmax(48px, 1fr);
     align-items: end;
     justify-items: center;
     padding: 0 8px;
@@ -1262,6 +1258,7 @@ body.scene-only #app {
   .bottom > .kicked,
   .bottom > .mine-row {
     grid-column: 1 / -1;
+    justify-self: stretch;
   }
 
   .bottom > .actions {
@@ -1276,12 +1273,14 @@ body.scene-only #app {
   .tools-left {
     grid-column: 1;
     grid-row: 1;
+    justify-self: start;
     gap: 6px;
   }
 
   .corner-stack {
     grid-column: 3;
     grid-row: 1;
+    justify-self: end;
   }
 
   /* Идёт заказ — предметы столбиком, чтобы кнопкам хватило места; плашка комбинаций ложится поверх. */
@@ -1294,12 +1293,6 @@ body.scene-only #app {
 
   .bottom.bidding .item-slots {
     flex-direction: column;
-  }
-
-  .bids {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 4px;
   }
 
   .corner-stack .btn {

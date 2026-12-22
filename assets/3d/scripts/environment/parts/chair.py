@@ -31,9 +31,9 @@ BACK_RAIL = (0.56, 0.60)  # перекладина под вставкой
 SEED = 3
 
 # Дерево — золотистое (на картинке рамка светится тёплым), бархат — тёмно-красный.
-from parts import poker_table  # noqa: E402
+from parts import poker_table_v2  # noqa: E402
 
-WOOD = poker_table.WOOD          # дерево — то же, что у стола
+WOOD = poker_table_v2.WOOD       # дерево — то же, что у стола (одно на всю игру)
 # Бордовый бархат: насыщенность +20 % (по просьбе Тима).
 VELVET = Palette("Velvet", ["#2a0000", "#3f0000", "#560202", "#6e0404", "#8a0806", "#a80e0a", "#c41e12"],
                  base=3, roughness=0.95)

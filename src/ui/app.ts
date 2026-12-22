@@ -66,6 +66,7 @@ import {
   playSlideSound,
   playTickSound,
   playTrickSound,
+  setMuffled,
   setSoundScene,
   unlockSound,
 } from './sound';
@@ -327,6 +328,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       wardrobe = null;
     }
     setSoundScene(ui.screen === 'game' ? 'game' : 'menu');
+    setMuffled(ui.screen === 'game' && ui.game !== null && isBlindfolded(ui.game, HUMAN));
     stage.setMenu(ui.screen !== 'game');
   }
 
@@ -545,6 +547,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   /** Таблички соперников стоят над их головами: место на экране — каждый кадр, запись — только если сдвинулось. */
   const anchor = new THREE.Vector3();
   let cameraMoving = false;
+  /** Отступ нижней панели от края экрана: страница перерисовывается, а он остаётся. */
+  let handLift = '';
   function positionPlates(): void {
     const mode = stage.director.mode;
     // Пока камера переезжает между видами, таблички и подсказки плавно прячутся — иначе они
@@ -559,9 +563,15 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     const m = measured;
     // Подсказка, заказ и моя табличка — всегда над моими картами, а не поверх них.
     if (m.bottom) {
-      const top = table.handScreenTop();
-      const lift = top === null ? '' : `${Math.round(m.height - top + 6)}px`;
-      if (m.bottomValue !== lift) m.bottom.style.bottom = m.bottomValue = lift;
+      // Место меняется, только когда всё улеглось: пока карты летят или едет камера, панель стоит на месте —
+      // иначе она прыгала вверх-вниз вслед за картами. На раздаче рука ещё пуста: панель у нижнего края.
+      if (ui.dealing) handLift = '12px';
+      else if (!table.busy && !moving) {
+        const top = table.handScreenTop();
+        const next = top === null ? '' : `${Math.round(m.height - top + 6)}px`;
+        if (Math.abs(parseFloat(next) - parseFloat(handLift)) > 4 || !next || !handLift) handLift = next;
+      }
+      if (m.bottomValue !== handLift) m.bottom.style.bottom = m.bottomValue = handLift;
     }
     const topView = mode === 'top';
     for (const plate of m.plates) {
@@ -1300,11 +1310,6 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         skipDeal();
         // В сетевой игре раздача пропускается у всех (сервер сообщит, кто пропустил).
         net?.send({ t: 'skipDeal' });
-        break;
-      case 'toggle-lamp':
-        gfx.lamp = !gfx.lamp;
-        saveGfx();
-        render();
         break;
       case 'toggle-top-view':
         // Стол сверху ⇄ мои карты — плавным переходом, в любой момент (и во время раздачи).

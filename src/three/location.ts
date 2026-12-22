@@ -5,18 +5,15 @@
 
 import * as THREE from 'three';
 import { createLoader } from './loader';
-import { gfx, smooth } from './gfx';
+import { smooth } from './gfx';
 import { type Hall, LANTERN_POSITIONS, SKY, type Sky, URL_SKY, lightingFor, loadPanorama, loadSunsetScene, mergeStatic } from './sunset';
 import { METRE } from './table';
 
 /** Потолок зала в координатах игры: (3.6 м − 0.72 м) · METRE; до него доходит цепь люстры. */
 const CEILING_Y = 21;
-/** Лампа включена: свет тёплый и ярче. */
-const LAMP_COLOR = new THREE.Color(0xffb35a);
-const LAMP_LIGHT = 64;
-/** Лампа выключена: мягкий тёплый свет над столом (карты при этом не желтеют). */
-const PLAIN_COLOR = new THREE.Color(0xffe0bc);
-const PLAIN_LIGHT = 38;
+/** Мягкий тёплый свет над столом (карты при этом не желтеют). */
+const TABLE_COLOR = 0xffe0bc;
+const TABLE_LIGHT = 38;
 /** Свет сцены заката: солнце, общий свет, небо и фонари на балюстраде. */
 const SUN_LIGHT = 2.2;
 const AMBIENT_LIGHT = 1.6;
@@ -27,7 +24,7 @@ export interface Location {
   group: THREE.Group;
   /** Сцена заката загрузилась (или не загрузилась — тогда остаётся закатный фон). */
   ready: Promise<void>;
-  /** Вызывать каждый кадр: мерцание света. `time` — в секундах. */
+  /** Вызывать каждый кадр: мерцание фонарей. `time` — в секундах. */
   update(time: number): void;
   /** Сменить время суток за окнами (закат / ночь) и свет под него; «?sky=» в адресе важнее. */
   setSky(sky: Sky): void;
@@ -80,7 +77,7 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
   );
 
   // Главный свет — точка в люстре над столом: чем выше, тем мягче пятно на сукне.
-  const light = new THREE.PointLight(0xffb35a, 1, 70, 1.0);
+  const light = new THREE.PointLight(TABLE_COLOR, TABLE_LIGHT, 70, 1.0);
   light.position.set(0, attachY - 0.5 * metre, 0);
   group.add(light);
 
@@ -171,11 +168,6 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
       });
     },
     update(time) {
-      // Мерцание пламени: несколько волн разной частоты.
-      const flicker = 1 + Math.sin(time * 9.1) * 0.04 + Math.sin(time * 23.7) * 0.03 + Math.sin(time * 3.3) * 0.05;
-      // Лампа выключена — ровный мягкий свет без мерцания; включена — тёплый, ярче, мерцает.
-      light.color.copy(gfx.lamp ? LAMP_COLOR : PLAIN_COLOR);
-      light.intensity = gfx.lamp ? LAMP_LIGHT * flicker : PLAIN_LIGHT;
       lanterns.forEach((lantern, i) => {
         lantern.intensity = LANTERN_LIGHT * (1 + Math.sin(time * (6 + i) + i * 3) * 0.06);
       });

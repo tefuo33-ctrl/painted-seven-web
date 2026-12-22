@@ -147,8 +147,6 @@ export const ru = {
   'hud.topView': 'Посмотреть на стол сверху',
   'hud.backToHand': 'Смотреть на свои карты',
   'hud.cameraAuto': 'Камера сама',
-  'hud.lampOn': 'Включить лампу над столом',
-  'hud.lampOff': 'Выключить лампу над столом',
   'status.youDeal': 'Вы раздаёте…',
   'status.deals': 'Раздаёт {name}…',
   'status.thinksBid': '{name} думает над заказом…',

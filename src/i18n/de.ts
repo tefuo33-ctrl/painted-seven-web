@@ -141,8 +141,6 @@ export const de: Dictionary = {
   'hud.topView': 'Tisch von oben ansehen',
   'hud.backToHand': 'Auf meine Karten schauen',
   'hud.cameraAuto': 'Kamera automatisch',
-  'hud.lampOn': 'Lampe über dem Tisch einschalten',
-  'hud.lampOff': 'Lampe über dem Tisch ausschalten',
   'status.youDeal': 'Du gibst…',
   'status.deals': '{name} gibt…',
   'status.thinksBid': '{name} überlegt die Ansage…',

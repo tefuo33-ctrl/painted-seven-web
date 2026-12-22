@@ -278,6 +278,34 @@ function mouthPaint(mesh: THREE.Mesh, paint: Paint, lips: Lips | undefined): Pai
   return new Map(paint).set('Vox_BlockMouth', { scale });
 }
 
+/**
+ * Соседние части тела (фаланги и кисть, рукав и кисть) одной толщины: их стенки лежали в одной плоскости,
+ * и картинка мерцала. Каждая следующая часть чуть тоньше предыдущей — доли миллиметра, глазом не видно.
+ */
+const PART_RANK: [RegExp, number][] = [
+  [/upperarm|thigh|pelvis/, 1],
+  [/forearm|shin/, 2],
+  [/hand|foot/, 3],
+  [/thumbb/, 9],
+  [/thumb/, 8],
+  [/finger[13]b/, 6],
+  [/finger[24]b/, 7],
+  [/finger[13]/, 4],
+  [/finger[24]/, 5],
+];
+const PART_INSET = 0.0003; // м модели на ступень
+function insetPart(geometry: THREE.BufferGeometry, joint: string): void {
+  const rank = PART_RANK.find(([pattern]) => pattern.test(joint))?.[1] ?? 0;
+  if (rank === 0) return;
+  geometry.computeBoundingBox();
+  const center = geometry.boundingBox!.getCenter(new THREE.Vector3());
+  const size = geometry.boundingBox!.getSize(new THREE.Vector3());
+  const shrink = (length: number) => Math.max(0.9, 1 - (2 * rank * PART_INSET) / Math.max(length, 1e-3));
+  geometry.translate(-center.x, -center.y, -center.z);
+  geometry.scale(shrink(size.x), shrink(size.y), shrink(size.z));
+  geometry.translate(center.x, center.y, center.z);
+}
+
 function mergeJoints(scene: THREE.Object3D, paint: Paint, solid = false, lips?: Lips): void {
   // Шарниры — «пустышки» M_<часть>; вещи на них называются M_<вещь>__<часть>.
   const joints: THREE.Object3D[] = [];
@@ -337,6 +365,7 @@ function mergeJoints(scene: THREE.Object3D, paint: Paint, solid = false, lips?: 
     if (merged) {
       // Свет — общий на всю деталь: ступеньки кубиков на рукавах и волосах больше не рябят.
       softenNormals(merged.geometry, 0.05, 0.7);
+      insetPart(merged.geometry, joint.name);
       joint.add(merged);
     }
   }

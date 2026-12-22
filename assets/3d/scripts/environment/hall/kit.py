@@ -4,10 +4,10 @@ import numpy as np
 S=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PROPS=os.path.join(S,"..","..","export","environment","hall","props")
 if S not in sys.path: sys.path.insert(0,S)
 from voxel import Grid, Palette
-from parts import balustrade as B, fireplace_wall as fw
+from parts import balustrade as B, fireplace_wall as fw, poker_table_v2
 V=.04; W=11.24; L=15.0; H=3.6; TABLE=(-.65,-4.7)
 STONE=B.STONE; GOLD=fw.GOLD
-WOOD=Palette("VerWood",["#1c0c06","#2c140a","#3e1e0f","#522a15","#68381d","#804a28","#996036"],base=3,roughness=.6)
+WOOD=poker_table_v2.WOOD                                             # дерево одно на всю игру: стол, стулья, мебель, балки
 SLAB=Palette("VerSlab",["#6e5a4a","#8e7864","#ad9680","#c6b098","#d6c2aa","#e6d4be"],base=3,roughness=.6)
 PAPER=Palette("VerPaper",["#5c421c","#765626","#8e6a32","#a47c3e","#b88f4e"],base=2,roughness=.9)
 RUG=Palette("VerRug",["#2c060c","#400a12","#560f19","#6c1522","#841d2c"],base=2,roughness=.95)

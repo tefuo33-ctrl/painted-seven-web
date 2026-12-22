@@ -8,6 +8,10 @@ import { gfx } from '../three/gfx';
 
 let context: AudioContext | null = null;
 let sfxGain: GainNode | null = null;
+let muffler: BiquadFilterNode | null = null;
+let muffled = false;
+const OPEN_HZ = 20000;
+const MUFFLED_HZ = 650;
 let music: HTMLAudioElement | null = null;
 let unlocked = false;
 let ambienceStarted = false;
@@ -59,7 +63,11 @@ export function unlockSound(): void {
   if (AudioContextClass) {
     context = new AudioContextClass();
     sfxGain = context.createGain();
-    sfxGain.connect(context.destination);
+    // Через фильтр: с завязанными глазами всё слышно глухо, как сквозь ткань.
+    muffler = context.createBiquadFilter();
+    muffler.type = 'lowpass';
+    muffler.frequency.value = muffled ? MUFFLED_HZ : OPEN_HZ;
+    sfxGain.connect(muffler).connect(context.destination);
   }
   music = new Audio(`${import.meta.env.BASE_URL}audio/soundtrack.mp3`);
   music.loop = true;
@@ -82,6 +90,13 @@ export function setSoundScene(next: 'menu' | 'game'): void {
   if (scene === next) return;
   scene = next;
   if (music) fadeMusic();
+}
+
+/** У меня завязаны глаза: звуки игры глохнут (плавно), пока повязка не снята. */
+export function setMuffled(on: boolean): void {
+  if (muffled === on) return;
+  muffled = on;
+  if (muffler && context) muffler.frequency.setTargetAtTime(on ? MUFFLED_HZ : OPEN_HZ, context.currentTime, 0.25);
 }
 
 /** Шум моря и редкие крики чаек. */
@@ -147,7 +162,7 @@ function playGull(): void {
 }
 
 /** Короткий шум с фильтром — основа карточных звуков. */
-function noiseHit(frequency: number, duration: number, volume: number, delay = 0, type: BiquadFilterType = 'bandpass', q = 1.1): void {
+export function noiseHit(frequency: number, duration: number, volume: number, delay = 0, type: BiquadFilterType = 'bandpass', q = 1.1): void {
   if (!context || !sfxGain) return;
   const start = context.currentTime + delay;
   const source = context.createBufferSource();
@@ -163,7 +178,7 @@ function noiseHit(frequency: number, duration: number, volume: number, delay = 0
   source.start(start);
 }
 
-function tone(frequency: number, duration: number, volume: number, delay = 0, type: OscillatorType = 'sine', slideTo?: number): void {
+export function tone(frequency: number, duration: number, volume: number, delay = 0, type: OscillatorType = 'sine', slideTo?: number): void {
   if (!context || !sfxGain) return;
   const start = context.currentTime + delay;
   const osc = context.createOscillator();

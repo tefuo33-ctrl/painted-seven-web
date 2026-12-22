@@ -5,6 +5,7 @@
 // стоящая в начале координат. Поэтому координаты здесь — «от моих глаз» в единицах игры (x вправо, y вверх,
 // −z вперёд), рука не режется о стол и карты, а пока предметов в руках нет, проход выключен и не стоит ничего.
 
+import { type ItemSound, playItemSound } from '../ui/itemSounds';
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Card, ItemId } from '../engine';
@@ -89,6 +90,9 @@ const CARRY: Partial<Record<ItemId, Carry>> = {
 /** Сколько рука поднимает предмет, показывает его и несёт к месту (с). */
 const CARRY_SHOW = 0.95;
 export const CARRY_SECONDS = 1.6;
+
+/** Звук предмета на секунде `at` сцены. */
+const sound = (at: number, name: ItemSound): { at: number; run: () => void } => ({ at, run: () => playItemSound(name) });
 
 export class FirstPerson {
   /** Началось / закончилось: интерфейс на это время уходит в тень. */
@@ -240,7 +244,7 @@ export class FirstPerson {
     return this.start({
       duration: 4.2,
       holds: [hold],
-      cues: [],
+      cues: [sound(0.25, 'chain'), sound(1.3, 'lens'), sound(3.7, 'chain')],
       tick: (t) => {
         const near = smooth((t - 1) / 0.4) * (1 - smooth((t - 3.5) / 0.3));
         (shade.material as THREE.MeshBasicMaterial).opacity = 0.72 * near;
@@ -288,7 +292,7 @@ export class FirstPerson {
     return this.start({
       duration: 1.75,
       holds: [center, { holder: holdR, arm: right, keys: [] }, { holder: holdL, arm: left, keys: [] }],
-      cues: [{ at: 1.5, run: onWorn }],
+      cues: [sound(0.7, 'temples'), sound(1.45, 'rosy'), { at: 1.5, run: onWorn }],
       dispose: () => {},
     });
   }
@@ -344,7 +348,7 @@ export class FirstPerson {
     return this.start({
       duration: 5.5,
       holds: [cigarHold, lighterHold],
-      cues: [{ at: 3.75, run: onExhale }],
+      cues: [sound(0.35, 'cigar-take'), sound(0.95, 'lighter-open'), sound(1.15, 'flint'), sound(2.02, 'lighter-close'), sound(2.5, 'inhale'), { at: 3.75, run: onExhale }],
       tick: (t) => {
         const burning = t > 1.15 && t < 2;
         if (flame) {
@@ -388,7 +392,7 @@ export class FirstPerson {
     return this.start({
       duration: 3.2,
       holds: [hold],
-      cues: [{ at: 2.3, run: () => this.drunk(seconds) }],
+      cues: [sound(1.45, 'gulp'), { at: 2.3, run: () => this.drunk(seconds) }],
       tick: (t) => {
         if (!liquid) return;
         const level = 1 - smooth((t - 1.5) / 0.8);

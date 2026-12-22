@@ -391,9 +391,9 @@ function trumpHtml(game: GameState): string {
   const image = `<img class="trump-card" src="${cardImage(game.trumpCard)}" alt="">`;
   // Козырь показала семёрка пик — раунд без козыря.
   const label = game.trump
-    ? `${t('trump.label')}: ${suitHtml(game.trump)} ${t(`suit.${game.trump}` as TextKey)}`
+    ? `<span class="trump-word">${t('trump.label')}:</span> <span class="trump-suit">${suitHtml(game.trump)} ${t(`suit.${game.trump}` as TextKey)}</span>`
     : t('trump.none');
-  return `<div class="trump-box">${image}<span>${label}</span></div>`;
+  return `<div class="trump-box">${image}<span class="trump-label">${label}</span></div>`;
 }
 
 function topbarHtml(ui: UiState, game: GameState): string {
@@ -406,9 +406,6 @@ function topbarHtml(ui: UiState, game: GameState): string {
     ${ui.dealing ? '' : trumpHtml(game) /* козырь — по центру, открывается в конце раздачи */}
     <div class="top-buttons">
       ${ui.viewChanged ? `<button class="btn small" data-action="reset-view" title="${t('hud.resetView')}">⟲</button>` : ''}
-      <button class="btn small lamp-btn${gfx.lamp ? ' lamp-on' : ''}" data-action="toggle-lamp" title="${t(
-        gfx.lamp ? 'hud.lampOff' : 'hud.lampOn',
-      )}" aria-pressed="${gfx.lamp}">💡</button>
       <button class="btn small" data-action="open-sheet">${t('hud.sheet')}</button>
       <button class="btn small" data-action="open-quit" aria-label="${t('hud.menu')}">☰</button>
     </div>
@@ -724,10 +721,13 @@ function humanTurnText(ui: UiState, game: GameState): string {
   return t('status.mustTrump', { suit: game.trump ? suitHtml(game.trump) : '' });
 }
 
+/** Сколько кнопок заказа помещается в один ряд. */
+const BIDS_IN_ROW = 6;
+
 function actionsHtml(ui: UiState, game: GameState): string {
   if (game.phase !== 'bidding' || game.turn !== HUMAN || ui.dealing || game.autoPlay[HUMAN]) return '';
   const max = currentRound(game).cards;
-  let buttons = '';
+  const buttons: string[] = [];
   const notes: string[] = [];
   for (let bid = 0; bid <= max; bid++) {
     // По сети разрешённые заказы считает сервер (скрытые конвертом заказы мне не видны, а запрет суммы их учитывает).
@@ -736,14 +736,17 @@ function actionsHtml(ui: UiState, game: GameState): string {
     if (allowed) ban = allowed.includes(bid) ? null : (ban ?? 'sum');
     if (ban === 'sum') notes.push(t('bid.banSum', { n: bid }));
     if (ban === 'pass') notes.push(t('bid.banPass'));
-    buttons += `<button class="btn bid" data-action="bid" data-value="${bid}" ${ban ? 'disabled' : ''}>${bid}</button>`;
+    buttons.push(`<button class="btn bid" data-action="bid" data-value="${bid}" ${ban ? 'disabled' : ''}>${bid}</button>`);
   }
-  return `<div class="bids">${buttons}</div>${notes.map((note) => `<p class="bid-note">${note}</p>`).join('')}`;
+  // Больше шести кнопок — два ряда, каждый по центру.
+  const half = buttons.length > BIDS_IN_ROW ? Math.ceil(buttons.length / 2) : buttons.length;
+  const rows = [buttons.slice(0, half), buttons.slice(half)].filter((row) => row.length > 0);
+  return `<div class="bids">${rows.map((row) => `<div class="bid-row">${row.join('')}</div>`).join('')}</div>${notes.map((note) => `<p class="bid-note">${note}</p>`).join('')}`;
 }
 
 /**
- * Кнопки в правом нижнем углу, снизу вверх: «Пропустить раздачу» (только во время раздачи)
- * и переключатель вида «стол сверху ⇄ мои карты». Камеру игрок переключает только сам.
+ * Кнопки в правом нижнем углу, снизу вверх: переключатель вида «стол сверху ⇄ мои карты» (всегда на одном
+ * месте) и над ним «Пропустить раздачу» (только во время раздачи). Камеру игрок переключает только сам.
  * Вид сверху — нейтрального сине-зелёного цвета и мягко светится.
  */
 function cornerButtonsHtml(ui: UiState): string {
@@ -754,7 +757,7 @@ function cornerButtonsHtml(ui: UiState): string {
     ? button('toggle-top-view', '▼', t('hud.backToHand'), ' top-view-on')
     : button('toggle-top-view', '▲', t('hud.topView'));
   const skip = ui.dealing ? button('skip-deal', '⏭', t('hud.skipDeal')) : '';
-  return `<div class="corner-stack">${view}${skip}</div>`;
+  return `<div class="corner-stack">${skip}${view}</div>`;
 }
 
 /** Крупная надпись поверх стола в начале раунда; стол и тасовку за ней видно. */

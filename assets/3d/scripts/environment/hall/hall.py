@@ -12,7 +12,7 @@ SAMPLES=int(sys.argv[sys.argv.index('--')+1]) if '--' in sys.argv else 64
 STONE=Palette("HallStone",["#402e26","#61483a","#836551","#a5836a","#bf9b80","#d2b196","#e3c8ad"],base=4,roughness=.8)
 TRIM=Palette("HallTrim",["#5e4a3d","#8a725e","#ad937a","#c9b094","#dcc6aa","#ecdac0"],base=3,roughness=.8)
 SLAB=Palette("HallSlab",["#4c4038","#6e5e52","#8f7d6d","#a89583","#bcaa96","#cfbeaa"],base=3,roughness=.6)
-WOOD=Palette("HallWood",["#1e0f08","#301a0e","#442614","#5a341c","#734626","#8c5a34"],base=3,roughness=.6)
+WOOD=Q.WOOD
 LEATHER=Palette("HallLeather",["#2a0a0a","#451010","#631818","#822422","#a03630"],base=2,roughness=.6)
 RUG=Palette("HallRug",["#2e0610","#450a17","#5c0f1f","#741828","#8c2434"],base=2,roughness=.95)
 GREENRUG=Palette("HallRugG",["#06180f","#0c2618","#143622","#1e482e","#2a5c3c"],base=2,roughness=.95)
@@ -212,36 +212,85 @@ bpy.context.view_layer.update(); print("built",round(time.time()-T0,1),flush=Tru
 
 # ---------- одна сетка: крупные грани дробим, чтобы на них легли тени ----------
 EMIT=("Flame","FireOuter","FireInner","FireCore","Bulb","LanternGlass")
+# Дерево готовых вещей из прежней комнаты перекрашиваем в дерево стола: ступени старой палитры → ступени новой.
+def lin(h): return [((c/12.92) if c<=.04045 else ((c+.055)/1.055)**2.4) for c in (int(h[i:i+2],16)/255 for i in (1,3,5))]
+LUM=np.array((.2126,.7152,.0722)); NEW=np.array([lin(h) for h in WOOD.colors])
+OLD={"Vox_WallWood":["#140804","#200e06","#30160a","#42200e","#562b14","#6c381a"],"Vox_WindowFrame":["#120a06","#1c100a","#28170e","#362014","#462a1a","#56341f"],"Vox_Wood":["#401008","#581a0d","#782514","#99341b","#bc4e2d","#cc704a"]}
+OLD={k:np.array([lin(h) for h in v])@LUM for k,v in OLD.items()}
+def one_wood(name,c):
+    l=float(np.dot(c,LUM)); return np.array([np.interp(l,OLD[name],NEW[:,i]) for i in range(3)])
 def gather(objs,split):
-    P3,C3,E3=[],[],[]
+    P3,C3,E3,O3=[],[],[],[]
     for o in objs:
         me=o.data; n=len(me.polygons); mw=np.array(o.matrix_world); co=np.empty(len(me.vertices)*3); me.vertices.foreach_get("co",co); co=co.reshape(-1,3)@mw[:3,:3].T+mw[:3,3]
         at=me.color_attributes[0]; c=np.empty(len(at.data)*4); at.data.foreach_get("color",c); c=c.reshape(-1,4)[:,:3]
         li=np.empty(len(me.loops),int); me.loops.foreach_get("vertex_index",li)
         if at.domain=='POINT': c=c[li]
+        wn=[(m.name if m else '').split('.')[0] for m in me.materials]
         em=[any(k in (m.name if m else "") for k in EMIT) for m in me.materials]
         for p in me.polygons:
             s=slice(p.loop_start,p.loop_start+p.loop_total); q=co[li[s]]; cc=c[p.loop_start]; e=em[p.material_index] if em else False
+            if wn and wn[p.material_index] in OLD: cc=one_wood(wn[p.material_index],cc)
+            n0=len(P3)
             if p.loop_total==4:
                 lim=split(o,q) ; a=max(1,math.ceil(np.linalg.norm(q[1]-q[0])/lim)); b=max(1,math.ceil(np.linalg.norm(q[3]-q[0])/lim))
-                if a*b==1: P3.append(q); C3.append(cc); E3.append(e); continue
+                if a*b==1: P3.append(q); C3.append(cc); E3.append(e); O3.append(o.name); continue
                 u=np.linspace(0,1,a+1); v=np.linspace(0,1,b+1); G=q[0]+u[:,None,None]*(q[1]-q[0])+v[None,:,None]*(q[3]-q[0])
                 for i in range(a):
                     for j in range(b): P3.append(np.array((G[i,j],G[i+1,j],G[i+1,j+1],G[i,j+1]))); C3.append(cc); E3.append(e)
             else: P3.append(q); C3.append(cc); E3.append(e)
-    return P3,C3,E3
+            O3+=[o.name]*(len(P3)-n0)
+    return P3,C3,E3,O3
+def separate(*data,gap=.005,near=.0035,cell=.02):
+    """Мерцание: две вещи лежат в одной плоскости и видеокарта не знает, что впереди. Такую плоскость меньшей вещи выдвигаем на 5 мм."""
+    Q3=[q for d in data for q in d[0]]; names=[n for d in data for n in d[3]]; nm={n:i for i,n in enumerate(dict.fromkeys(names))}; ob=np.array([nm[n] for n in names])
+    T=np.array([[q[0],q[1],q[2]] for q in Q3]); N=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]); N/=np.linalg.norm(N,axis=1,keepdims=True)+1e-12; dist=(N*T[:,0]).sum(1)
+    size=np.zeros(len(nm)); mn=np.full((len(nm),3),9e9); mx=-mn
+    lo=np.array([q.min(0) for q in Q3]); hi=np.array([q.max(0) for q in Q3]); np.minimum.at(mn,ob,lo); np.maximum.at(mx,ob,hi); size=np.prod(mx-mn+.01,1)
+    K=np.round(N*200).astype(int); planes={}
+    for i,k in enumerate(zip(ob,K[:,0],K[:,1],K[:,2],np.round(dist*1000).astype(int))): planes.setdefault(k,[]).append(i)
+    by={}
+    for k,ix in planes.items(): by.setdefault(k[1:4],[]).append([k[4]/1000,k[0],ix,None])
+    def cells(p):
+        if p[3] is None:
+            ax=int(np.argmax(np.abs(N[p[2][0]]))); u,v=[a for a in range(3) if a!=ax]; s=set()
+            for i in p[2]:
+                q=Q3[i][:,[u,v]]/cell; a0,b0=np.floor(q.min(0)+.3).astype(int); a1,b1=np.ceil(q.max(0)-.3).astype(int); A,B=np.meshgrid(np.arange(a0,max(a1,a0+1)),np.arange(b0,max(b1,b0+1))); A,B=A.ravel(),B.ravel(); ok=np.ones(len(A),bool); m=len(q); area=0
+                for j in range(m): area+=q[j][0]*q[(j+1)%m][1]-q[(j+1)%m][0]*q[j][1]
+                for j in range(m):
+                    e=q[(j+1)%m]-q[j]; ok&=(e[0]*(B+.5-q[j][1])-e[1]*(A+.5-q[j][0]))*np.sign(area)>=-1e-6
+                s.update((A[ok]*100003+B[ok]).tolist())
+            p[3]=s
+        return p[3]
+    moved={}
+    for turn in range(4):
+        hit=0
+        for ps in by.values():
+            ps.sort(key=lambda p:p[0])
+            for i,p in enumerate(ps):
+                for r in ps[i+1:]:
+                    if r[0]-p[0]>near: break
+                    if r[1]==p[1] or mn[r[1]].max()>1e9: continue
+                    if (mn[r[1]]>mx[p[1]]+.01).any() or (mn[p[1]]>mx[r[1]]+.01).any(): continue
+                    if len(cells(p)&cells(r))<2: continue
+                    a,b=(p,r) if size[p[1]]<=size[r[1]] else (r,p); d=b[0]+gap-a[0]; a[0]+=d; hit+=1; moved[tuple(sorted((list(nm)[a[1]],list(nm)[b[1]])))]=1
+                    for f in a[2]: Q3[f]=Q3[f]+N[f]*d
+        print("coplanar",turn,hit,flush=True)
+        if not hit: break
+    print("pairs",list(moved)[:60],flush=True); i=0
+    for d in data: d[0][:]=Q3[i:i+len(d[0])]; i+=len(d[0])
 def split(o,q):
     if "Ceiling" in o.name: return .5
     if "Floor" in o.name: return .14 if q[:,2].min()>-.01 and q[:,1].mean()>-8 else .24
     if "Rug" in o.name: return .16
     return .22
 def mesh(name,data):
-    P3,C3,E3=data; n=[len(q) for q in P3]; vs=np.concatenate(P3); idx=np.arange(len(vs)); st=np.cumsum([0]+n[:-1])
+    P3,C3,E3,_=data; n=[len(q) for q in P3]; vs=np.concatenate(P3); idx=np.arange(len(vs)); st=np.cumsum([0]+n[:-1])
     me=bpy.data.meshes.new(name); me.from_pydata(vs.tolist(),[],[list(range(s,s+k)) for s,k in zip(st,n)]); me.update()
     a=me.color_attributes.new("Col","FLOAT_COLOR","CORNER"); cc=np.repeat(np.array(C3),n,0); a.data.foreach_set("color",np.c_[cc,np.ones(len(cc))].ravel())
     o=bpy.data.objects.new(name,me); col.objects.link(o); return o,cc,np.repeat(np.array(E3),n)
 isL=lambda o:any(k in o.name for k in ("Lantern","PoolLamp","Candle","Rod","LampPic"))
-allo=own+props; room=mesh("Room",gather([o for o in allo if not isL(o)],split)); lamps=mesh("Lamps",gather([o for o in allo if isL(o)],lambda o,q:9))
+allo=own+props; dr=gather([o for o in allo if not isL(o)],split); dl=gather([o for o in allo if isL(o)],lambda o,q:9); separate(dr,dl); room=mesh("Room",dr); lamps=mesh("Lamps",dl)
 for o in list(sc.objects):
     if o not in (room[0],lamps[0]): bpy.data.objects.remove(o)
 m=bpy.data.materials.new("Room"); m.use_nodes=True; nt=m.node_tree; b=next(n for n in nt.nodes if n.type=='BSDF_PRINCIPLED'); a=nt.nodes.new("ShaderNodeVertexColor"); a.layer_name="Col"; nt.links.new(a.outputs[0],b.inputs["Base Color"]); b.inputs["Roughness"].default_value=.9; b.inputs["Specular IOR Level"].default_value=.1

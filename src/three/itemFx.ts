@@ -14,6 +14,9 @@ import { loadTemplate as loadGoldBar } from './goldBars';
 import { FELT_RADIUS, METRE, seatPoint } from './table';
 import { CigarSmoke } from './cigarSmoke';
 import { MouthSmoke } from './mouthSmoke';
+import { Crumbs } from './crumbs';
+import { CLIP_CUES, SET_SOUND } from './itemCues';
+import { playItemSound } from '../ui/itemSounds';
 
 /**
  * Персонажи за столом — для предметов, которые они берут в руки (сигара) или пьют (виски). Задаёт стол
@@ -203,13 +206,32 @@ export class ItemFx {
   private headOwner = new Map<number, Live>();
   /** Дым изо рта после затяжки (один пул на стол). */
   private mouthSmoke = new MouthSmoke();
+  /** Пыль, капли, искры, сургуч (один пул на стол). */
+  private crumbs = new Crumbs();
 
   constructor() {
-    this.group.add(this.mouthSmoke.group);
+    this.group.add(this.mouthSmoke.group, this.crumbs.mesh);
   }
   private live: Live[] = [];
   /** Закрытые конверты на столе: место → показ. */
   private envelopes = new Map<number, Live>();
+
+  /** Звуки и кубики клипа `name`, который начнётся на `start` секунде показа: добавить в очередь. */
+  private cue(queue: { at: number; run: () => void }[], name: string, start: number, model: THREE.Object3D | null): void {
+    for (const cue of CLIP_CUES[name.split('__')[0]] ?? []) {
+      queue.push({
+        at: start + cue.at,
+        run: () => {
+          if (cue.sound) playItemSound(cue.sound);
+          if (!cue.crumbs || !model) return;
+          const from = (cue.node && model.getObjectByName(cue.node)) || model;
+          const at = this.group.worldToLocal(from.getWorldPosition(new THREE.Vector3()));
+          at.y += (cue.lift ?? 0) * METRE;
+          this.crumbs.burst(cue.crumbs, at);
+        },
+      });
+    }
+  }
 
   /** Точка на сукне у места `seat` (между игроком и центром). */
   private spotFor(seat: number): THREE.Vector3 {
@@ -251,8 +273,10 @@ export class ItemFx {
       const start = (): void => playOver(mixer, clip, running);
       if (duration === 0) start();
       else live.queue!.push({ at: duration, run: start });
+      this.cue(live.queue!, name, duration, null);
       duration += clip.duration;
     }
+    live.queue!.sort((a, b) => a.at - b.at);
     live.left = duration + hold;
     live.onEnd = () => {
       if (this.headOwner.get(seat) !== live) return; // на голове уже другой предмет
@@ -321,6 +345,7 @@ export class ItemFx {
 
   /** Мой выдох: дым — из-под глаз вперёд над столом. */
   private exhaleFrom(fp: FirstPerson): void {
+    playItemSound('exhale');
     fp.eyes(MOUTH, FACE);
     this.mouthSmoke.exhale(this.toGroup(MOUTH, FACE), FACE);
   }
@@ -387,6 +412,7 @@ export class ItemFx {
         const start = (): void => playOver(mixer, clip, running);
         if (duration === 0) start();
         else queue.push({ at: duration, run: start });
+        this.cue(queue, clip.name, duration, model);
         if (clip.name === 'Cigar_Light') {
           // Огонёк загорается, когда к нему поднесли зажигалку, и дальше тлеет.
           const ember = emberMaterial(model);
@@ -412,9 +438,18 @@ export class ItemFx {
               // Я пью сам — бокал в моей руке; соперник захмелеет сразу.
               if (seat === 0 && this.firstPerson?.ready) void this.firstPerson.drink(gltf, DRUNK_SECONDS);
               else if (seat === 0) this.firstPerson?.drunk(DRUNK_SECONDS);
-              else this.actors?.drunk(seat, DRUNK_SECONDS);
+              else {
+                playItemSound('gulp');
+                this.actors?.drunk(seat, DRUNK_SECONDS);
+              }
             }),
         });
+      }
+      // Поставили на стол: у каждого предмета свой стук.
+      queue.push({ at: fp ? 0 : 0.12, run: () => playItemSound(SET_SOUND[show.item]) });
+      if (show.item === 'ITEM_ENVELOPE') {
+        for (let i = 0; i < ENVELOPE_BARS; i++) queue.push({ at: duration + i * BAR_STAGGER + BAR_DROP * 0.85, run: () => playItemSound('coin') });
+        this.cue(queue, 'Envelope_Close', duration + ENVELOPE_BARS * BAR_STAGGER + BAR_DROP, model);
       }
       queue.sort((a, b) => a.at - b.at);
       if (clips.length === 0) duration = 2;
@@ -455,6 +490,7 @@ export class ItemFx {
     for (const [seat, live] of this.envelopes) {
       if (stillHidden.includes(seat)) continue;
       this.envelopes.delete(seat);
+      live.queue = []; // звуки закрывания, если ещё не прозвучали, уже не нужны
       live.closeAt = undefined; // раскрыли раньше, чем конверт закрылся — сразу открываем
       void loadItemModel('ITEM_ENVELOPE').then((gltf) => {
         const clip = gltf && THREE.AnimationClip.findByName(gltf.animations, 'Envelope_Reveal');
@@ -465,6 +501,7 @@ export class ItemFx {
           action.clampWhenFinished = true;
           action.play();
         }
+        this.cue(live.queue!, 'Envelope_Reveal', live.age, live.root);
         live.left = (clip?.duration ?? 1.5) + HOLD;
       });
     }
@@ -473,6 +510,7 @@ export class ItemFx {
   /** Убрать всё со стола и из рук (новая партия, выход в меню). */
   clear(): void {
     this.firstPerson?.cancel();
+    this.crumbs.clear();
     for (const live of this.live) this.release(live);
     this.live = [];
     this.envelopes.clear();
@@ -548,6 +586,7 @@ export class ItemFx {
       return false;
     });
     this.mouthSmoke.update(delta);
+    this.crumbs.update(delta);
   }
 
   /**
@@ -562,6 +601,7 @@ export class ItemFx {
     if (p < CIGAR_SMOKE.exhale || !actors.mouth(hand.seat, MOUTH, FACE)) return;
     if (!hand.exhaled) {
       hand.exhaled = true;
+      playItemSound('exhale');
       this.mouthSmoke.exhale(this.toGroup(MOUTH, FACE), FACE);
     } else this.mouthSmoke.follow(this.toGroup(MOUTH, FACE), FACE);
   }
