@@ -1807,9 +1807,9 @@ export class Character {
     socket.add(object);
     parent.add(socket);
     this.headSocket = socket;
-    // Что прячем, сказано в посадке; не сказано (повязка, монокль) — свои очки: они резались бы о предмет.
+    // Прячем то, что сказано в посадке, и любые очки: у бота тёмные, их в посадке модели может не быть.
     this.model.traverse((mesh) => {
-      if (!mesh.visible || !(fit.hide ? fit.hide.includes(mesh.name) : /^M_[a-z0-9_]*glasses/.test(mesh.name))) return;
+      if (!mesh.visible || !(fit.hide?.includes(mesh.name) || /^M_[a-z0-9_]*glasses/.test(mesh.name))) return;
       mesh.visible = false;
       this.hiddenForHead.push(mesh);
     });
