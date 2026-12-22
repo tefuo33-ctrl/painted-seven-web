@@ -1,0 +1,666 @@
+{
+ "units": "метры, стопы на z = 0 (glTF: y = 0), лицом к -Y (glTF: +Z)",
+ "kind": "truevox",
+ "voxel_m": 0.01,
+ "segments": [
+  {
+   "name": "pelvis",
+   "parent": null,
+   "pivot_m": [
+    0.0,
+    0.0,
+    0.68
+   ]
+  },
+  {
+   "name": "torso",
+   "parent": "pelvis",
+   "pivot_m": [
+    0.0,
+    0.0,
+    0.78
+   ]
+  },
+  {
+   "name": "head",
+   "parent": "torso",
+   "pivot_m": [
+    0.0,
+    0.0,
+    1.28
+   ]
+  },
+  {
+   "name": "upperarm_L",
+   "parent": "torso",
+   "pivot_m": [
+    0.28,
+    -0.005,
+    1.13
+   ],
+   "rest_rotation_xyzw": [
+    0.005318,
+    0.0,
+    0.010636,
+    0.999929
+   ]
+  },
+  {
+   "name": "forearm_L",
+   "parent": "upperarm_L",
+   "pivot_m": [
+    0.285,
+    0.0,
+    0.92
+   ]
+  },
+  {
+   "name": "hand_L",
+   "parent": "forearm_L",
+   "pivot_m": [
+    0.29,
+    0.0,
+    0.66
+   ]
+  },
+  {
+   "name": "finger1_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.315,
+    0.02,
+    0.57
+   ]
+  },
+  {
+   "name": "finger2_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.315,
+    0.0,
+    0.57
+   ]
+  },
+  {
+   "name": "finger3_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.315,
+    -0.02,
+    0.57
+   ]
+  },
+  {
+   "name": "finger4_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.315,
+    -0.04,
+    0.57
+   ]
+  },
+  {
+   "name": "thumb_L",
+   "parent": "hand_L",
+   "pivot_m": [
+    0.3,
+    -0.07,
+    0.62
+   ]
+  },
+  {
+   "name": "upperarm_R",
+   "parent": "torso",
+   "pivot_m": [
+    -0.28,
+    -0.005,
+    1.13
+   ],
+   "rest_rotation_xyzw": [
+    0.005318,
+    0.0,
+    -0.010636,
+    0.999929
+   ]
+  },
+  {
+   "name": "forearm_R",
+   "parent": "upperarm_R",
+   "pivot_m": [
+    -0.285,
+    0.0,
+    0.92
+   ]
+  },
+  {
+   "name": "hand_R",
+   "parent": "forearm_R",
+   "pivot_m": [
+    -0.29,
+    0.0,
+    0.66
+   ]
+  },
+  {
+   "name": "finger1_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.315,
+    0.02,
+    0.57
+   ]
+  },
+  {
+   "name": "finger2_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.315,
+    0.0,
+    0.57
+   ]
+  },
+  {
+   "name": "finger3_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.315,
+    -0.02,
+    0.57
+   ]
+  },
+  {
+   "name": "finger4_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.315,
+    -0.04,
+    0.57
+   ]
+  },
+  {
+   "name": "thumb_R",
+   "parent": "hand_R",
+   "pivot_m": [
+    -0.3,
+    -0.07,
+    0.62
+   ]
+  },
+  {
+   "name": "thigh_R",
+   "parent": "pelvis",
+   "pivot_m": [
+    -0.11,
+    -0.015,
+    0.63
+   ]
+  },
+  {
+   "name": "shin_R",
+   "parent": "thigh_R",
+   "pivot_m": [
+    -0.115,
+    -0.01,
+    0.34
+   ]
+  },
+  {
+   "name": "foot_R",
+   "parent": "shin_R",
+   "pivot_m": [
+    -0.12,
+    0.0,
+    0.09
+   ]
+  },
+  {
+   "name": "thigh_L",
+   "parent": "pelvis",
+   "pivot_m": [
+    0.11,
+    -0.015,
+    0.63
+   ]
+  },
+  {
+   "name": "shin_L",
+   "parent": "thigh_L",
+   "pivot_m": [
+    0.115,
+    -0.01,
+    0.34
+   ]
+  },
+  {
+   "name": "foot_L",
+   "parent": "shin_L",
+   "pivot_m": [
+    0.12,
+    0.0,
+    0.09
+   ]
+  },
+  {
+   "name": "finger1b_L",
+   "parent": "finger1_L",
+   "pivot_m": [
+    0.315,
+    0.02,
+    0.55
+   ]
+  },
+  {
+   "name": "finger2b_L",
+   "parent": "finger2_L",
+   "pivot_m": [
+    0.315,
+    0.0,
+    0.55
+   ]
+  },
+  {
+   "name": "finger3b_L",
+   "parent": "finger3_L",
+   "pivot_m": [
+    0.315,
+    -0.02,
+    0.55
+   ]
+  },
+  {
+   "name": "finger4b_L",
+   "parent": "finger4_L",
+   "pivot_m": [
+    0.315,
+    -0.04,
+    0.55
+   ]
+  },
+  {
+   "name": "thumbb_L",
+   "parent": "thumb_L",
+   "pivot_m": [
+    0.3,
+    -0.07,
+    0.58
+   ]
+  },
+  {
+   "name": "finger1b_R",
+   "parent": "finger1_R",
+   "pivot_m": [
+    -0.315,
+    0.02,
+    0.55
+   ]
+  },
+  {
+   "name": "finger2b_R",
+   "parent": "finger2_R",
+   "pivot_m": [
+    -0.315,
+    0.0,
+    0.55
+   ]
+  },
+  {
+   "name": "finger3b_R",
+   "parent": "finger3_R",
+   "pivot_m": [
+    -0.315,
+    -0.02,
+    0.55
+   ]
+  },
+  {
+   "name": "finger4b_R",
+   "parent": "finger4_R",
+   "pivot_m": [
+    -0.315,
+    -0.04,
+    0.55
+   ]
+  },
+  {
+   "name": "thumbb_R",
+   "parent": "thumb_R",
+   "pivot_m": [
+    -0.3,
+    -0.07,
+    0.58
+   ]
+  }
+ ],
+ "hip_m": 0.565,
+ "items": [
+  {
+   "item": "man01_trousers",
+   "objects": [
+    "M_man01_trousers__pelvis",
+    "M_man01_trousers__torso",
+    "M_man01_trousers__thigh_R",
+    "M_man01_trousers__shin_R",
+    "M_man01_trousers__foot_R",
+    "M_man01_trousers__thigh_L",
+    "M_man01_trousers__shin_L",
+    "M_man01_trousers__foot_L"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "man01_belt",
+   "objects": [
+    "M_man01_belt__pelvis",
+    "M_man01_belt__torso"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "man01_metal",
+   "objects": [
+    "M_man01_metal__pelvis"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "man01_skin",
+   "objects": [
+    "M_man01_skin__torso",
+    "M_man01_skin__head",
+    "M_man01_skin__hand_L",
+    "M_man01_skin__finger1_L",
+    "M_man01_skin__finger2_L",
+    "M_man01_skin__finger3_L",
+    "M_man01_skin__finger4_L",
+    "M_man01_skin__thumb_L",
+    "M_man01_skin__hand_R",
+    "M_man01_skin__finger1_R",
+    "M_man01_skin__finger2_R",
+    "M_man01_skin__finger3_R",
+    "M_man01_skin__finger4_R",
+    "M_man01_skin__thumb_R",
+    "M_man01_skin__finger1b_L",
+    "M_man01_skin__finger2b_L",
+    "M_man01_skin__finger3b_L",
+    "M_man01_skin__finger4b_L",
+    "M_man01_skin__thumbb_L",
+    "M_man01_skin__finger1b_R",
+    "M_man01_skin__finger2b_R",
+    "M_man01_skin__finger3b_R",
+    "M_man01_skin__finger4b_R",
+    "M_man01_skin__thumbb_R"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "man01_shirt",
+   "objects": [
+    "M_man01_shirt__torso",
+    "M_man01_shirt__head",
+    "M_man01_shirt__upperarm_L",
+    "M_man01_shirt__forearm_L",
+    "M_man01_shirt__hand_L",
+    "M_man01_shirt__upperarm_R",
+    "M_man01_shirt__forearm_R",
+    "M_man01_shirt__hand_R"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "man01_button",
+   "objects": [
+    "M_man01_button__torso"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "man01_collar",
+   "objects": [
+    "M_man01_collar__torso",
+    "M_man01_collar__forearm_L",
+    "M_man01_collar__forearm_R"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "man01_hair",
+   "objects": [
+    "M_man01_hair__head"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "man01_shoes",
+   "objects": [
+    "M_man01_shoes__foot_R",
+    "M_man01_shoes__foot_L"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "man01_sole",
+   "objects": [
+    "M_man01_sole__foot_R",
+    "M_man01_sole__foot_L"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "face_neutral",
+   "objects": [
+    "M_face_neutral__head"
+   ],
+   "default": true,
+   "tint": []
+  },
+  {
+   "item": "face_smile",
+   "objects": [
+    "M_face_smile__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_laugh",
+   "objects": [
+    "M_face_laugh__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_angry",
+   "objects": [
+    "M_face_angry__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_sad",
+   "objects": [
+    "M_face_sad__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_surprised",
+   "objects": [
+    "M_face_surprised__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_smirk",
+   "objects": [
+    "M_face_smirk__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_unimpressed",
+   "objects": [
+    "M_face_unimpressed__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_furious",
+   "objects": [
+    "M_face_furious__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_shocked",
+   "objects": [
+    "M_face_shocked__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_confident",
+   "objects": [
+    "M_face_confident__head"
+   ],
+   "default": false,
+   "tint": []
+  },
+  {
+   "item": "face_closed",
+   "objects": [
+    "M_face_closed__head"
+   ],
+   "default": false,
+   "tint": []
+  }
+ ],
+ "modules": {
+  "head": [
+   "M_man01_shirt__head",
+   "M_man01_skin__head"
+  ],
+  "upper_body": [
+   "M_man01_button__torso",
+   "M_man01_collar__torso",
+   "M_man01_shirt__torso",
+   "M_man01_skin__torso",
+   "M_man01_trousers__torso"
+  ],
+  "arms": [
+   "M_man01_collar__forearm_L",
+   "M_man01_collar__forearm_R",
+   "M_man01_shirt__forearm_L",
+   "M_man01_shirt__forearm_R",
+   "M_man01_shirt__hand_L",
+   "M_man01_shirt__hand_R",
+   "M_man01_shirt__upperarm_L",
+   "M_man01_shirt__upperarm_R",
+   "M_man01_skin__finger1_L",
+   "M_man01_skin__finger1_R",
+   "M_man01_skin__finger1b_L",
+   "M_man01_skin__finger1b_R",
+   "M_man01_skin__finger2_L",
+   "M_man01_skin__finger2_R",
+   "M_man01_skin__finger2b_L",
+   "M_man01_skin__finger2b_R",
+   "M_man01_skin__finger3_L",
+   "M_man01_skin__finger3_R",
+   "M_man01_skin__finger3b_L",
+   "M_man01_skin__finger3b_R",
+   "M_man01_skin__finger4_L",
+   "M_man01_skin__finger4_R",
+   "M_man01_skin__finger4b_L",
+   "M_man01_skin__finger4b_R",
+   "M_man01_skin__hand_L",
+   "M_man01_skin__hand_R",
+   "M_man01_skin__thumb_L",
+   "M_man01_skin__thumb_R",
+   "M_man01_skin__thumbb_L",
+   "M_man01_skin__thumbb_R"
+  ],
+  "lower_body": [
+   "M_man01_shoes__foot_L",
+   "M_man01_shoes__foot_R",
+   "M_man01_sole__foot_L",
+   "M_man01_sole__foot_R",
+   "M_man01_trousers__foot_L",
+   "M_man01_trousers__foot_R",
+   "M_man01_trousers__pelvis",
+   "M_man01_trousers__shin_L",
+   "M_man01_trousers__shin_R",
+   "M_man01_trousers__thigh_L",
+   "M_man01_trousers__thigh_R"
+  ],
+  "hair": [
+   "M_man01_hair__head"
+  ],
+  "belt": [
+   "M_man01_belt__pelvis",
+   "M_man01_belt__torso",
+   "M_man01_metal__pelvis"
+  ]
+ },
+ "emotions": [
+  "neutral",
+  "smile",
+  "laugh",
+  "angry",
+  "sad",
+  "surprised",
+  "smirk",
+  "unimpressed",
+  "furious",
+  "shocked",
+  "confident",
+  "closed"
+ ],
+ "default_colors": {},
+ "characters": {
+  "man_01": {
+   "items": [
+    "man01_trousers",
+    "man01_belt",
+    "man01_metal",
+    "man01_skin",
+    "man01_shirt",
+    "man01_button",
+    "man01_collar",
+    "man01_hair",
+    "man01_shoes",
+    "man01_sole",
+    "face_neutral"
+   ],
+   "colors": {}
+  }
+ },
+ "presets": {
+  "balanced": {
+   "file": "man_01.glb",
+   "voxel_m": 0.01,
+   "voxels": 161183,
+   "metrics": {
+    "note": "ручная модель по кубику"
+   }
+  }
+ },
+ "default_preset": "balanced",
+ "notes": "Кубики 1 см, ровные цвета. Скелет и кисти — как у young_woman_cubes. Голова отдельно от одежды. Лица: 11 эмоций + closed (закрытые глаза); брови объёмные, выступают на 9 мм."
+}

@@ -130,6 +130,25 @@
    "hide": [
     "M_man03_glasses__head"
    ]
+  },
+  "man_01": {
+   "parent": "M_head",
+   "position": [
+    -0.06,
+    0.195,
+    0.207
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    0.75,
+    0.75,
+    0.75
+   ],
+   "hide": []
   }
  }
 }
