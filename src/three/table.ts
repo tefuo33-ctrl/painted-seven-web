@@ -7,27 +7,27 @@ import { softenNormals } from './softNormals';
 import { PALETTE, hex, paintedTexture, smooth } from './gfx';
 
 /**
- * Во сколько раз стол больше прежнего (1.4): Тим попросил стол на 15 % больше. Вместе со столом
- * отодвигаются кресла (SEAT_DISTANCE) и растёт раскладка карт и слитков на сукне (умножается на это число).
- * 22.12.2026: стол на 30 % меньше (было 1.15) — соперники ближе, лица крупнее.
- */
-export const TABLE_GROWTH = 0.805;
-/** Во сколько раз стол шире модели в натуральную величину (высота стола прежняя). */
-export const TABLE_SCALE = 1.4 * TABLE_GROWTH;
-/** Радиус сукна до внутренней стенки борта (что ближе к краю — уже на борту). */
-export const FELT_RADIUS = 5.0 * TABLE_SCALE;
-export const TABLE_RADIUS = 5.85 * TABLE_SCALE;
-
-/**
- * Воксельный стол из 3D-сессии (assets/3d/export/environment/poker_table.glb, копия в public/models/).
- * Он в метрах: радиус по борту 0.80, сукно на высоте 0.72. В игре стол того же размера, что и прежний:
- * борт — на радиусе TABLE_RADIUS, сукно — на высоте 0. Ножки уходят чуть ниже пола террасы — их не видно.
+ * Воксельный стол (assets/3d/scripts/environment/parts/poker_table_v2.py). Он в метрах и в настоящую величину:
+ * в игре его только ставят сукном на высоту 0, не растягивая — кубики остаются ровными.
  */
 const TABLE_MODEL_URL = `${import.meta.env.BASE_URL}models/poker_table.glb`;
-const MODEL_RIM_RADIUS = 0.8;
 const MODEL_FELT_HEIGHT = 0.72;
-/** Сколько единиц игры в одном метре 3D-сцены (стол радиусом 0.80 м — радиусом TABLE_RADIUS). */
-export const METRE = 5.85 / MODEL_RIM_RADIUS;
+/** Сколько единиц игры в одном метре 3D-сцены. */
+export const METRE = 7.3125;
+/** Край стола и край сукна (м → единицы игры): 1.005 и 0.95 м. */
+export const TABLE_RADIUS = 1.005 * METRE;
+export const FELT_RADIUS = 0.95 * METRE;
+/** Во сколько раз стол шире нарисованного кодом (5.85): на это число умножаются ракурсы камеры и раскладка. */
+const TABLE_SCALE = TABLE_RADIUS / 5.85;
+export const TABLE_GROWTH = TABLE_SCALE / 1.4;
+/**
+ * Места на сукне у каждого игрока, [вправо от него, от центра стола к нему] — те же, что вырезаны в модели стола
+ * (SLOTS, TRAY в poker_table_v2.py). Справа — два круга под предметы, слева — ячейка под взятки.
+ */
+export const ITEM_SLOTS: readonly (readonly [number, number])[] = [[0.26 * METRE, 0.756 * METRE], [0.453 * METRE, 0.659 * METRE]];
+/** Радиус круга под предмет, м. */
+export const ITEM_SLOT_RADIUS = 0.095;
+export const TRICK_TRAY: readonly [number, number] = [-0.28 * METRE, 0.74 * METRE];
 /** Пол террасы: сукно на 0.72 м выше пола. */
 export const FLOOR_Y = -MODEL_FELT_HEIGHT * METRE;
 /**
@@ -63,8 +63,7 @@ export function buildTable(): THREE.Group {
     TABLE_MODEL_URL,
     (gltf) => {
       const model = gltf.scene;
-      // Шире в TABLE_SCALE раз, но той же высоты: сукно на y = 0, ножка — на полу террасы.
-      model.scale.set(METRE * TABLE_SCALE, METRE, METRE * TABLE_SCALE);
+      model.scale.setScalar(METRE);
       model.position.y = -MODEL_FELT_HEIGHT * METRE;
       model.traverse((object) => {
         const mesh = object as THREE.Mesh;
@@ -73,7 +72,7 @@ export function buildTable(): THREE.Group {
         // Тени ложатся только на сукно: на бортике каждый кубик затенял соседний.
         const felt = /Felt/.test((mesh.material as THREE.Material).name);
         mesh.receiveShadow = felt;
-        if (!felt) softenNormals(mesh.geometry, 0.045, 0.85);
+        if (!felt) softenNormals(mesh.geometry, 0.03, 0.85);
       });
       group.remove(fallback);
       group.add(model);

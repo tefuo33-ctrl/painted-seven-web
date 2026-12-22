@@ -3,7 +3,7 @@
 // Правил здесь нет — только раскладка и анимация.
 
 import * as THREE from 'three';
-import { type Card, type JokerEffect, type RecipeId, type Suit, cardLabel, isJoker } from '../engine';
+import { type Card, type ItemId, type JokerEffect, type RecipeId, type Suit, cardLabel, isJoker } from '../engine';
 import { RECIPE_COLOR } from '../shared/recipeColors';
 import { SuitEffect } from './suitEffect';
 import { FirstPerson } from './firstPerson';
@@ -13,7 +13,8 @@ import { THROW_RELEASE, THROW_SPEED } from './character';
 import { GoldBars } from './goldBars';
 import { DEAL_TIMING, dealInterval } from '../shared/dealTiming';
 import type { Stage } from './stage';
-import { FELT_RADIUS, SEATS, TABLE_GROWTH, seatPoint } from './table';
+import { ItemShelf } from './itemShelf';
+import { FELT_RADIUS, METRE, SEATS, TABLE_GROWTH, TRICK_TRAY, seatPoint } from './table';
 
 /**
  * Что видит один игрок. Места считаются от него: 0 — он сам, дальше по часовой стрелке.
@@ -26,6 +27,8 @@ export interface TableState {
   jokerEffect?: JokerEffect | null;
   /** Применения предметов этого раунда — для показа анимаций (места уже в моей картинке). */
   itemShows?: ItemShow[];
+  /** Предметы каждого (по местам): стоят на кругах у его края стола, видны всем. */
+  items?: ItemId[][];
   /** Места, где заказ сейчас скрыт конвертом (там лежит закрытый конверт). */
   envelopeSeats?: number[];
   /** Места, где игрок заказывает вслепую (шёлковая повязка на глазах). */
@@ -60,16 +63,16 @@ export interface HandAnchor {
 }
 
 /**
- * Колода лежит справа от того, кто раздаёт (слитки — слева от каждого), на его краю стола.
+ * Колода лежит слева от того, кто раздаёт, за его ячейкой со взятками (справа — круги с предметами).
  * Как только карты розданы, колода переезжает к следующему раздающему.
  * Открытый козырь лежит рядом с колодой, ближе к центру стола, целиком на виду — его видят все.
  */
-const DECK_RIGHT = 3.6 * TABLE_GROWTH;
-const DECK_FROM_CENTER = 4.8 * TABLE_GROWTH;
+const DECK_RIGHT = -0.49 * METRE;
+const DECK_FROM_CENTER = 0.61 * METRE;
 /** Где раздающий тасует: на сукне сразу за бортиком перед ним (туда дотягиваются его руки). */
 const SHUFFLE_FROM_CENTER = FELT_RADIUS - 0.25;
 /** Насколько ближе к центру стола, чем колода, лежит открытый козырь (колода его не закрывает). */
-const TRUMP_INWARD = 1.75 * TABLE_GROWTH;
+const TRUMP_INWARD = 0.255 * METRE;
 /** Круг, по которому ложатся карты взятки: центр чуть дальше от меня, чем центр стола. */
 const TRICK_CENTER_Z = -0.9;
 /** Радиус круга взятки: каждая карта — перед тем, кто ею сходил. */
@@ -101,8 +104,8 @@ const STACK_STEP = CARD_T * 1.4;
  * Вид сверху: моя рука лежит на столе у моего края, лицом вверх (а не висит на камере) —
  * при переключении вида карты сначала ложатся на стол, потом камера поднимается, и они не прыгают.
  */
-const TABLE_HAND_FROM_CENTER = 5.5 * TABLE_GROWTH;
-const TABLE_HAND_SPACING = 0.62;
+const TABLE_HAND_FROM_CENTER = 0.5 * METRE;
+const TABLE_HAND_SPACING = 0.54;
 const TABLE_HAND_SCALE = 1.15;
 /**
  * Карты, что лежат на столе (колода, тасовка, раздача, взятка, козырь, стопка взятых), крупнее
@@ -210,6 +213,8 @@ export class TableView {
   private suitEffect = new SuitEffect();
   /** Анимации предметов на столе. */
   private itemFx = new ItemFx();
+  /** Предметы игроков на кругах. */
+  private shelf = new ItemShelf();
   /** Последнее показанное событие предмета; −1 — ещё не синхронизировались (старое не проигрываем). */
   private lastItemSeq = -1;
   private state: TableState | null = null;
@@ -222,7 +227,7 @@ export class TableView {
   private comboFor: TableState | null = null;
   /** Веер сейчас убран (см. TableState.handAway). */
   private handAway = false;
-  /** Где сейчас колода (справа от раздающего) и куда ложится козырь. */
+  /** Где сейчас колода и куда ложится козырь. */
   private deckSpot = TableView.deckSpotFor(0);
   private deckSeat = 0;
   /** Идёт раздача по одной карте: второй раз её не запускаем, а sync() не трогает руки. */
@@ -234,13 +239,13 @@ export class TableView {
   private euler = new THREE.Euler();
   private shimmerTemp = new THREE.Color();
 
-  /** Место колоды справа от игрока на месте `seat`, на его краю стола. */
+  /** Место колоды у игрока на месте `seat`. */
   private static deckSpotFor(seat: number): { position: THREE.Vector3; trump: THREE.Vector3; yaw: number } {
     const position = seatPoint(seat, DECK_RIGHT, 0.06, DECK_FROM_CENTER);
     return {
       position,
       trump: seatPoint(seat, DECK_RIGHT, 0.03, DECK_FROM_CENTER - TRUMP_INWARD),
-      yaw: SEATS[seat].angle + 0.1,
+      yaw: SEATS[seat].angle,
     };
   }
   private gold: GoldBars;
@@ -266,6 +271,7 @@ export class TableView {
     // Эффект покера: большая масть над покером, когда им сходили (в руке — только переливы каймы).
     this.group.add(this.suitEffect.group);
     this.group.add(this.itemFx.group);
+    this.group.add(this.shelf.group);
 
     // Тень под летящей картой: мягкое тёмное пятно на сукне. Видна и без теней рендера (телефон).
     const shadowCanvas = document.createElement('canvas');
@@ -427,9 +433,8 @@ export class TableView {
 
   private pilePose(seat: number): Pose {
     return {
-      // У моего места стопка ближе к центру: на краю стола её закрывал бы мой веер, и карты
-      // «улетали» бы за него.
-      position: seat === 0 ? seatPoint(0, -1.2, 0.1, 3.3 * TABLE_GROWTH) : seatPoint(seat, -1.2, 0.1, 5.2 * TABLE_GROWTH),
+      // Взятка летит в ячейку того, кто её взял, поверх слитков.
+      position: seatPoint(seat, TRICK_TRAY[0], 0.5, TRICK_TRAY[1]),
       quaternion: lying(SEATS[seat].angle, false),
       scale: 0.8 * TABLE_CARD,
     };
@@ -621,7 +626,7 @@ export class TableView {
     // раздача сама кладёт карты по местам.
     if (this.dealRun || this.dealHold) return;
     let pickupIndex = 0;
-    // Колода — справа от раздающего; после раздачи — справа от следующего раздающего.
+    // Колода — у раздающего; после раздачи — у следующего раздающего.
     const handModeChanged = this.handOnTable !== this.lastHandOnTable;
     this.lastHandOnTable = this.handOnTable;
     const handMoved = state.handAway !== this.handAway || handModeChanged;
@@ -1085,6 +1090,7 @@ export class TableView {
     }
     this.suitEffect.update(delta);
     this.itemFx.update(delta);
+    this.shelf.update(delta);
     this.firstPerson.update(delta);
   }
 
@@ -1105,6 +1111,7 @@ export class TableView {
       for (const show of shows) if (show.seq > this.lastItemSeq) this.itemFx.play(show);
       this.lastItemSeq = Math.max(this.lastItemSeq, newest);
     }
+    this.shelf.sync(state.items ?? []);
     this.itemFx.revealEnvelopes(state.envelopeSeats ?? []);
     this.itemFx.setBlindfolded(state.blindSeats ?? []);
   }

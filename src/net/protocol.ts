@@ -112,7 +112,7 @@ export function viewFor(game: GameState, me: number): GameState {
 }
 
 /**
- * Предметы глазами игрока `me`: свои предметы — свои, чужие не видны; личные результаты — только свои;
+ * Предметы глазами игрока `me`: предметы стоят на столе, их видят все; личные результаты — только свои;
  * все номера игроков повёрнуты. Если сейчас мой заказ — разрешённые заказы посчитаны по полному
  * состоянию (скрытые конвертом заказы влияют на запрет суммы, а у меня их нет).
  */
@@ -127,7 +127,7 @@ function itemsView(game: GameState, me: number, seatOf: (player: number) => numb
       return { ...reveal, player: 0, counts: turn(reveal.counts), most: reveal.most.map(seatOf) };
     });
   return {
-    inventory: turn(items.inventory.map((list, p) => (p === me ? list.slice() : []))),
+    inventory: turn(items.inventory.map((list) => list.slice())),
     used: turn(items.used),
     pendingBlindfold: turn(items.pendingBlindfold),
     pendingPress: turn(items.pendingPress),

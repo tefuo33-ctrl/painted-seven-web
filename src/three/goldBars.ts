@@ -1,39 +1,31 @@
-// Золотые слитки — игровая валюта на столе (модель из 3D-сессии: public/models/gold_bar.glb).
+// Золотые слитки — игровая валюта на столе (public/models/gold_bar.glb, assets/3d/scripts/environment/parts/gold_bar_v2.py).
 //
-// Что показывают: заказ каждого игрока. Заказал N взяток — N слитков перелетают у него из рук
-// на стол и встают пирамидкой перед ним (4 + 3 + 2, до девяти). Каждая взятая взятка
-// «зажигает» один слиток: видно, сколько игрок заказал и сколько уже взял.
-// В раундах без заказа («Минуса», «Плюса») слитков нет. В новом раунде слитки уходят со стола.
+// Что показывают: заказ и взятки каждого игрока в его ячейке на столе. Заказал N взяток — N тусклых слитков
+// перелетают у него из рук и встают пирамидкой (4 + 3 + 2, до девяти). Каждая взятая взятка «зажигает» один
+// слиток; взял больше, чем заказал, — лишние ложатся сверху. В раундах без заказа слиток приходит за каждую взятку.
+// В новом раунде слитки уходят со стола.
 
 import * as THREE from 'three';
 import { createLoader } from './loader';
 import { playGoldSound } from '../ui/sound';
-import { METRE, SEATS, TABLE_GROWTH, seatPoint } from './table';
+import { METRE, SEATS, TRICK_TRAY, seatPoint } from './table';
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/gold_bar.glb`;
-/** Слиток в 1.2 раза крупнее настоящего (8 см), чтобы его было видно с другого конца стола. */
-const BAR_SCALE = METRE * 1.2;
-/** Размеры слитка в метрах: ширина низа и высота. */
-const BAR_WIDTH = 0.034;
-const BAR_HEIGHT = 0.024;
+const BAR_SCALE = METRE;
+/** Размеры слитка в метрах: ширина низа и высота (длина 12 см). */
+const BAR_WIDTH = 0.055;
+const BAR_HEIGHT = 0.035;
+/** Ещё не взятая взятка — тусклая бронза, взятая — яркое золото. */
+const WAITING_TINT = 0xb8a488;
+const GLOW = 0xffb02e;
 /** Пирамидка: сколько слитков в каждом слое снизу вверх. */
 const LAYERS = [4, 3, 2];
 const FLIGHT = 0.6;
-/** Насколько левее игрока и как далеко от центра стола лежит его стопка. */
-const STACK_LEFT = 3.6 * TABLE_GROWTH;
-const STACK_FROM_CENTER = 5.0 * TABLE_GROWTH;
 const STAGGER = 0.13;
 
-/**
- * Где стоит пирамидка каждого места и как она повёрнута (угол длинной стороны слитков).
- * Места: 0 — я, 1 — слева, 2 — напротив, 3 — справа. Подобраны так, чтобы не задевать
- * ряд взятки посередине, колоду справа вдали и борт стола.
- */
+/** Пирамидка каждого места стоит в его ячейке под взятки, слитки — длинной стороной к игроку. */
 const STACKS: { x: number; z: number; yaw: number }[] = SEATS.map((seat, index) => {
-  // У каждого — слева от него (если смотреть с его места), ближе к его краю стола.
-  // Мои — выше и левее: у самого края стола их закрывал бы веер.
-  const point = index === 0 ? new THREE.Vector3(-4.1, 0, 1.2) : seatPoint(index, -STACK_LEFT, 0, STACK_FROM_CENTER);
-  // Слитки лежат длинной стороной к игроку, ряд — вдоль его края стола.
+  const point = seatPoint(index, TRICK_TRAY[0], 0, TRICK_TRAY[1]);
   return { x: point.x, z: point.z, yaw: seat.angle + Math.PI / 2 };
 });
 
@@ -66,14 +58,8 @@ export function loadTemplate(): Promise<THREE.Mesh | null> {
         const mesh = found as THREE.Mesh | null;
         if (!mesh) return null;
         const material = mesh.material as THREE.MeshStandardMaterial;
-        for (const texture of [material.map, material.emissiveMap]) {
-          if (!texture) continue;
-          texture.magFilter = THREE.NearestFilter;
-          texture.minFilter = THREE.NearestFilter;
-          texture.generateMipmaps = false;
-          texture.needsUpdate = true;
-        }
-        material.emissiveIntensity = 0.06;
+        material.emissive.set(GLOW);
+        material.emissiveIntensity = 0;
         return mesh;
       })
       .catch((error) => {
@@ -93,6 +79,7 @@ export class GoldBars {
   private bars: Bar[][] = [[], [], [], []];
   private model: THREE.Mesh | null = null;
   private litMaterial: THREE.MeshStandardMaterial | null = null;
+  private waitingMaterial: THREE.MeshStandardMaterial | null = null;
   private pending: { bids: (number | null)[]; taken: number[] } | null = null;
   /** Откуда вылетают слитки места (кисти игрока; для меня — низ экрана). */
   private origin: (seat: number) => THREE.Vector3;
@@ -103,9 +90,10 @@ export class GoldBars {
     void loadTemplate().then((model) => {
       if (!model) return;
       this.model = model;
-      // Взятая взятка — слиток ярче светится.
       const lit = (model.material as THREE.MeshStandardMaterial).clone();
-      lit.emissiveIntensity = 0.55;
+      lit.emissiveIntensity = 0.16;
+      this.waitingMaterial = (model.material as THREE.MeshStandardMaterial).clone();
+      this.waitingMaterial.color.set(WAITING_TINT);
       this.litMaterial = lit;
       if (this.pending) this.sync(this.pending.bids, this.pending.taken);
     });
@@ -133,7 +121,8 @@ export class GoldBars {
     this.pending = { bids, taken };
     if (!this.model) return;
     for (let seat = 0; seat < 4; seat++) {
-      const want = Math.min(9, bids[seat] ?? 0);
+      // Заказанные взятки ждут тусклыми; каждая взятая загорается, а взятая сверх заказа ложится ещё одним слитком.
+      const want = Math.min(9, Math.max(bids[seat] ?? 0, taken[seat] ?? 0));
       const bars = this.bars[seat].filter((bar) => !bar.leaving);
       // Лишние уходят со стола (новый раунд).
       for (let i = want; i < bars.length; i++) this.leave(bars[i]);
@@ -142,7 +131,7 @@ export class GoldBars {
       // Взятые взятки зажигают слитки снизу вверх.
       const active = this.bars[seat].filter((bar) => !bar.leaving);
       active.forEach((bar, i) => {
-        bar.mesh.material = i < (taken[seat] ?? 0) && this.litMaterial ? this.litMaterial : this.model!.material;
+        bar.mesh.material = (i < (taken[seat] ?? 0) ? this.litMaterial : this.waitingMaterial) ?? this.model!.material;
       });
     }
   }

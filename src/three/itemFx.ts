@@ -111,8 +111,8 @@ const BLINDFOLD_ON = ['Blindfold_Position', 'Blindfold_Wrap', 'Blindfold_Tighten
 const ENVELOPE_BARS = 3;
 const BAR_STAGGER = 0.3;
 const BAR_DROP = 0.45;
-/** Слиток в конверте — той же величины, что на столе (9,3 см); модель конверта в метрах. */
-const BAR_IN_ENVELOPE = 1.2;
+/** Слиток в конверте мельче, чем на столе (12 см): иначе три не поместились бы в карман. */
+const BAR_IN_ENVELOPE = 0.7;
 
 interface Live {
   root: THREE.Group;

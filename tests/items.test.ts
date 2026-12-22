@@ -79,11 +79,11 @@ describe('Предметы: общее', () => {
     expect(itemBlock(state, 0, { item: 'ITEM_MONOCLE', target: 7 })).toBe('item.badTarget');
   });
 
-  it('чужие предметы другим игрокам не видны', () => {
+  it('предметы стоят на столе — их видят все, каждый на своём месте', () => {
     const state = game();
     give(state, 0, 'ITEM_CIGAR');
     expect(viewFor(state, 0).items!.inventory[0]).toEqual(['ITEM_CIGAR']);
-    expect(viewFor(state, 1).items!.inventory.flat()).toEqual([]);
+    expect(viewFor(state, 1).items!.inventory).toEqual([[], [], [], ['ITEM_CIGAR']]);
   });
 });
 

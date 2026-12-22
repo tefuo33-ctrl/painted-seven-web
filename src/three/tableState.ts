@@ -1,6 +1,6 @@
 // Переводит состояние партии из движка в то, что видит один игрок за 3D-столом.
 
-import { type Card, type GameState, currentRound, hasBidding, isBidHidden, isBlindfolded, jokerEffect, legalCardsFor } from '../engine';
+import { type Card, type GameState, type ItemId, currentRound, hasBidding, isBidHidden, isBlindfolded, jokerEffect, legalCardsFor } from '../engine';
 import type { TableState } from './tableView';
 
 /** `me` — номер игрока, глазами которого смотрим. Его место — 0, остальные по часовой стрелке. */
@@ -75,6 +75,7 @@ export function tableStateFromGame(game: GameState, me: number): TableState {
           ...(monocle && monocle.item === 'ITEM_MONOCLE' ? { card: monocle.card } : {}),
         };
       }),
+    items: bySeat((player) => (game.items?.inventory[player] ?? []).slice(), [] as ItemId[]),
     envelopeSeats: game.playerNames.flatMap((_, player) => (isBidHidden(game, player) || (game.items?.envelope[player] && game.bids[player] === null) ? [seatOf(player)] : [])),
     // Кто сейчас заказывает вслепую: у них глаза завязаны, пока не сделан заказ.
     blindSeats: game.playerNames.flatMap((_, player) => (isBlindfolded(game, player) ? [seatOf(player)] : [])),
