@@ -12,6 +12,7 @@ import { CARD_H, CARD_SIZE, CARD_T, CARD_W, Card3D, type MoveOptions, type Pose,
 import { THROW_RELEASE, THROW_SPEED } from './character';
 import { GoldBars } from './goldBars';
 import { DEAL_TIMING, dealInterval } from '../shared/dealTiming';
+import { DeckStack } from './deckStack';
 import type { Stage } from './stage';
 import { ItemShelf } from './itemShelf';
 import { FELT_RADIUS, METRE, SEATS, TABLE_GROWTH, TRICK_TRAY, seatPoint } from './table';
@@ -113,6 +114,8 @@ const TABLE_HAND_SCALE = 1.15;
  * брошенная карта дорастает до него в полёте.
  */
 const TABLE_CARD = 1.15;
+/** Высота нижней карты колоды над сукном. */
+const DECK_BOTTOM = 0.025;
 /** Время одной карты при скорости 1 (секунды): отделить от колоды, полёт, пауза после приземления. */
 const DEAL_LIFT = DEAL_TIMING.lift;
 const DEAL_FLIGHT = DEAL_TIMING.flight;
@@ -249,6 +252,8 @@ export class TableView {
     };
   }
   private gold: GoldBars;
+  /** Колода, лежащая на столе: один предмет в трёх размерах вместо 36 карт (см. deckStack.ts). */
+  private deckStack = new DeckStack();
 
   constructor(stage: Stage) {
     this.stage = stage;
@@ -291,6 +296,7 @@ export class TableView {
     this.flyShadow.renderOrder = 1;
     this.group.add(this.flyShadow);
 
+    this.group.add(this.deckStack.group);
     stage.scene.add(this.group);
     // Слитки заказа: вылетают из кистей игрока (у меня — снизу экрана, из веера).
     this.gold = new GoldBars(stage.scene, (seat) => {
@@ -315,7 +321,7 @@ export class TableView {
 
   private deckPose(index: number): Pose {
     return {
-      position: this.deckSpot.position.clone().setY(0.06 + index * 0.036),
+      position: this.deckSpot.position.clone().setY(DECK_BOTTOM + index * STACK_STEP),
       quaternion: lying(this.deckSpot.yaw, false),
       scale: TABLE_CARD,
     };
@@ -508,7 +514,7 @@ export class TableView {
     let top = 35;
     const takeTop = (): Card3D => {
       while (top >= 0 && !deck.has(top)) top--;
-      const card = deck.get(top) ?? this.cards.find((c) => !c.mesh.visible) ?? this.cards[0];
+      const card = this.liftOffDeck(deck.get(top)) ?? this.cards.find((c) => !c.mesh.visible) ?? this.cards[0];
       deck.delete(top);
       top--;
       return card;
@@ -600,6 +606,25 @@ export class TableView {
     if (state.trumpCard && state.trumpSeat === null) this.layTrump(state.trumpCard, options.skipped() ? 0 : 0.15);
   }
 
+  /** Карта снимается с колоды, пока та лежит одним предметом: начинает путь с её верха, а не изнутри. */
+  private liftOffDeck(card: Card3D | undefined): Card3D | undefined {
+    if (card && this.deckStack.group.visible) card.mesh.position.y = Math.max(card.mesh.position.y, this.deckStack.top);
+    return card;
+  }
+
+  /** Колода спокойно лежит — вместо её карт показываем стопку; тасуют, несут или раздают с руки — сами карты. */
+  private showDeck(): void {
+    let count = 0;
+    let still = !this.shuffling;
+    for (const card of this.cards) {
+      if (!card.key.startsWith('d:')) continue;
+      count++;
+      if (card.moving || card.following) still = false;
+    }
+    for (const card of this.cards) if (card.key.startsWith('d:')) card.mesh.visible = !still;
+    this.deckStack.show(still ? count : 0, this.deckSpot.position, this.deckSpot.yaw, TABLE_CARD);
+  }
+
   private pause(seconds: number): Promise<void> {
     return new Promise((resolve) => window.setTimeout(resolve, seconds * 1000));
   }
@@ -621,10 +646,10 @@ export class TableView {
    */
   sync(state: TableState, options: { deal?: boolean; firstSeat?: number; pickup?: number } = {}): void {
     this.state = state;
-    this.syncItems(state);
     // Пока карты раздаются по одной (и пока раздача готовится), раскладку не трогаем:
-    // раздача сама кладёт карты по местам.
+    // раздача сама кладёт карты по местам. Предметы, сработавшие с раздачей, покажем сразу после неё.
     if (this.dealRun || this.dealHold) return;
+    this.syncItems(state);
     let pickupIndex = 0;
     // Колода — у раздающего; после раздачи — у следующего раздающего.
     const handModeChanged = this.handOnTable !== this.lastHandOnTable;
@@ -870,6 +895,16 @@ export class TableView {
    *  strip    — на сукне: колода в правой руке, пачки сбрасываются рядом в новую стопку.
    */
   async shuffle(speed = 1, style: 'riffle' | 'overhand' | 'strip' = 'riffle'): Promise<void> {
+    this.shuffling = true;
+    try {
+      await this.shuffleCards(speed, style);
+    } finally {
+      this.shuffling = false;
+    }
+  }
+  private shuffling = false;
+
+  private async shuffleCards(speed: number, style: 'riffle' | 'overhand' | 'strip'): Promise<void> {
     const deck = this.cards.filter((card) => card.key.startsWith('d:'));
     const s = Math.max(0.1, speed);
     const seat = this.deckSeat;
@@ -877,7 +912,7 @@ export class TableView {
     // Раздаю я — моих рук не видно, а край стола у меня внизу кадра обрезан: тасую ближе к центру.
     const from = seat === 0 ? 5.6 * TABLE_GROWTH : SHUFFLE_FROM_CENTER;
     const near = (i: number, side = 0, lift = 0, turn = 0, fromCenter = from): Pose => ({
-      position: seatPoint(seat, side, 0.06 + lift + i * 0.036, fromCenter),
+      position: seatPoint(seat, side, DECK_BOTTOM + lift + i * STACK_STEP, fromCenter),
       quaternion: lying(yaw + turn, false),
       scale: TABLE_CARD,
     });
@@ -1010,6 +1045,7 @@ export class TableView {
 
   private update(time: number, delta: number): void {
     for (const card of this.cards) card.update(delta);
+    this.showDeck();
     // Тень летящей карты: чем выше карта, тем тень больше, мягче и бледнее.
     if (this.flying) {
       const p = this.flying.mesh.position;

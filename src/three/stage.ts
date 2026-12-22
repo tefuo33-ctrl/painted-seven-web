@@ -24,16 +24,42 @@ import { FLOOR_Y, SEATS, SEAT_DISTANCE, buildChairs, buildTable } from './table'
  *    в плоское красное пятно. Тени и средние тона при этом не меняются (готовые тонирования three.js
  *    уводили их: сукно и чёрные волосы становились оливковыми).
  */
+const GRADE = `
+    vec3 gradeColor(vec3 color, float sunset) {
+      // Контраст вокруг среднего серого (0.18 в линейном цвете).
+      vec3 c = 0.18 * pow(max(color, vec3(0.0)) / 0.18 + 1e-5, vec3(1.05));
+      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      float top = max(c.r, max(c.g, c.b));
+      float purity = top > 1e-4 ? (top - min(c.r, min(c.g, c.b))) / top : 0.0;
+      // Кричащее — и чистое, и яркое: тёмное дерево и ночное небо не трогаем.
+      // Только красно-оранжевое: золото, пламя и сукно остаются своего цвета.
+      float loud = smoothstep(0.7, 1.0, purity) * smoothstep(0.12, 0.5, top) * step(c.b, c.r) * (1.0 - smoothstep(0.2, 0.34, c.g / max(c.r, 1e-4)));
+      // Кричащее приглушаем к тёплому дереву, а не к серому: от серого бортик стола розовел.
+      vec3 calm = luma * mix(vec3(1.0), vec3(1.25, 0.95, 0.5), loud);
+      c = max(mix(calm, c, mix(1.04, 0.78, loud)), vec3(0.0)) * (1.0 - 0.22 * loud);
+      // Тени чуть прохладнее (на закате — сиреневые), света почти нейтральные (на закате — розоватые).
+      vec3 cool = mix(vec3(0.97, 0.99, 1.05), vec3(1.02, 0.95, 1.12), sunset);
+      vec3 warm = mix(vec3(1.0, 1.0, 0.99), vec3(1.01, 0.965, 1.03), sunset);
+      c *= mix(cool, warm, smoothstep(0.03, 0.4, luma));
+      // Свёртка пересветов: выше 0.7 яркость плавно подходит к единице, оттенок тот же, у самых ярких — к белому.
+      float peak = max(c.r, max(c.g, c.b));
+      if (peak > 0.7) {
+        float soft = 1.0 - 0.09 / (peak - 0.4);
+        c = mix(c * soft / peak, vec3(soft), 1.0 - 1.0 / (0.12 * (peak - soft) + 1.0));
+      }
+      return c;
+    }`;
+/** Насколько темнеет точка экрана `uv` (0…1): края кадра. */
+const VIGNETTE = `
+    float edgeShade(vec2 uv, float strength) {
+      return strength * smoothstep(0.35, 0.85, distance(uv, vec2(0.5)));
+    }`;
+
 const VignetteShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
-    uTexel: { value: new THREE.Vector2(1 / 1024, 1 / 1024) },
-    uSharpen: { value: 0 }, // выключена: Тиму картинка казалась слишком резкой
     uStrength: { value: 0.5 },
-    uContrast: { value: 1.05 },
-    uSaturation: { value: new THREE.Vector2(1.04, 0.78) }, // спокойные цвета, кричащие цвета
-    uWarm: { value: new THREE.Vector3(1.0, 1.0, 0.99) },
-    uCool: { value: new THREE.Vector3(0.97, 0.99, 1.05) },
+    uSunset: { value: 0 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -43,45 +69,14 @@ const VignetteShader = {
     }`,
   fragmentShader: `
     uniform sampler2D tDiffuse;
-    uniform vec2 uTexel;
-    uniform float uSharpen;
     uniform float uStrength;
-    uniform float uContrast;
-    uniform vec2 uSaturation;
-    uniform vec3 uWarm;
-    uniform vec3 uCool;
+    uniform float uSunset;
     varying vec2 vUv;
+    ${GRADE}
+    ${VIGNETTE}
     void main() {
       vec4 color = texture2D(tDiffuse, vUv);
-      vec3 around = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb
-        + texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
-      // Резкость — с ограничением, чтобы у огней и бликов не было тёмных ободков.
-      vec3 edge = uSharpen <= 0.0 ? vec3(0.0) : clamp((color.rgb - around * 0.25) * uSharpen, vec3(-0.06), vec3(0.06));
-      vec3 c = max(color.rgb + edge, vec3(0.0));
-      // Контраст вокруг среднего серого (0.18 в линейном цвете).
-      c = 0.18 * pow(c / 0.18 + 1e-5, vec3(uContrast));
-      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      float top = max(c.r, max(c.g, c.b));
-      float purity = top > 1e-4 ? (top - min(c.r, min(c.g, c.b))) / top : 0.0;
-      // Кричащее — и чистое, и яркое: тёмное дерево и ночное небо не трогаем.
-      float loud = smoothstep(0.7, 1.0, purity) * smoothstep(0.12, 0.5, top);
-      // Только красно-оранжевое: золото, пламя и сукно остаются своего цвета.
-      loud *= step(c.b, c.r) * (1.0 - smoothstep(0.2, 0.34, c.g / max(c.r, 1e-4)));
-      // Кричащее приглушаем к тёплому дереву, а не к серому: от серого бортик стола розовел.
-      vec3 calm = luma * mix(vec3(1.0), vec3(1.25, 0.95, 0.5), loud);
-      c = max(mix(calm, c, mix(uSaturation.x, uSaturation.y, loud)), vec3(0.0)) * (1.0 - 0.22 * loud);
-      c *= mix(uCool, uWarm, smoothstep(0.03, 0.4, luma));
-      float d = distance(vUv, vec2(0.5));
-      c *= 1.0 - uStrength * smoothstep(0.35, 0.85, d);
-      // Свёртка пересветов: выше SHOULDER яркость плавно подходит к единице, оттенок тот же, у самых ярких — к белому.
-      const float SHOULDER = 0.7;
-      float peak = max(c.r, max(c.g, c.b));
-      if (peak > SHOULDER) {
-        float room = 1.0 - SHOULDER;
-        float soft = 1.0 - room * room / (peak + room - SHOULDER);
-        c = mix(c * soft / peak, vec3(soft), 1.0 - 1.0 / (0.12 * (peak - soft) + 1.0));
-      }
-      gl_FragColor = vec4(c, color.a);
+      gl_FragColor = vec4(gradeColor(color.rgb, uSunset) * (1.0 - edgeShade(vUv, uStrength)), color.a);
     }`,
 };
 
@@ -168,21 +163,9 @@ const VIEW_TURN = THREE.MathUtils.degToRad(18);
  */
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
   /vec3 CustomToneMapping\( vec3 color \) \{ return color; \}/,
-  `vec3 CustomToneMapping( vec3 color ) {
-    vec3 c = 0.18 * pow(max(color, vec3(0.0)) / 0.18 + 1e-5, vec3(1.05));
-    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    float top = max(c.r, max(c.g, c.b));
-    float purity = top > 1e-4 ? (top - min(c.r, min(c.g, c.b))) / top : 0.0;
-    float loud = smoothstep(0.7, 1.0, purity) * smoothstep(0.12, 0.5, top) * step(c.b, c.r) * (1.0 - smoothstep(0.2, 0.34, c.g / max(c.r, 1e-4)));
-    vec3 calm = luma * mix(vec3(1.0), vec3(1.25, 0.95, 0.5), loud);
-    c = max(mix(calm, c, mix(1.04, 0.78, loud)), vec3(0.0)) * (1.0 - 0.22 * loud);
-    float peak = max(c.r, max(c.g, c.b));
-    if (peak > 0.7) {
-      float soft = 1.0 - 0.09 / (peak - 0.4);
-      c = mix(c * soft / peak, vec3(soft), 1.0 - 1.0 / (0.12 * (peak - soft) + 1.0));
-    }
-    return c;
-  }`,
+  // toneMappingExposure здесь — не яркость, а время суток (1 — закат, 0 — ночь): готовое общее число для всех материалов.
+  `${GRADE}
+  vec3 CustomToneMapping( vec3 color ) { return gradeColor(color, toneMappingExposure); }`,
 );
 
 /** Слой, который рисуется прямо на холст в полном разрешении (мои карты). */
@@ -272,12 +255,30 @@ export function createStage(container: HTMLElement): Stage {
    */
   /** Рисуем сразу на экран, без промежуточных картинок: на телефоне и на «Низком». */
   const direct = () => mobile || !QUALITY[gfx.quality].effects;
+  /** Края кадра темнеют и на прямом пути: один прозрачный лист поверх картинки, до моих карт. */
+  const edges = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({
+      uniforms: { uStrength: { value: gfx.vignette } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `uniform float uStrength; varying vec2 vUv; ${VIGNETTE}
+        void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0 - pow(1.0 - edgeShade(vUv, uStrength), 1.0 / 2.2)); }`,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  edges.frustumCulled = false;
+  const edgeScene = new THREE.Scene();
+  edgeScene.add(edges);
   function drawPlain(): void {
     renderer.setRenderTarget(null);
     renderer.render(background, backgroundCamera);
     renderer.autoClear = false;
     renderer.clearDepth();
     renderer.render(scene, camera);
+    renderer.render(edgeScene, camera);
     renderer.autoClear = true;
   }
   function drawCrisp(): void {
@@ -432,7 +433,6 @@ export function createStage(container: HTMLElement): Stage {
     renderer.setSize(Math.round(width * native), Math.round(height * native), false);
     // Прямому пути буферы эффектов не нужны — не держим их в памяти.
     composer.setSize(direct() ? 1 : renderWidth, direct() ? 1 : renderHeight);
-    vignette.uniforms.uTexel.value.set(1 / renderWidth, 1 / renderHeight);
     updateSnap(renderWidth, renderHeight);
 
     const aspect = width / height;
@@ -460,9 +460,9 @@ export function createStage(container: HTMLElement): Stage {
     // Свечение — самый «горячий» эффект; на телефоне выключено.
     bloom.enabled = gfx.bloom && profile.bloom && !mobile;
     bloom.strength = gfx.bloomStrength;
-    // Виньетка и цветокоррекция — один проход (почти бесплатный): на «низком» выключен.
-    vignette.enabled = profile.vignette;
+    // Виньетка и цветокоррекция — на любом качестве: здесь одним проходом, на прямом пути — в материалах и листом edges.
     vignette.uniforms.uStrength.value = gfx.vignette;
+    edges.material.uniforms.uStrength.value = gfx.vignette;
     const shadows = profile.shadowMap > 0 && !mobile;
     renderer.shadowMap.enabled = shadows;
     key.castShadow = shadows;
@@ -628,6 +628,8 @@ export function createStage(container: HTMLElement): Stage {
       }
     }
     location.update(time);
+    // Оттенок цветокоррекции — по времени суток за окнами.
+    renderer.toneMappingExposure = vignette.uniforms.uSunset.value = location.sky() === 'sunset' ? 1 : 0;
     // Камера дальнего фона смотрит так же, как основная.
     backgroundCamera.position.copy(camera.position);
     backgroundCamera.quaternion.copy(camera.quaternion);

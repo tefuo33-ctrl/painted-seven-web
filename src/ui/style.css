@@ -176,7 +176,7 @@ body.scene-only #app {
   inset: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center; /* окно выше экрана — прокручивается, а не прячет свой верх */
   padding: 20px 16px;
   background: linear-gradient(rgba(16, 12, 30, 0.25), rgba(16, 12, 30, 0.72));
   overflow-y: auto;
@@ -288,16 +288,121 @@ body.scene-only #app {
   text-shadow: 3px 3px 0 #000;
 }
 
-.seat-list {
+/* Комната с друзьями: стол сверху и четыре места вокруг него, по часовой стрелке. */
+.seat-table {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-rows: repeat(3, 58px);
+  gap: 6px;
   margin: 0;
-  padding: 8px 12px 8px 34px;
-  text-align: left;
-  background: var(--panel);
-  border-radius: 4px;
+  padding: 0;
+  list-style: none;
 }
 
-.seat-list li {
-  padding: 3px 0;
+.seat-table::before {
+  content: '';
+  grid-area: 2 / 2;
+  border-radius: 50%;
+  background: #2f6b34;
+  border: 5px solid #7d3d20;
+}
+
+.seat-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 6px;
+  background: var(--panel);
+}
+
+.seat-tile[data-slot='0'] { grid-area: 3 / 2; }
+.seat-tile[data-slot='1'] { grid-area: 2 / 1; }
+.seat-tile[data-slot='2'] { grid-area: 1 / 2; }
+.seat-tile[data-slot='3'] { grid-area: 2 / 3; }
+
+.seat-tile.mine {
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+
+.seat-number {
+  position: absolute;
+  top: 2px;
+  left: 6px;
+  z-index: 1;
+  font-size: 12px;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.seat-name {
+  max-width: 100%;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.seat-note {
+  min-height: 1.2em;
+  font-size: 13px;
+  line-height: 1.2;
+  color: var(--gold);
+}
+
+.seat-tile .btn {
+  width: 100%;
+  min-height: 48px;
+  padding: 4px 2px 6px;
+  line-height: 1.1;
+  white-space: normal;
+}
+
+.lobby-line {
+  display: grid;
+}
+
+/* Комната целиком помещается на экран ноутбука. */
+.lobby-room {
+  gap: 8px;
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
+.lobby-room .room-code {
+  font-size: 32px;
+  line-height: 1;
+}
+
+.lobby-room p.hint {
+  margin: 0;
+}
+
+.lobby-room .setting {
+  margin: 0;
+  gap: 4px;
+}
+
+.lobby-bots {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 10px;
+  align-items: end;
+}
+
+@media (max-width: 480px) {
+  .lobby-room [data-room-link] {
+    display: none; /* на телефоне ссылка не помещается — есть кнопка «Копировать» */
+  }
+
+  .lobby-room [data-action='copy-link'] {
+    width: 100%;
+  }
 }
 
 .seat-free {

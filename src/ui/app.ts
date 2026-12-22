@@ -272,12 +272,14 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   let comboPanelFor = '';
   /** Сколько личных результатов предметов уже показано в этом раунде: новый — с задержкой, после анимации. */
   let lastReveals = 0;
+  /** Что сейчас нарисовано в комнате с друзьями ('' — другой экран). */
+  let lobbyShown = '';
 
   function render(): void {
     if (ui.pinkTint && performance.now() - ui.pinkTint > PINK_TINT_MS) ui.pinkTint = null;
     // Узнал что-то предметом — значок на табличке появится, когда анимация закончится.
     const reveals = ui.game?.items?.reveals ?? [];
-    if (reveals.length > lastReveals) {
+    if (reveals.length > lastReveals && !ui.dealing) {
       const last = reveals[reveals.length - 1];
       const delay = ui.topView && last.item !== 'ITEM_CHESS_KNIGHT' ? 0 : REVEAL_DELAY[last.item];
       ui.revealAt = performance.now() + delay;
@@ -287,7 +289,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         else render();
       }, delay + 20);
     }
-    lastReveals = reveals.length;
+    if (!ui.dealing) lastReveals = reveals.length; // узнанное во время раздачи — после неё, вместе с анимацией
     // Нашлись комбинации — плашка разворачивается на пару секунд и сама сворачивается.
     const comboKey = ui.screen === 'game' && myCombos(ui).length > 0 ? `${session}:${ui.game!.roundIndex}` : '';
     if (comboKey !== comboPanelFor) ui.combosOpen = false;
@@ -306,7 +308,14 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     const focused = document.activeElement as HTMLInputElement | null;
     const focusKey = focused?.dataset?.profile ? 'profile' : focused?.dataset?.joinCode !== undefined ? 'join' : null;
     const caret = focusKey ? focused?.selectionStart ?? null : null;
-    root.innerHTML = appHtml(ui);
+    // Комната с друзьями: сервер присылает её при каждом входе и выходе. Ничего не изменилось — не трогаем страницу
+    // (иначе закрывался бы открытый список), изменилось — остаёмся на той же прокрутке.
+    const html = appHtml(ui);
+    if (ui.screen === 'lobby' && html === lobbyShown && root.querySelector('.menu')) return;
+    lobbyShown = ui.screen === 'lobby' ? html : '';
+    const scrolled = lobbyShown ? root.querySelector('.menu')?.scrollTop ?? 0 : 0;
+    root.innerHTML = html;
+    if (scrolled) root.querySelector('.menu')!.scrollTop = scrolled;
     if (focusKey) {
       const field = root.querySelector<HTMLInputElement>(focusKey === 'profile' ? '[data-profile]' : '[data-join-code]');
       field?.focus();
@@ -441,6 +450,13 @@ export function startApp(root: HTMLElement, stage: Stage): void {
    * Язык тела: у кого меньше всех очков — сидит, держа карты обеими руками перед собой;
    * каждый примерно раз в 5 своих ходов чешет затылок.
    */
+  /** Примерно каждый третий раунд игрок кладёт карты на стол и лишь приподнимает край. */
+  function playsPokerStyle(name: string, round: number): boolean {
+    let hash = 2166136261;
+    for (const char of `${name}:${round}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+    return ((hash ^ (hash >>> 15)) >>> 0) % 100 < 35;
+  }
+
   let lastTurnKey = '';
   const movesUntilGesture = new Map<number, number>();
   function updateBodyLanguage(game: GameState): void {
@@ -451,6 +467,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     players.setLosing(lowest.length === 1 && scores.some((score) => score !== low) ? seatOf(game, lowest[0]) : null);
     // Карт на руках не осталось — руки убраны со стола (на бёдрах или сцеплены на животе).
     players.setEmpty(new Set(game.hands.flatMap((hand, player) => (hand.length === 0 ? [seatOf(game, player)] : []))));
+    // Кто-то в этом раунде играет «по-покерному»: карты на столе. По именам и раунду — у всех за столом одинаково.
+    players.setPoker(new Set(game.playerNames.flatMap((name, player) => (playsPokerStyle(name, game.roundIndex) ? [seatOf(game, player)] : []))));
     const key = `${game.roundIndex}:${game.phase}:${game.turn}:${game.trick.length}`;
     if (key === lastTurnKey || (game.phase !== 'bidding' && game.phase !== 'playing')) return;
     lastTurnKey = key;
@@ -1171,8 +1189,10 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       return;
     }
     try {
+      const waiting = game.items?.waiting?.length ?? 0;
       useItem(game, HUMAN, request);
       playClickSound();
+      if ((game.items?.waiting?.length ?? 0) > waiting) showNotice(t('item.willWork'));
     } catch (error) {
       showNotice(tKey(error instanceof Error ? error.message : String(error)));
     }

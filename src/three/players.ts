@@ -178,6 +178,11 @@ export class Players {
     for (const [seat, character] of this.characters) character.setEmpty(seats.has(seat));
   }
 
+  /** Кто в этом раунде держит карты на столе, как в покере, и только приподнимает край (места). */
+  setPoker(seats: Set<number>): void {
+    for (const [seat, character] of this.characters) character.setPoker(seat !== 0 && seats.has(seat));
+  }
+
   /** Рука персонажа, свободная от карт (null — на месте никого). */
   freeSide(seat: number): 'L' | 'R' | null {
     return this.characters.get(seat)?.freeSide ?? null;

@@ -444,6 +444,11 @@ interface Grip {
     bury: number;
     gap: number;
     cardScale: number;
+    /**
+     * Карты зажаты поперёк ладони, как у людей: согнутые пальцы — на рубашках, большой палец — на лицах.
+     * `at` — нижний угол карт в левой кисти (м; у правой x с обратным знаком).
+     */
+    pinch?: number[];
   };
   deck: { axisX: number[]; axisY: number[]; axisZ: number[]; origin: number[]; step: number[]; cardScale: number };
 }
@@ -817,6 +822,26 @@ const THROW_SECONDS: Record<Throw, number> = { throw_r: 1, throw_l: 1, throwfree
 const THROW_PICK = 11 / 24;
 /** Карта вылетает из руки (секунды от начала броска свободной рукой). */
 export const THROW_RELEASE = 24 / 24;
+/** Насколько веер отклонён от вертикали: синус самого большого наклона назад (к глазам). */
+const FAN_LEAN = 0.5;
+/** Когда карты зажаты поперёк ладони, их держат ещё ровнее; кисть доворачивается к предплечью не больше чем на столько (рад). */
+const PINCH_LEAN = 0.32;
+const PINCH_FLEX = 0.5;
+/** Угол карты: на столько (м) он заходит за складку ладони; середина веера чуть отклонена от большого пальца (рад). */
+const PINCH_INSET = 0.012;
+const PINCH_TILT = 0.3;
+/** Пальцы в этом хвате (левая кисть, поворот вокруг z): согнуты поперёк ладони, большой прижимает карты спереди. */
+const PINCH_FINGERS: readonly (readonly [string, number])[] = [
+  ...[1, 2, 3, 4].flatMap((i) => [[`finger${i}`, -1.5] as const, [`finger${i}b`, -0.12] as const]),
+  ['thumb', -1.45],
+  ['thumbb', 0],
+];
+/**
+ * Карты на столе, как в покере: пачка рубашкой вверх у края сукна, на ней ладонь; посмотреть — приподнять ближний
+ * край большим пальцем. Середина пачки — от центра стола (ед. игры), шаг карт обычно и когда смотрит, наклон (рад).
+ */
+const POKER = { fromCenter: 6.05, step: 0.1, peekStep: 0.17, lift: 0.62, lean: 0.2 };
+const POKER_FINGERS: readonly (readonly [string, number])[] = [1, 2, 3, 4].flatMap((i) => [[`finger${i}`, -0.12] as const, [`finger${i}b`, -0.2] as const]);
 const FREE_THROWS = new Set<Throw>(['throwfree_r', 'throwfree_l']);
 /** Во сколько раз быстрее клипа играем бросок: персонаж бросает резко, без долгого замаха. */
 export const THROW_SPEED = 1.8;
@@ -1076,6 +1101,19 @@ export class Character {
   private empty = false;
   private emptyPose: Empty = EMPTY_POSES[Math.floor(Math.random() * EMPTY_POSES.length)];
   private poseLeft = 18 + Math.random() * 22;
+  /** Играет «по-покерному»: карты лежат на столе. Доли: карты на столе, рука на них, край приподнят, хват веера. */
+  private poker = false;
+  private pokerCards = 0;
+  private pokerHand = 0;
+  private pokerPeek = 0;
+  private pinch = 0;
+  private pinchFace = new THREE.Vector3();
+  private pkFar = new THREE.Vector3();
+  private pkAlong = new THREE.Vector3();
+  private pkFace = new THREE.Vector3();
+  private pkAcross = new THREE.Vector3();
+  private pkWrist = new THREE.Vector3();
+  private pkTurn = new THREE.Quaternion();
   /**
    * Предмет в руке (сигара): свободная от карт рука тянется к точке `reach` (мир) — плечо и локоть
    * поворачиваются поверх анимации (IK из двух костей). Вес плавно растёт и гаснет.
@@ -1315,7 +1353,7 @@ export class Character {
 
   /** Короткий жест: почесать затылок (если руки не заняты делом). */
   gesture(): void {
-    if (this.activity || this.gestureClip || this.cigar) return; // свободная рука занята сигарой
+    if (this.activity || this.gestureClip || this.cigar || this.poker) return; // свободная рука занята сигарой
     this.gestureClip = 'gesture_scratch';
     this.gestureLeft = GESTURE_SECONDS;
     this.actions.get(this.gestureClip)?.reset().play();
@@ -1403,7 +1441,7 @@ export class Character {
     const free: Throw = this.throwHolder === 'L' ? 'throwfree_r' : 'throwfree_l';
     // Свободная рука держит сигару — бросает рука с веером (прежний бросок той же рукой).
     const freeBusy = this.cigar !== null && this.cigar.side !== this.throwHolder;
-    this.throwClip = this.actions.has(free) && !freeBusy ? free : this.throwHolder === 'L' ? 'throw_l' : 'throw_r';
+    this.throwClip = this.actions.has(free) && !freeBusy && !this.poker ? free : this.throwHolder === 'L' ? 'throw_l' : 'throw_r';
     this.throwLeft = THROW_SECONDS[this.throwClip];
     this.actions.get(this.throwClip)?.reset().setEffectiveTimeScale(THROW_SPEED).play();
   }
@@ -1425,6 +1463,12 @@ export class Character {
   }
 
   /** Карт на руках не осталось (или ещё нет): руки убираются со стола. */
+  /** Держит карты в руке или кладёт на стол и только приподнимает край. */
+  setPoker(on: boolean): void {
+    this.poker = on;
+    if (this.empty) this.pokerCards = on ? 1 : 0;
+  }
+
   setEmpty(empty: boolean): void {
     if (empty && !this.empty) this.emptyPose = EMPTY_POSES[Math.floor(Math.random() * EMPTY_POSES.length)];
     this.empty = empty;
@@ -1468,6 +1512,126 @@ export class Character {
    * позах, при 1–9 картах). null — модель или хват ещё не загрузились.
    */
   fanPose(index: number, count: number): CardPose | null {
+    const held = this.heldPose(index, count);
+    if (!held || this.pokerCards <= 0) return held;
+    // Со стола в руку и обратно — невысокой дугой.
+    const table = this.pokerPose(index, count);
+    const k = smoothstep(this.pokerCards);
+    held.position.lerp(table.position, k).y += Math.sin(Math.PI * k) * 0.25;
+    held.quaternion.slerp(table.quaternion, k);
+    return held;
+  }
+
+  /** Плоскость пачки на столе: дальний край, направление от игрока вдоль карт и куда смотрят лица. */
+  private pokerPlane(): void {
+    const forward = this.pkAlong.copy(this.group.position).setY(0).normalize().negate();
+    this.pkFar.copy(forward).multiplyScalar(-POKER.fromCenter + 0.69).setY(0.03);
+    this.pkAcross.crossVectors(forward, UP);
+    const angle = POKER.lift * smoothstep(this.pokerPeek);
+    this.pkFace.copy(UP).multiplyScalar(-Math.cos(angle)).addScaledVector(forward, -Math.sin(angle));
+    forward.multiplyScalar(Math.cos(angle)).addScaledVector(UP, -Math.sin(angle));
+  }
+
+  private pokerPose(index: number, count: number): CardPose {
+    this.pokerPlane();
+    const step = THREE.MathUtils.lerp(POKER.step, POKER.peekStep, smoothstep(this.pokerPeek));
+    const x = this.fanAcross.crossVectors(this.pkAlong, this.pkFace);
+    const quaternion = new THREE.Quaternion().setFromRotationMatrix(this.fanBasis.makeBasis(x, this.pkAlong, this.pkFace));
+    const position = this.pkFar
+      .clone()
+      .addScaledVector(this.pkAlong, -0.69)
+      .addScaledVector(this.pkAcross, (index - (count - 1) / 2) * step)
+      .addScaledVector(this.pkFace, -index * 0.012);
+    return { position, quaternion, scale: 0.92 };
+  }
+
+  /** Рука на картах, лежащих на столе; приподнимает ближний край большим пальцем. */
+  private holdPoker(side: 'L' | 'R', delta: number, looking: boolean): void {
+    const step = (now: number, on: boolean, up: number, down: number) => THREE.MathUtils.clamp(now + (on ? delta / up : -delta / down), 0, 1);
+    this.pokerCards = step(this.pokerCards, this.poker, 0.7, 0.7);
+    const rests = this.poker && !this.empty && !this.activity && !this.throwClip;
+    this.pokerHand = step(this.pokerHand, rests, 0.5, this.throwClip ? 0.16 : 0.5);
+    this.pokerPeek = step(this.pokerPeek, rests && looking && this.pokerHand >= 1 && this.pokerCards >= 1, 0.45, 0.4);
+    const weight = smoothstep(this.pokerHand);
+    if (weight <= 0.005) return;
+    this.pokerPlane();
+    const metre = this.root.getWorldScale(this.scaleTemp).x;
+    const out = side === 'L' ? -1 : 1; // pkAcross — вправо от игрока
+    const wrist = this.pkWrist
+      .copy(this.pkFar)
+      .addScaledVector(this.pkAlong, -1.38 - 0.035 * metre)
+      .addScaledVector(this.pkFace, -0.045 * metre)
+      .addScaledVector(this.pkAcross, out * 0.03 * metre);
+    // Пальцы — вдоль карт, ладонь — на рубашках.
+    const x = this.fanAcross.copy(this.pkFace).multiplyScalar(side === 'L' ? -1 : 1);
+    const y = this.fanAxis.copy(this.pkAlong).negate();
+    const turn = this.pkTurn.setFromRotationMatrix(this.fanBasis.makeBasis(x, y, this.fanNormal.crossVectors(x, y)));
+    this.solveReach(side, wrist, weight, turn);
+    this.bendFingers(side, POKER_FINGERS, weight);
+    this.bendFingers(side, [['thumb', -0.15 - 0.6 * smoothstep(this.pokerPeek)], ['thumbb', 0]], weight);
+  }
+
+  /** Согнуть пальцы (углы — для левой кисти) поверх анимации, с долей `weight`. */
+  private bendFingers(side: 'L' | 'R', fingers: readonly (readonly [string, number])[], weight: number): void {
+    for (const [name, angle] of fingers) {
+      this.joints.get(`M_${name}_${side}`)?.quaternion.slerp(this.ikQ.setFromAxisAngle(AXIS_Z, side === 'L' ? angle : -angle), weight);
+    }
+  }
+
+  /**
+   * Карты поперёк ладони: кисть поворачивается ребром — большой палец вверх, пальцы вперёд и согнуты перед рубашками, —
+   * а лица карт смотрят на держащего. Вокруг поперечной оси кисть доворачивается к предплечью, чтобы запястье не ломалось.
+   */
+  private holdFan(side: 'L' | 'R', delta: number): void {
+    const g = this.grip?.fan;
+    const busy = !!this.activity || this.empty || (!!this.throwClip && !FREE_THROWS.has(this.throwClip)) || this.poker;
+    this.pinch = THREE.MathUtils.clamp(this.pinch + (busy ? -delta / 0.2 : delta / 0.4), 0, 1);
+    if (!g?.pinch || this.pinch <= 0) return;
+    this.root.updateMatrixWorld(true);
+    const hand = this.joint(`M_hand_${side}`);
+    const wrist = hand.getWorldPosition(this.ikC);
+    const face = this.root.localToWorld(this.pinchFace.fromArray(g.eyes)).sub(wrist).normalize();
+    if (face.y > PINCH_LEAN) face.setY(0).setLength(Math.sqrt(1 - PINCH_LEAN * PINCH_LEAN)).setY(PINCH_LEAN);
+    const x = this.fanAcross.set(1, 0, 0).transformDirection(this.root.matrixWorld);
+    x.addScaledVector(face, -x.dot(face)).normalize();
+    const elbow = this.joint(`M_forearm_${side}`).getWorldPosition(this.ikB).sub(wrist);
+    elbow.addScaledVector(x, -elbow.dot(x)).normalize();
+    const flex = Math.atan2(this.ikT.crossVectors(face, elbow).dot(x), face.dot(elbow));
+    const y = this.fanAxis.copy(face).applyAxisAngle(x, THREE.MathUtils.clamp(flex, -PINCH_FLEX, PINCH_FLEX));
+    const want = this.pkTurn.setFromRotationMatrix(this.fanBasis.makeBasis(x, y, this.ikT.crossVectors(x, y)));
+    const weight = smoothstep(this.pinch);
+    hand.quaternion.slerp(want.premultiply(hand.parent!.getWorldQuaternion(this.ikParent).invert()), weight);
+    this.bendFingers(side, PINCH_FINGERS, weight);
+    hand.updateWorldMatrix(false, true);
+  }
+
+  /** Карта веера, зажатого поперёк ладони (holdFan): нижний угол — в кулаке, веер раскрыт вверх. */
+  private pinchPose(index: number, count: number): CardPose {
+    const g = this.grip!.fan;
+    const side = this.fanSide;
+    const inner = side === 'L' ? 1 : -1; // к середине тела (x карты — вправо для держащего)
+    const hand = this.joint(`M_hand_${side}`);
+    const metre = this.root.getWorldScale(this.scaleTemp).x;
+    const [px, py, pz] = g.pinch!;
+    const pivot = hand.localToWorld(this.fanPivot.set(side === 'L' ? px : -px, py, pz));
+    const normal = this.fanNormal.copy(this.pinchFace);
+    const across = this.fanAcross.set(-1, 0, 0).transformDirection(this.root.matrixWorld);
+    across.addScaledVector(normal, -across.dot(normal)).normalize();
+    const axis = this.fanAxis.crossVectors(normal, across);
+    const quaternion = new THREE.Quaternion().setFromRotationMatrix(this.fanBasis.makeBasis(across, axis, normal));
+    const spread = (count > 1 ? Math.min(g.max_spread, g.step * (count - 1)) : 0) * DEG;
+    const angle = (count > 1 ? -spread / 2 + (spread * index) / (count - 1) : 0) + inner * PINCH_TILT;
+    quaternion.multiply(this.fanTwist.setFromAxisAngle(AXIS_Z, angle));
+    const offset = new THREE.Vector3(
+      inner * (g.cardScale / 2 - PINCH_INSET * metre),
+      (1.5 * g.cardScale) / 2,
+      (index - (count - 1) / 2) * g.gap * metre,
+    ).applyQuaternion(quaternion);
+    return { position: offset.add(pivot), quaternion, scale: g.cardScale };
+  }
+
+  private heldPose(index: number, count: number): CardPose | null {
+    if (this.grip?.fan.pinch && !this.socket && this.joints.size > 0) return this.pinchPose(index, count);
     if (this.socket && this.joints.size > 0) return this.ringPose(this.fanSide, index, count);
     const grip = this.grip;
     if (!grip || this.joints.size === 0) return null;
@@ -1479,6 +1643,11 @@ export class Character {
     const eyes = this.root.localToWorld(this.fanEyes.fromArray(g.eyes));
     // Лицом прямо к глазам держащего; точка хвата — у кулака, со стороны глаз.
     const normal = this.fanNormal.subVectors(eyes, base).normalize();
+    // Но не лёжа: кисть низко, глаза высоко — веер ложился бы плашмя, как поднос. Карты держат почти стоя.
+    if (normal.y > FAN_LEAN) {
+      const flat = Math.sqrt((1 - FAN_LEAN * FAN_LEAN) / Math.max(1e-6, 1 - normal.y * normal.y));
+      normal.set(normal.x * flat, FAN_LEAN, normal.z * flat);
+    }
     const pivot = base.addScaledVector(normal, g.front * metre);
     // Веер стоит вертикально в плоскости лица и чуть наклонён к середине тела.
     const axis = this.fanAxis
@@ -1887,7 +2056,7 @@ export class Character {
    * IK из двух костей: плечо и локоть поворачиваются так, чтобы кисть пришла в `target` (мир), локоть
    * смотрит вниз и наружу. Вес — доля поворота поверх анимации (0 — поза клипа, 1 — точно к цели).
    */
-  private solveReach(side: 'L' | 'R', target: THREE.Vector3, weight: number): void {
+  private solveReach(side: 'L' | 'R', target: THREE.Vector3, weight: number, turn: THREE.Quaternion | null = null): void {
     const upper = this.joints.get(`M_upperarm_${side}`);
     const fore = this.joints.get(`M_forearm_${side}`);
     const hand = this.joints.get(`M_hand_${side}`);
@@ -1918,9 +2087,9 @@ export class Character {
     const wrist = this.ikWant.copy(a).addScaledVector(dir, d);
     this.turnBone(fore, this.ikC.sub(this.ikB).normalize(), wrist.sub(this.ikB).normalize(), weight);
     // Кисть: повернуть как велено (мир → система предплечья).
-    if (this.reachTurn) {
+    if (turn) {
       fore.updateMatrixWorld(true);
-      const local = this.ikQ.copy(fore.getWorldQuaternion(this.ikParent).invert()).multiply(this.reachTurn);
+      const local = this.ikQ.copy(fore.getWorldQuaternion(this.ikParent).invert()).multiply(turn);
       hand.quaternion.slerp(local, weight);
     }
   }
@@ -2008,7 +2177,7 @@ export class Character {
     // Поза меняется сама время от времени (не во время дела и не когда думает).
     this.poseLeft -= delta;
     // С сигарой в руке позу не меняет: рука с картами при смене позы прошла бы рядом с сигарой.
-    if (this.poseLeft <= 0 && !this.activity && !this.cigar) {
+    if (this.poseLeft <= 0 && !this.activity && !this.cigar && !(this.poker && !this.empty)) {
       this.poseLeft = 18 + Math.random() * 22;
       const others = POSE_NAMES.filter((name) => name !== this.sitPose);
       this.sitPose = others[Math.floor(Math.random() * others.length)];
@@ -2025,7 +2194,7 @@ export class Character {
     const chin: SitPose = SIT_POSES[this.sitPose] === 'L' ? 'pose_l_chin' : 'pose_r_chin';
     // С сигарой в руке поза замирает (та, в которой он её взял): не подпирает подбородок, не начинает
     // проигрывать — рука с картами не проходит мимо лица и сигары.
-    const sit: SitPose = this.cigar ? (this.cigarSit ??= this.lastSit) : this.losing ? 'pose_loser' : thinking ? chin : this.sitPose;
+    const sit: SitPose = this.cigar ? (this.cigarSit ??= this.lastSit) : this.losing && !this.poker ? 'pose_loser' : thinking ? chin : this.sitPose;
     if (!this.cigar) this.cigarSit = null;
     this.lastSit = sit;
     const want: Clip = this.activity ?? this.throwClip ?? this.gestureClip ?? (this.empty ? this.emptyPose : sit);
@@ -2052,8 +2221,8 @@ export class Character {
     const kk = 1 - Math.exp(-4.5 * tempo * delta);
     // Затягивается — голова прямо (не смотрит в карты и на стол): иначе лицо наклонилось бы к руке с сигарой.
     const smoking = !!this.cigar && this.cigar.phase > 0.3 && this.cigar.phase < CIGAR_SMOKE.chest + 0.4;
-    const gazeDown = smoking ? 0 : mind.gaze.kind === 'cards' ? 0.42 : mind.gaze.kind === 'table' ? 0.26 : 0;
-    this.lean.torso += (look.lean - mind.leanBack * 0.12 - this.lean.torso) * kk;
+    const gazeDown = smoking ? 0 : mind.gaze.kind === 'cards' ? (this.poker ? 0.55 : 0.42) : mind.gaze.kind === 'table' ? 0.26 : 0;
+    this.lean.torso += (look.lean + (this.poker && !this.empty && !this.activity ? POKER.lean : 0) - mind.leanBack * 0.12 - this.lean.torso) * kk;
     this.lean.head += ((smoking ? 0 : look.headDown) + gazeDown + (this.activity ? WORK_HEAD[this.activity] : 0) - this.lean.head) * kk;
     this.lean.tilt += (look.headTilt - this.lean.tilt) * kk;
 
@@ -2067,7 +2236,7 @@ export class Character {
     const head = this.joint('M_head');
     const headRest = this.rest.get('M_head') ?? new THREE.Euler();
     // Свои карты — в руке сбоку: голова чуть поворачивается к ней; стол и дело — прямо перед собой.
-    const cardsYaw = this.fanSide === 'R' ? 0.12 : -0.12;
+    const cardsYaw = this.poker ? 0 : this.fanSide === 'R' ? 0.12 : -0.12;
     // Затягивается — голова прямо, чуть к руке с сигарой: иначе, глядя на соседа, он не донёс бы её до рта.
     const yaw = smoking
       ? this.cigar!.side === 'R' ? -0.1 : 0.1
@@ -2110,8 +2279,10 @@ export class Character {
     // Рука тянется и возвращается с плавным разгоном и торможением (за ~0.45 с и ~0.6 с), без рывка в первом кадре.
     this.reachLinear = THREE.MathUtils.clamp(this.reachLinear + (this.reachWant ? delta / 0.45 : -delta / 0.6), 0, 1);
     this.reachWeight = smoothstep(this.reachLinear);
-    if (this.reachWeight > 0.005) this.solveReach(this.reachSide, this.reachTarget, this.reachWeight);
+    if (this.reachWeight > 0.005) this.solveReach(this.reachSide, this.reachTarget, this.reachWeight, this.reachTurn);
     else this.reachWeight = 0;
+    this.holdPoker(this.fanSide, delta, mind.gaze.kind === 'cards' && !smoking);
+    this.holdFan(this.fanSide, delta);
     this.holdCigar();
   }
 }

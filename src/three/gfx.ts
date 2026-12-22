@@ -14,11 +14,11 @@ export type Quality = 'high' | 'medium' | 'low';
  */
 export const QUALITY: Record<
   Quality,
-  { maxRatio: number; crispRatio: number; directRatio: number; samples: number; bloom: boolean; vignette: boolean; shadowMap: number; effects: boolean }
+  { maxRatio: number; crispRatio: number; directRatio: number; samples: number; bloom: boolean; shadowMap: number; effects: boolean }
 > = {
-  high: { maxRatio: 2, crispRatio: 2.5, directRatio: 2, samples: 4, bloom: true, vignette: true, shadowMap: 2048, effects: true },
-  medium: { maxRatio: 1.1, crispRatio: 2, directRatio: 1.5, samples: 2, bloom: false, vignette: true, shadowMap: 1024, effects: true },
-  low: { maxRatio: 0.8, crispRatio: 1.25, directRatio: 1.1, samples: 0, bloom: false, vignette: false, shadowMap: 0, effects: false },
+  high: { maxRatio: 2, crispRatio: 2.5, directRatio: 2, samples: 4, bloom: true, shadowMap: 2048, effects: true },
+  medium: { maxRatio: 1.1, crispRatio: 2, directRatio: 1.5, samples: 2, bloom: false, shadowMap: 1024, effects: true },
+  low: { maxRatio: 0.8, crispRatio: 1.25, directRatio: 1.1, samples: 0, bloom: false, shadowMap: 0, effects: false },
 };
 
 /** Настройки картинки. Позже их можно будет менять в меню. */

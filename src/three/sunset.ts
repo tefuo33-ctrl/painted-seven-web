@@ -76,10 +76,11 @@ const ROOM_GROUND = new THREE.Color(0x4a3028);
 const LIGHTING: Record<Sky, { sunDirection: THREE.Vector3; sunColor: THREE.Color; sunStrength: number; ambient: THREE.Color; skyTop: THREE.Color; skyGround: THREE.Color; loadingSky: THREE.Color }> = {
   sunset: {
     sunDirection: new THREE.Vector3(0, 65.5, -3500).normalize(),
-    sunColor: new THREE.Color(0.99, 0.5475, 0.25875),
-    sunStrength: 1,
-    ambient: ROOM_AMBIENT,
-    skyTop: ROOM_TOP,
+    // Не прямое солнце, а розово-оранжевое свечение неба: слабее и розовее.
+    sunColor: new THREE.Color(0.98, 0.42, 0.36),
+    sunStrength: 0.5,
+    ambient: new THREE.Color(0x7c5a58),
+    skyTop: new THREE.Color(0xffc8c0),
     skyGround: ROOM_GROUND,
     loadingSky: new THREE.Color('#5a2f55'),
   },
@@ -123,6 +124,9 @@ function bakedMaterial(): THREE.MeshBasicMaterial {
   return material;
 }
 
+/** Оттенок запечённого света зала: на закате камень розовее и не такой яркий, ночью — как запечён. */
+const HALL_TINT: Record<Sky, THREE.Color> = { sunset: new THREE.Color(0.86, 0.74, 0.86), night: new THREE.Color(1, 1, 1) };
+
 function buildHall(model: THREE.Object3D): Hall {
   const material = bakedMaterial();
   const sets: { geometry: THREE.BufferGeometry; colors: Record<Sky, THREE.BufferAttribute | THREE.InterleavedBufferAttribute> }[] = [];
@@ -140,6 +144,7 @@ function buildHall(model: THREE.Object3D): Hall {
   return {
     group: root.outer,
     setSky(sky) {
+      material.color.copy(HALL_TINT[sky]);
       for (const { geometry, colors } of sets) geometry.setAttribute('color', colors[sky]);
     },
   };
@@ -151,18 +156,35 @@ const GLOW_MATERIALS: { sky?: THREE.MeshBasicMaterial; glow?: THREE.MeshBasicMat
 /** Материалы панорамы: картинка без освещения (по одному на картинку). */
 const PANORAMA_MATERIALS = new Map<string, THREE.MeshBasicMaterial>();
 
+/**
+ * Закат мягче: жёлтое солнце и его дорожка на воде — розово-персиковые и не такие яркие, небо чуть розовее.
+ * Окна города тоже теплеют, фиолетовая вода и горы почти не меняются.
+ */
+function softenSun(material: THREE.MeshBasicMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      float glare = smoothstep(0.22, 0.6, diffuseColor.g) * smoothstep(0.5, 0.8, diffuseColor.r);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.37, 0.25), glare * 0.9);
+      diffuseColor.rgb *= vec3(0.94, 0.95, 1.06);`,
+    );
+  };
+}
+
 function prepare(model: THREE.Object3D): void {
   model.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
     const material = mesh.material as THREE.MeshStandardMaterial;
     if (material.name.startsWith('Pano_')) {
-      // Панорама — готовая картинка: без света, тумана и тонирования, видна изнутри.
+      // Панорама — готовая картинка: без света и тумана, видна изнутри. Цветокоррекция — общая со всей сценой.
       // Запасной куб (Pano_<время>_b…) — за полосами: рисуется первым.
       let basic = PANORAMA_MATERIALS.get(material.uuid);
       if (!basic) {
         if (material.map) material.map.colorSpace = THREE.SRGBColorSpace;
-        basic = new THREE.MeshBasicMaterial({ map: material.map, toneMapped: false, depthWrite: false, fog: false, side: THREE.DoubleSide });
+        basic = new THREE.MeshBasicMaterial({ map: material.map, depthWrite: false, fog: false, side: THREE.DoubleSide });
+        if (/sunset/i.test(material.name)) softenSun(basic);
         PANORAMA_MATERIALS.set(material.uuid, basic);
       }
       mesh.material = basic;

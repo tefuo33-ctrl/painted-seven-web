@@ -32,8 +32,22 @@ const REST_PARTS: Partial<Record<ItemId, { node: string; at: [number, number, nu
     { node: 'Cigar_Lighter_Body', at: [0.06, 0.036, 0.058], scale: 0.72 },
   ],
 };
-/** Плоские предметы чуть наклонены к игроку, иначе с его места они — тонкая полоска. */
-const LEAN: Partial<Record<ItemId, number>> = { ITEM_BLINDFOLD: 0.7, ITEM_MONOCLE: 0.5 };
+/** Плоские предметы чуть наклонены к игроку, иначе с его места они — тонкая полоска. Очки лежат стёклами вниз, дужки сложены сверху. */
+const LEAN: Partial<Record<ItemId, number>> = { ITEM_BLINDFOLD: -Math.PI / 2, ITEM_MONOCLE: 0.5, ITEM_PINK_GLASSES: 1.72 };
+/**
+ * На столе предметы сложены (просьба Тима): у очков дужки крест-накрест, у повязки крылья подвёрнуты на середину.
+ * Часть → поворот вокруг вертикали модели, затем в плоскости предмета (`cross`), и сдвиг от своего места (м).
+ */
+const FOLDED: Partial<Record<ItemId, Record<string, { turn: number; cross?: number; shift: [number, number, number] }>>> = {
+  ITEM_PINK_GLASSES: {
+    PinkGlasses_Temple_Left: { turn: Math.PI / 2, cross: 0.2, shift: [0, 0, -0.004] },
+    PinkGlasses_Temple_Right: { turn: -Math.PI / 2, cross: -0.2, shift: [0, 0, -0.016] },
+  },
+  ITEM_BLINDFOLD: {
+    Blindfold_Left_Wing: { turn: Math.PI, shift: [0, 0, 0.031] },
+    Blindfold_Right_Wing: { turn: Math.PI, shift: [0, 0, 0.031] },
+  },
+};
 const APPEAR = 0.45;
 const LEAVE = 0.3;
 
@@ -64,6 +78,12 @@ function template(item: ItemId): Promise<THREE.Group | null> {
         const mixer = new THREE.AnimationMixer(model);
         mixer.clipAction(clip).play();
         mixer.update(0);
+      }
+      for (const [name, fold] of Object.entries(FOLDED[item] ?? {})) {
+        const node = model.getObjectByName(name);
+        if (!node) continue;
+        node.quaternion.setFromEuler(new THREE.Euler(0, fold.turn, 0)).premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, fold.cross ?? 0)));
+        node.position.add(new THREE.Vector3(...fold.shift));
       }
       model.updateMatrixWorld(true);
       const moved = new Map<THREE.Object3D, THREE.Matrix4>();

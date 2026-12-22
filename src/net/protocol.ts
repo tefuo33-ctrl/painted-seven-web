@@ -93,7 +93,7 @@ export function viewFor(game: GameState, me: number): GameState {
     turn: seatOf(game.turn),
     // Свои карты видны всегда, кроме повязки (до своего заказа): тогда и свои — заглушки.
     hands: rotate(game.hands, me).map((hand, seat) => (seat === 0 && !isBlindfolded(game, me) ? hand.slice() : hand.map(() => HIDDEN_CARD))),
-    // Заказ под конвертом другим не виден до первой карты раунда (и пасы подряд его бы выдали).
+    // Заказ под конвертом другим не виден до конца раунда (и пасы подряд его бы выдали).
     bids: rotate(game.bids.map((bid, p) => (p !== me && isBidHidden(game, p) ? null : bid)), me),
     taken: rotate(game.taken, me),
     passStreak: rotate(game.passStreak.map((streak, p) => (p !== me && isBidHidden(game, p) ? 0 : streak)), me),
@@ -134,6 +134,13 @@ function itemsView(game: GameState, me: number, seatOf: (player: number) => numb
     blindfold: turn(items.blindfold),
     press: turn(items.press),
     envelope: turn(items.envelope),
+    // Кто какой предмет применил и на кого — видят все; куда повернёт сигара, — только сам игрок.
+    waiting: (items.waiting ?? []).map(({ player, item, target, option }) => ({
+      player: seatOf(player),
+      item,
+      ...(target === undefined ? {} : { target: seatOf(target) }),
+      ...(option === undefined || player !== me ? {} : { option }),
+    })),
     reveals,
     log: items.log.map((entry) => ({ ...entry, player: seatOf(entry.player), ...(entry.target === undefined ? {} : { target: seatOf(entry.target) }) })),
     seq: items.seq,

@@ -20,6 +20,7 @@ import {
   SUITS,
   allowedBids,
   createDeck,
+  isBidHidden,
   isBlindfolded,
   isPressed,
   currentRound,
@@ -297,6 +298,10 @@ function sampleWorld(state: GameState, player: number, random: Random): GameStat
     if (dealerHolds && other === state.dealer && size > 0) hand.push(state.trumpCard!);
     while (hand.length < size && pool.length > 0) hand.push(pool.pop()!);
     world.hands[other] = hand;
+    // Заказ под конвертом бот не подсматривает: прикидывает его по взяткам и этой случайной руке.
+    if (world.bids[other] !== null && isBidHidden(state, other)) {
+      world.bids[other] = Math.min(round.cards, world.taken[other] + Math.max(0, Math.round(handStrength(hand, world.trump))));
+    }
   }
   return world;
 }
@@ -416,7 +421,7 @@ export function chooseBid(state: GameState, player: number, level?: BotLevel, ra
   if (!state.dealt || isBlindfolded(state, player)) {
     let wanted = round.cards / playerCount(state);
     if (depth === 'hard' || depth === 'expert') {
-      const placed = state.bids.filter((b): b is number => b !== null);
+      const placed = state.bids.filter((b, p): b is number => b !== null && !isBidHidden(state, p));
       const left = playerCount(state) - placed.length;
       const sum = placed.reduce((a, b) => a + b, 0);
       wanted = Math.max(0, (round.cards - sum) / Math.max(1, left)) * 0.85;

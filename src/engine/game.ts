@@ -7,7 +7,7 @@
 
 import { type Card, type Suit, SUITS, createDeck, isJoker, sameCard } from './cards';
 import { type Rng, deal, randomInt, shuffle } from './deck';
-import { type ItemsState, awardRoundItems, dealtItems, isPressed, itemsOf, startRoundItems } from './items';
+import { type ItemsState, awardRoundItems, dealtItems, isPressed, itemsOf, releaseWaiting, startRoundItems } from './items';
 import {
   type RoundSpec,
   MIN_PLAYERS,
@@ -217,6 +217,7 @@ function startRound(state: GameState): void {
   // В «Тёмной» сначала заказ, потом раздача.
   state.phase = bidsBeforeDeal(round.mode) ? 'bidding' : 'deal';
   newTurn(state, state.phase === 'bidding' ? firstBidder(state) : firstPlayer(state));
+  releaseWaiting(state);
 }
 
 /** Раздача: колода тасуется, карты раздаются по одной по часовой стрелке. */
@@ -242,6 +243,7 @@ export function dealCards(state: GameState): void {
   const needBids = hasBidding(round.mode) && state.bids.some((b) => b === null);
   state.phase = needBids ? 'bidding' : 'playing';
   newTurn(state, needBids ? firstBidder(state) : firstPlayer(state));
+  releaseWaiting(state); // предметы, которые ждали карт или козыря
 }
 
 /** Почему заказ запрещён: 'sum' — сумма заказов сравнялась бы с числом взяток, 'pass' — третий пас подряд. */
@@ -288,6 +290,7 @@ export function placeBid(state: GameState, player: number, bid: number): void {
   if (state.bids.every((b) => b !== null)) {
     state.phase = state.dealt ? 'playing' : 'deal';
     newTurn(state, firstPlayer(state));
+    releaseWaiting(state); // виски и сигара, применённые до заказов
   } else {
     newTurn(state, next(state, player));
   }

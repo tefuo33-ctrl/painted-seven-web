@@ -28,6 +28,8 @@ export interface Location {
   update(time: number): void;
   /** Сменить время суток за окнами (закат / ночь) и свет под него; «?sky=» в адресе важнее. */
   setSky(sky: Sky): void;
+  /** Что сейчас за окнами. */
+  sky(): Sky;
 }
 
 /**
@@ -149,6 +151,7 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
   return {
     group,
     ready,
+    sky: () => sky,
     setSky(next) {
       const wanted = URL_SKY ?? next;
       if (wanted === sky) return;

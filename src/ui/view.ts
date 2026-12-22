@@ -331,23 +331,28 @@ function lobbyHtml(ui: UiState): string {
     </div></div>`;
   }
 
+  // Стол сверху: у каждого места своя постоянная ячейка (номер места в комнате, а не «я всегда первый»), поэтому видно,
+  // кто куда пересел. Все ячейки одного размера — окно не меняет высоту, когда кто-то входит или выходит.
+  const total = online.seats.length;
   const seats = online.seats
-    .map((seat, index) => {
-      // Свободное место: можно пересесть (номер места за столом — от моего, по кругу).
+    .map((_, slot) => {
+      const index = (slot - online.slot + total) % total;
+      const seat = online.seats[index];
+      const place = `<span class="seat-number">${slot + 1}</span>`;
       if (!seat) {
         const sit = online.started
-          ? ''
-          : ` <button class="btn small" data-action="sit" data-value="${(online.slot + index) % 4}">${t('lobby.sitHere')}</button>`;
-        return `<li class="seat-free">${t('lobby.free')}${sit}</li>`;
+          ? `<span class="seat-name">${t('lobby.free')}</span>`
+          : `<button class="btn small" data-action="sit" data-value="${slot}">${t('lobby.sitHere')}</button>`;
+        return `<li class="seat-tile seat-free" data-slot="${slot}">${place}${sit}</li>`;
       }
-      const you = index === 0 ? ` <span class="badge">${t('common.youBadge')}</span>` : '';
-      const bot = seat.bot ? ` <span class="badge dim">${t('lobby.bot')}</span>` : '';
-      const off = seat.connected ? '' : ` (${t('lobby.offline')})`;
-      return `<li>${escapeHtml(localName(seat.name))}${you}${bot}${off}</li>`;
+      const note = index === 0 ? t('common.youBadge') : !seat.connected ? t('lobby.offline') : seat.bot ? t('lobby.bot') : '';
+      return `<li class="seat-tile${index === 0 ? ' mine' : ''}" data-slot="${slot}">${place}<span class="seat-name">${escapeHtml(localName(seat.name))}</span><span class="seat-note">${note}</span></li>`;
     })
     .join('');
   const humans = online.seats.filter((seat) => seat && !seat.bot).length;
-  const sitRandom = !online.started && online.freeSeats > 0 ? `<button class="btn small" data-action="sit-random">${t('lobby.sitRandom')}</button>` : '';
+  /** Строка, которая сейчас не нужна: место за ней остаётся, чтобы окно не прыгало. */
+  const keep = (html: string, shown: boolean) => `<div class="lobby-line"${shown ? '' : ' style="visibility:hidden" aria-hidden="true"'}>${html}</div>`;
+  const sitRandom = keep(`<button class="btn small" data-action="sit-random">${t('lobby.sitRandom')}</button>`, !online.started && online.freeSeats > 0);
   const link = `${location.origin}${location.pathname}?room=${online.code}`;
   // Сложность ботов выбирает создатель комнаты; остальные её видят.
   const level = online.host
@@ -357,24 +362,21 @@ function lobbyHtml(ui: UiState): string {
   const minBots = Math.max(0, 2 - humans);
   const botOptions: [string, string][] = [];
   for (let n = minBots; n <= online.freeSeats; n++) botOptions.push([String(n), String(n)]);
-  const botCount = online.host && online.freeSeats > 0
-    ? selectHtml('data-room-bots', t('lobby.botCount'), botOptions, String(online.bots))
-    : '';
+  const botCount = online.host ? keep(selectHtml('data-room-bots', t('lobby.botCount'), botOptions, String(online.bots)), online.freeSeats > 0) : '';
   const start = online.host
     ? `<button class="btn primary" data-action="start-room">${t('lobby.start')}</button>`
     : `<p class="hint">${t('lobby.waitHost')}</p>`;
-  return `<div class="menu"><div class="menu-card">
+  return `<div class="menu"><div class="menu-card lobby-room">
     <h1>${t('lobby.room')}</h1>
     <p class="room-code">${online.code}</p>
     <div class="join-row">
       <input type="text" readonly value="${link}" data-room-link>
       <button class="btn" data-action="copy-link">${ui.linkCopied ? t('lobby.copied') : t('lobby.copy')}</button>
     </div>
-    <ol class="seat-list">${seats}</ol>
+    <ol class="seat-table">${seats}</ol>
     ${sitRandom}
     <p class="hint">${t('lobby.players', { humans, bots: online.bots })}</p>
-    ${botCount}
-    ${online.bots > 0 ? level : ''}
+    <div class="lobby-bots">${botCount}${keep(level, online.bots > 0)}</div>
     ${error}
     ${start}
     ${back}
@@ -449,7 +451,7 @@ export const REVEAL_DELAY = { ITEM_MONOCLE: 3600, ITEM_PINK_GLASSES: 1600, ITEM_
  * Больше всех — подсвечено; при равенстве подсвечены все.
  */
 function plateTrumpsHtml(ui: UiState, game: GameState, player: number): string {
-  if (performance.now() < (ui.revealAt ?? 0)) return '';
+  if (ui.dealing || performance.now() < (ui.revealAt ?? 0)) return '';
   const reveal = [...(game.items?.reveals ?? [])].reverse().find((r) => r.item === 'ITEM_PINK_GLASSES');
   if (!reveal || reveal.item !== 'ITEM_PINK_GLASSES') return '';
   const count = reveal.counts[player];
@@ -494,7 +496,7 @@ function isPlayed(game: GameState, card: { suit: Suit; rank: number }): boolean 
  * и «7♠ здесь». Карту сыграли — значок уходит: это уже не секрет.
  */
 function plateSecretsHtml(ui: UiState, game: GameState, player: number): string {
-  if (performance.now() < (ui.revealAt ?? 0)) return '';
+  if (ui.dealing || performance.now() < (ui.revealAt ?? 0)) return '';
   const parts = (game.items?.reveals ?? []).flatMap((reveal) => {
     if (reveal.item === 'ITEM_MONOCLE' && reveal.target === player && !isPlayed(game, reveal.card)) {
       return [`<span class="plate-secret" title="${t('item.ITEM_MONOCLE')}"><img class="secret-card" src="${cardImage(reveal.card)}" alt="">${rankLetter(reveal.card.rank)}${suitHtml(reveal.card.suit)}</span>`];
@@ -528,6 +530,7 @@ function itemBadgesHtml(game: GameState, player: number): string {
   const seven = `7<span class="white-suit">${suitIconSvg('spades')}</span><b>×</b>`;
   const over = game.phase === 'roundEnd' || game.phase === 'gameOver';
   if (items.press[player] && !over && !isPlayed(game, { suit: 'spades', rank: 7 })) badge('ITEM_CARD_PRESS', ' press', seven);
+  for (const wait of items.waiting ?? []) if (wait.player === player) badge(wait.item, ' pending', `${picture(wait.item, '✦')}<small>${t('item.waits')}</small>`);
   if (items.pendingPress[player]) badge('ITEM_CARD_PRESS', ' press pending', seven + next);
   return badges.length ? `<span class="item-badges">${badges.join('')}</span>` : '';
 }
