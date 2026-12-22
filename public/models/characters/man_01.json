@@ -403,10 +403,8 @@
     "M_man01_shirt__head",
     "M_man01_shirt__upperarm_L",
     "M_man01_shirt__forearm_L",
-    "M_man01_shirt__hand_L",
     "M_man01_shirt__upperarm_R",
-    "M_man01_shirt__forearm_R",
-    "M_man01_shirt__hand_R"
+    "M_man01_shirt__forearm_R"
    ],
    "default": true,
    "tint": []
@@ -424,7 +422,9 @@
    "objects": [
     "M_man01_collar__torso",
     "M_man01_collar__forearm_L",
-    "M_man01_collar__forearm_R"
+    "M_man01_collar__hand_L",
+    "M_man01_collar__forearm_R",
+    "M_man01_collar__hand_R"
    ],
    "default": true,
    "tint": []
@@ -567,10 +567,10 @@
   "arms": [
    "M_man01_collar__forearm_L",
    "M_man01_collar__forearm_R",
+   "M_man01_collar__hand_L",
+   "M_man01_collar__hand_R",
    "M_man01_shirt__forearm_L",
    "M_man01_shirt__forearm_R",
-   "M_man01_shirt__hand_L",
-   "M_man01_shirt__hand_R",
    "M_man01_shirt__upperarm_L",
    "M_man01_shirt__upperarm_R",
    "M_man01_skin__finger1_L",
@@ -655,7 +655,7 @@
   "balanced": {
    "file": "man_01.glb",
    "voxel_m": 0.01,
-   "voxels": 161183,
+   "voxels": 167277,
    "metrics": {
     "note": "ручная модель по кубику"
    }
