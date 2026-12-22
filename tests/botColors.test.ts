@@ -4,7 +4,8 @@ import {
   BOT_SKIN_DARK,
   BOT_SKIN_LIGHT,
   GIRL_MODEL,
-  BOT_LOOKS,
+  LOOKS,
+  botTable,
   MALE_MODEL,
   botColors,
   botSkin,
@@ -31,8 +32,8 @@ describe('Цвета ботов', () => {
     const random = seeded(7);
     let darkCount = 0;
     for (let i = 0; i < 1000; i++) {
-      const skin = botSkin(random);
-      const color = skin.colors!.skin;
+      // Модели, у которых кожа перекрашивается (у остальных цвета свои, менять нечего).
+      const color = botColors(i % 2 ? MALE_MODEL : GIRL_MODEL, random).skin;
       expect(light.has(color) || dark.has(color)).toBe(true);
       if (dark.has(color)) darkCount++;
       // Кожа: красный ≥ зелёного ≥ синего — не зелёная, не синяя, не фиолетовая.
@@ -64,8 +65,15 @@ describe('Цвета ботов', () => {
     }
   });
 
-  it('персонажей, у которых очки не отличат бота, ботам не дают', () => {
-    expect(BOT_LOOKS.map((look) => look.model)).toEqual([MALE_MODEL, GIRL_MODEL]);
+  it('за столом три разных бота, и ботом бывает любой персонаж', () => {
+    const random = seeded(5);
+    const seen = new Set<string | undefined>();
+    for (let i = 0; i < 50; i++) {
+      const models = botTable(3, random).map((skin) => skin.model);
+      expect(new Set(models).size).toBe(3);
+      models.forEach((model) => seen.add(model));
+    }
+    expect(seen).toEqual(new Set(LOOKS.map((look) => look.model)));
     for (const model of ['man_01', 'man_03']) {
       expect(sanitizeSkin(lookSkin(model))).toMatchObject({ model, character: model, gender: 'male' });
     }
@@ -74,7 +82,7 @@ describe('Цвета ботов', () => {
   it('боты бывают и мужчинами, и девушками', () => {
     const random = seeded(3);
     const models = new Set(Array.from({ length: 100 }, () => botSkin(random).model));
-    expect(models).toEqual(new Set(BOT_LOOKS.map((look) => look.model)));
+    expect(models).toEqual(new Set(LOOKS.map((look) => look.model)));
   });
 
   it('игрок по-прежнему может выбрать любой цвет (зелёная кожа, синие волосы)', () => {

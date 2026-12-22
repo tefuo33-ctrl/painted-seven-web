@@ -40,13 +40,8 @@ export interface Look {
   gender: Gender;
   /** Название в гардеробе (ключ перевода). */
   name: 'wardrobe.male' | 'wardrobe.female' | 'wardrobe.man1' | 'wardrobe.man3';
-  /** Очки — часть самого персонажа: надеты всегда, и у игрока. */
-  ownGlasses?: boolean;
-  /**
-   * Ботам эту внешность не даём: очки за столом значат «это бот», а здесь они либо надеты всегда,
-   * либо их нет в модели — бота от игрока было бы не отличить.
-   */
-  playerOnly?: boolean;
+  /** Свои очки персонажа (вещь модели): у игрока надеты всегда, у бота вместо них — тёмные, знак бота. */
+  ownGlasses?: string;
   keys: ColorKey[];
   defaults: Partial<Record<ColorKey, number>>;
 }
@@ -72,12 +67,9 @@ export const LOOKS: Look[] = [
     defaults: { skin: 0xe8b48c, hair: 0xbe8834, top: 0xece5de, skirt: 0xceb876, shoes: 0x0f0e0b, socks: 0xf0eae3, eyes: 0x60c0ba },
   },
   // Цвета у этих двоих в самой модели (материалов Vox_Tint_* нет) — перекрашивать нечего.
-  { model: 'man_01', character: 'man_01', gender: 'male', name: 'wardrobe.man1', playerOnly: true, keys: [], defaults: {} },
-  { model: 'man_03', character: 'man_03', gender: 'male', name: 'wardrobe.man3', ownGlasses: true, playerOnly: true, keys: [], defaults: {} },
+  { model: 'man_01', character: 'man_01', gender: 'male', name: 'wardrobe.man1', keys: [], defaults: {} },
+  { model: 'man_03', character: 'man_03', gender: 'male', name: 'wardrobe.man3', ownGlasses: 'man03_glasses', keys: [], defaults: {} },
 ];
-
-/** Внешности для ботов. */
-export const BOT_LOOKS: Look[] = LOOKS.filter((look) => !look.playerOnly);
 
 export function lookOf(model: string | undefined): Look {
   return LOOKS.find((look) => look.model === model) ?? LOOKS[0];
@@ -288,9 +280,19 @@ export function botColors(model: string, random: () => number = Math.random): Re
   return Object.fromEntries(Object.entries(colors).filter(([key]) => look.keys.includes(key as ColorKey)));
 }
 
-/** Внешность бота: мужчина или девушка (случайно) с цветами бота. */
+/** Внешности `count` ботов за одним столом: любые персонажи, по возможности разные. */
+export function botTable(count: number, random: () => number = Math.random): Skin[] {
+  const left: Look[] = [];
+  return Array.from({ length: count }, () => {
+    if (left.length === 0) left.push(...LOOKS);
+    const [look] = left.splice(Math.floor(random() * left.length) % left.length, 1);
+    return lookSkin(look.model, botColors(look.model, random));
+  });
+}
+
+/** Внешность бота: любой персонаж (случайно) с цветами бота. */
 export function botSkin(random: () => number = Math.random): Skin {
-  const look = BOT_LOOKS[Math.floor(random() * BOT_LOOKS.length) % BOT_LOOKS.length];
+  const look = any(LOOKS, random);
   return lookSkin(look.model, botColors(look.model, random));
 }
 

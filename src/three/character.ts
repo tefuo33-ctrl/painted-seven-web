@@ -595,8 +595,12 @@ function outfitModel(loaded: Template, skin: Skin, seated: boolean): THREE.Objec
   return scene;
 }
 
-/** Как мужские очки сидят на модели без своих (девушка): ширина, высота глаз и передняя сторона в системе головы (м). */
-const BOT_GLASSES: Record<string, { width: number; y: number; front: number }> = { young_woman_cubes: { width: 0.262, y: 0.158, front: 0.158 } };
+/** Как тёмные очки бота сидят на модели, где их нет: ширина, высота глаз и передняя сторона в системе головы (м). */
+const BOT_GLASSES: Record<string, { width: number; y: number; front: number }> = {
+  young_woman_cubes: { width: 0.262, y: 0.158, front: 0.158 },
+  man_01: { width: 0.31, y: 0.193, front: 0.228 },
+  man_03: { width: 0.325, y: 0.17, front: 0.205 },
+};
 const GLASSES_NODE = 'M_glasses_sunglasses__head';
 
 /** Те же очки, что у мужчины, уменьшенные под лицо этой модели. */
@@ -639,12 +643,12 @@ function assembleOutfit(loaded: Template, skin: Skin, seated: boolean): THREE.Ob
   // Вещи для другой позы снимаем (за столом — юбка «сидя», в гардеробе — «стоя»).
   for (const [item, pose] of Object.entries(loaded.posed)) if (pose !== (seated ? 'seated' : 'standing')) wear.delete(item);
   if (!preset && outfit.tie !== null) wear.add('tie');
-  // Очки носят только боты (skin.glasses ставит app.ts) — кроме персонажей, у которых очки свои.
+  // Тёмные очки — знак бота (skin.glasses ставит app.ts), они у любого бота. У игрока остаются только
+  // свои очки персонажа, если они есть.
   const look = lookOf(loaded.model);
-  if (look.model === loaded.model && look.ownGlasses) {
-    // свои очки — в наборе вещей персонажа, вторые не надеваем
-  } else if (skin.glasses) wear.add('glasses_sunglasses');
-  else for (const item of [...wear]) if (item.includes('glasses')) wear.delete(item);
+  const own = look.model === loaded.model ? look.ownGlasses : undefined;
+  for (const item of [...wear]) if (item.includes('glasses') && (skin.glasses || item !== own)) wear.delete(item);
+  if (skin.glasses) wear.add('glasses_sunglasses');
   const scene = loaded.scene.clone(true);
   scene.traverse((object) => {
     // Вещи называются M_<вещь>__<часть>; лица (эмоции) переключаются отдельно.

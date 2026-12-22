@@ -41,7 +41,7 @@ import type { ServerMessage } from '../net/protocol';
 import { DEAL_TIMING, dealSpread } from '../shared/dealTiming';
 import { pickBotNames } from '../shared/names';
 import { repaintCardAtlas } from '../three/cardAtlas';
-import { type Skin, DEFAULT_SKIN, GIRL_MODEL, MALE_MODEL, botColors, lookOf, lookSkin, sanitizeSkin, skinAt, skinKey } from '../three/character';
+import { type Skin, DEFAULT_SKIN, botTable, lookOf, sanitizeSkin, skinAt, skinKey } from '../three/character';
 import type { Shot, ShotName } from '../three/cameraDirector';
 import { gfx, saveGfx } from '../three/gfx';
 import { Players, type ShuffleStyle } from '../three/players';
@@ -83,11 +83,6 @@ const SETTINGS_KEY = 'painted-seven-settings-v3';
 
 // Паузы, чтобы человек успевал следить за игрой (в миллисекундах).
 const BOT_DELAY = 800;
-/**
- * Модели ботов по порядку (игроки 1, 2, 3): игрок 2 сидит напротив меня — там новую модель лучше всего
- * видно. undefined — модель по умолчанию (purple_suit). Женской модели — женское имя.
- */
-const BOT_MODELS: string[] = [MALE_MODEL, GIRL_MODEL, MALE_MODEL];
 const TRICK_DELAY = 1500;
 
 function load<T>(key: string): T | null {
@@ -1259,15 +1254,15 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     switch (action) {
       case 'start': {
         // С каждой новой игрой у ботов новые имена и внешность; имя соответствует полу персонажа.
-        const genders = BOT_MODELS.map((model) => lookOf(model).gender);
+        // Боты — любые персонажи, разные за одним столом. Цвета в каждой игре новые, но только из палитр
+        // ботов; хранятся во внешности за столом, поэтому до конца партии не меняются.
+        const botSkins = botTable(3);
+        const genders = botSkins.map((skin) => skin.gender);
         const myName = displayName(ui.profile);
         const names = pickBotNames(genders, [myName]);
         // Игрока кидает на случайное место за столом: от него зависит, куда он смотрит в комнате.
         const mySeat = Math.floor(Math.random() * 4);
         const layout = [0, 1, 2, 3].map((i) => (mySeat + i) % 4);
-        // Цвета ботов — в каждой игре новые, но только из палитр ботов (естественная кожа и волосы,
-        // готовые наряды); хранятся во внешности за столом, поэтому до конца партии не меняются.
-        const botSkins = BOT_MODELS.map((model) => lookSkin(model, botColors(model)));
         startGame(createGame({ settings: ui.settings, playerNames: [ui.profile.name.trim(), ...names], layout }), [
           ui.profile.skin,
           ...botSkins,
