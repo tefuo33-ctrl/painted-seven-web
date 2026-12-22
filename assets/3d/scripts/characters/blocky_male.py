@@ -25,6 +25,10 @@
 smirk, unimpressed. Игра показывает один.
 
   blender --background --python assets/3d/scripts/characters/blocky_male.py
+
+ВНИМАНИЕ: в игре стоит сглаженная версия — голова, костюм, рубашка, галстук, брюки и туфли из
+male_smooth.py (он подменяет сетки в готовом male_base.glb, клипы сохраняются). Этот файл пишет в тот же
+male_base.glb без клипов: после него модель нужно собирать заново. male_base.blend — прежний вид.
 """
 import json
 import os
