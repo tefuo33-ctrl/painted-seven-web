@@ -137,17 +137,20 @@ const BODY_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, rough
 // Тень от персонажа считаем по задним граням: иначе на его же лице и волосах появлялись полосы («тень на себе»).
 BODY_MATERIAL.shadowSide = THREE.BackSide;
 /**
- * Самая большая яркость персонажа (0…1). Белый костюм и лицо под лампой и фонарями становились ярче
- * порога свечения картинки (bloom 0.9) и «горели» белым пятном. Яркость ограничиваем, сохраняя оттенок:
- * слишком яркий цвет целиком уменьшается до потолка, а не обрезается по каналам.
+ * Потолок яркости персонажа (0…1). Белый костюм и лицо под лампой и фонарями становились ярче порога свечения
+ * картинки (bloom 0.9) и «горели» белым пятном. Приглушаем плавно, начиная с BODY_SOFT_FROM, и сохраняя оттенок:
+ * при жёстком потолке вся светлая кожа получалась одной яркости, и нос сливался с лицом.
  */
-const BODY_MAX_LIGHT = 0.82;
+const BODY_MAX_LIGHT = 0.88;
+const BODY_SOFT_FROM = 0.55;
 BODY_MATERIAL.onBeforeCompile = (shader) => {
+  const from = BODY_SOFT_FROM.toFixed(2);
+  const room = (BODY_MAX_LIGHT - BODY_SOFT_FROM).toFixed(2);
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <opaque_fragment>',
     `{
       float peak = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);
-      if (peak > ${BODY_MAX_LIGHT.toFixed(2)}) outgoingLight *= ${BODY_MAX_LIGHT.toFixed(2)} / peak;
+      if (peak > ${from}) outgoingLight *= (${from} + ${room} * (1.0 - exp((${from} - peak) / ${room}))) / peak;
     }
     #include <opaque_fragment>`,
   );
