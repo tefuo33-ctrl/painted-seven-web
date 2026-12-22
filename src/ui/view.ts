@@ -272,7 +272,7 @@ function wardrobeHtml(ui: UiState): string {
   const colors = looks[look.model] ?? {};
   const characters = LOOKS.map(
     (item) =>
-      `<button class="btn seg ${item.model === look.model ? 'active' : ''}" data-action="look-model" data-value="${item.model}">${t(item.gender === 'female' ? 'wardrobe.female' : 'wardrobe.male')}</button>`,
+      `<button class="btn seg ${item.model === look.model ? 'active' : ''}" data-action="look-model" data-value="${item.model}">${t(item.name)}</button>`,
   ).join('');
   const pickers = look.keys
     .map((key) => {
@@ -296,9 +296,9 @@ function wardrobeHtml(ui: UiState): string {
     </label>
     <h3>${t('wardrobe.character')}</h3>
     <div class="row">${characters}</div>
-    <h3>${t('wardrobe.colors')}</h3>
+    ${look.keys.length === 0 ? '' : `<h3>${t('wardrobe.colors')}</h3>
     <div class="options">${pickers}</div>
-    <div class="row"><button class="btn" data-action="look-reset">${t('wardrobe.reset')}</button></div>
+    <div class="row"><button class="btn" data-action="look-reset">${t('wardrobe.reset')}</button></div>`}
     <p class="hint">${t('wardrobe.hint')}</p>
   </div>`;
 }

@@ -4,11 +4,12 @@ import {
   BOT_SKIN_DARK,
   BOT_SKIN_LIGHT,
   GIRL_MODEL,
-  LOOKS,
+  BOT_LOOKS,
   MALE_MODEL,
   botColors,
   botSkin,
   lookOf,
+  lookSkin,
   sanitizeSkin,
 } from '../src/shared/skin';
 
@@ -63,10 +64,15 @@ describe('Цвета ботов', () => {
     }
   });
 
+  it('персонажа со своими очками ботам не дают: очки — знак бота', () => {
+    expect(BOT_LOOKS.map((look) => look.model)).toEqual([MALE_MODEL, GIRL_MODEL]);
+    expect(sanitizeSkin(lookSkin('man_03'))).toMatchObject({ model: 'man_03', character: 'man_03', gender: 'male' });
+  });
+
   it('боты бывают и мужчинами, и девушками', () => {
     const random = seeded(3);
     const models = new Set(Array.from({ length: 100 }, () => botSkin(random).model));
-    expect(models).toEqual(new Set(LOOKS.map((look) => look.model)));
+    expect(models).toEqual(new Set(BOT_LOOKS.map((look) => look.model)));
   });
 
   it('игрок по-прежнему может выбрать любой цвет (зелёная кожа, синие волосы)', () => {

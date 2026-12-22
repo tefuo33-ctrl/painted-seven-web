@@ -610,8 +610,11 @@ function assembleOutfit(loaded: Template, skin: Skin, seated: boolean): THREE.Ob
   // Вещи для другой позы снимаем (за столом — юбка «сидя», в гардеробе — «стоя»).
   for (const [item, pose] of Object.entries(loaded.posed)) if (pose !== (seated ? 'seated' : 'standing')) wear.delete(item);
   if (!preset && outfit.tie !== null) wear.add('tie');
-  // Очки носят только боты (skin.glasses ставит app.ts).
-  if (skin.glasses) wear.add('glasses_sunglasses');
+  // Очки носят только боты (skin.glasses ставит app.ts) — кроме персонажей, у которых очки свои.
+  const look = lookOf(loaded.model);
+  if (look.model === loaded.model && look.ownGlasses) {
+    // свои очки — в наборе вещей персонажа, вторые не надеваем
+  } else if (skin.glasses) wear.add('glasses_sunglasses');
   else for (const item of [...wear]) if (item.includes('glasses')) wear.delete(item);
   const scene = loaded.scene.clone(true);
   scene.traverse((object) => {
@@ -840,6 +843,20 @@ const CIGAR_GRIPS: Record<string, CigarGrip> = {
       ['finger1', [0, 0, -1.4]],
       ['finger1b', [0, 0, -1.61]],
       ['thumb', [-0.2, 0, 0.2]],
+      ['thumbb', [0, 0, 0]],
+    ],
+  },
+  // Сигара лежит на согнутых пальцах, у ладони, большой палец прижимает её сверху. Посчитано по кубикам
+  // кисти: до ладони, пальцев и большого пальца — по полмиллиметра, внутрь ничего не заходит.
+  man_03: {
+    center: [-0.055, -0.061, 0],
+    approach: [-1, 0, 0],
+    fingers: [
+      ...['finger1', 'finger2', 'finger3', 'finger4'].flatMap((name) => [
+        [name, [0, 0, -0.46]] as const,
+        [`${name}b`, [0, 0, -1.627]] as const,
+      ]),
+      ['thumb', [0, 0, -1.6]],
       ['thumbb', [0, 0, 0]],
     ],
   },
@@ -1749,7 +1766,7 @@ export class Character {
     this.headSocket = socket;
     // Что прячем, сказано в посадке; не сказано (повязка, монокль) — свои очки: они резались бы о предмет.
     this.model.traverse((mesh) => {
-      if (!mesh.visible || !(fit.hide ? fit.hide.includes(mesh.name) : /^M_[a-z_]*glasses/.test(mesh.name))) return;
+      if (!mesh.visible || !(fit.hide ? fit.hide.includes(mesh.name) : /^M_[a-z0-9_]*glasses/.test(mesh.name))) return;
       mesh.visible = false;
       this.hiddenForHead.push(mesh);
     });

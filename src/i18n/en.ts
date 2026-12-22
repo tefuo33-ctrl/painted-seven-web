@@ -250,6 +250,7 @@ export const en: Dictionary = {
   'wardrobe.name': 'Your name',
   'wardrobe.male': 'Man',
   'wardrobe.female': 'Woman',
+  'wardrobe.man3': 'Man 3',
   'wardrobe.hint': 'Drag the character to turn him around.',
   'item.ITEM_BLINDFOLD': 'Silk blindfold',
   'item.ITEM_BLINDFOLD.about': 'Next round the opponent bids without seeing their cards.',

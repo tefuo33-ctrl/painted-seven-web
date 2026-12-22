@@ -38,6 +38,13 @@ export interface Look {
   model: string;
   character?: string;
   gender: Gender;
+  /** Название в гардеробе (ключ перевода). */
+  name: 'wardrobe.male' | 'wardrobe.female' | 'wardrobe.man3';
+  /**
+   * Очки — часть самого персонажа: надеты всегда, и у игрока. Ботам такую внешность не даём —
+   * очки у остальных значат «это бот», и отличить его было бы нельзя.
+   */
+  ownGlasses?: boolean;
   keys: ColorKey[];
   defaults: Partial<Record<ColorKey, number>>;
 }
@@ -51,16 +58,23 @@ export const LOOKS: Look[] = [
     model: MALE_MODEL,
     character: 'gentleman',
     gender: 'male',
+    name: 'wardrobe.male',
     keys: ['skin', 'hair', 'suit', 'shirt', 'tie', 'shoes'],
     defaults: { skin: 0xcc8048, hair: 0x2a1c12, suit: 0xead2a6, shirt: 0xf4f1ea, tie: 0x121214, shoes: 0x221811 },
   },
   {
     model: GIRL_MODEL,
     gender: 'female',
+    name: 'wardrobe.female',
     keys: ['skin', 'hair', 'top', 'skirt', 'shoes', 'socks', 'eyes'],
     defaults: { skin: 0xe8b48c, hair: 0xbe8834, top: 0xece5de, skirt: 0xceb876, shoes: 0x0f0e0b, socks: 0xf0eae3, eyes: 0x60c0ba },
   },
+  // Цвета у него в самой модели (материалов Vox_Tint_* нет) — перекрашивать нечего.
+  { model: 'man_03', character: 'man_03', gender: 'male', name: 'wardrobe.man3', ownGlasses: true, keys: [], defaults: {} },
 ];
+
+/** Внешности для ботов. */
+export const BOT_LOOKS: Look[] = LOOKS.filter((look) => !look.ownGlasses);
 
 export function lookOf(model: string | undefined): Look {
   return LOOKS.find((look) => look.model === model) ?? LOOKS[0];
@@ -273,7 +287,7 @@ export function botColors(model: string, random: () => number = Math.random): Re
 
 /** Внешность бота: мужчина или девушка (случайно) с цветами бота. */
 export function botSkin(random: () => number = Math.random): Skin {
-  const look = LOOKS[Math.floor(random() * LOOKS.length) % LOOKS.length];
+  const look = BOT_LOOKS[Math.floor(random() * BOT_LOOKS.length) % BOT_LOOKS.length];
   return lookSkin(look.model, botColors(look.model, random));
 }
 
