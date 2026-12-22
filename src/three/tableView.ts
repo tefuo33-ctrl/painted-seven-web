@@ -71,9 +71,11 @@ const SHUFFLE_FROM_CENTER = FELT_RADIUS - 0.25;
 /** Насколько ближе к центру стола, чем колода, лежит открытый козырь (колода его не закрывает). */
 const TRUMP_INWARD = 1.75 * TABLE_GROWTH;
 /** Круг, по которому ложатся карты взятки: центр чуть дальше от меня, чем центр стола. */
-const TRICK_CENTER_Z = -1.1 * TABLE_GROWTH;
+const TRICK_CENTER_Z = -0.9;
 /** Радиус круга взятки: каждая карта — перед тем, кто ею сходил. */
-const TRICK_RADIUS = 2.6 * TABLE_GROWTH;
+const TRICK_RADIUS = 2.05;
+/** Карты боковых соперников чуть развёрнуты к ним, но номинал остаётся лицом ко мне. */
+const TRICK_TILT = 0.2;
 /** Половина вертикального угла обзора (тангенс), при которой веер имеет «родной» размер. */
 const HAND_REFERENCE_TAN = Math.tan(THREE.MathUtils.degToRad(37.8));
 /** На каком расстоянии от глаз держится мой веер (ближе ближней плоскости камеры нельзя). */
@@ -87,8 +89,8 @@ const TRUMP_SHOW_SECONDS = 5;
  * Раздача: зона перед каждым игроком на сукне, куда ложатся его карты рубашкой вверх.
  * Ряд с нахлёстом, выровнен по направлению места. Зоны четырёх мест не пересекаются.
  */
-const ZONE_FROM_CENTER = 3.35 * TABLE_GROWTH;
-const ZONE_SPACING = 0.42;
+const ZONE_FROM_CENTER = 3.6;
+const ZONE_SPACING = 0.3;
 /**
  * Шаг между картами, лежащими стопкой (зона раздачи, собранная взятка): больше толщины карты CARD_T.
  * Раньше шаг был 0.007 при толщине 0.03 — карты проходили одна сквозь другую и мерцали
@@ -325,11 +327,11 @@ export class TableView {
     const spot = SEATS[seat];
     return {
       position: new THREE.Vector3(
-        Math.sign(spot.x) * TRICK_RADIUS,
+        Math.sign(Math.round(spot.x)) * TRICK_RADIUS,
         0.09 + order * 0.03,
-        TRICK_CENTER_Z + Math.sign(spot.z) * TRICK_RADIUS,
+        TRICK_CENTER_Z + (seat === 0 ? TRICK_RADIUS : seat === 2 ? -TRICK_RADIUS : 0),
       ),
-      quaternion: lying(spot.angle + jitter(cardLabel(card)), true),
+      quaternion: lying(-Math.sign(Math.round(spot.x)) * TRICK_TILT + jitter(cardLabel(card)) * 0.6, true),
       scale: 1.15 * TABLE_CARD, // тот же размер, что у открытого козыря рядом с колодой
     };
   }

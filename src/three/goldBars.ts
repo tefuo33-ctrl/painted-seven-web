@@ -31,7 +31,8 @@ const STAGGER = 0.13;
  */
 const STACKS: { x: number; z: number; yaw: number }[] = SEATS.map((seat, index) => {
   // У каждого — слева от него (если смотреть с его места), ближе к его краю стола.
-  const point = seatPoint(index, -STACK_LEFT, 0, STACK_FROM_CENTER);
+  // Мои — выше и левее: у самого края стола их закрывал бы веер.
+  const point = index === 0 ? new THREE.Vector3(-4.1, 0, 1.2) : seatPoint(index, -STACK_LEFT, 0, STACK_FROM_CENTER);
   // Слитки лежат длинной стороной к игроку, ряд — вдоль его края стола.
   return { x: point.x, z: point.z, yaw: seat.angle + Math.PI / 2 };
 });

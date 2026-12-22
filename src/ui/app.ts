@@ -47,7 +47,7 @@ import { gfx, saveGfx } from '../three/gfx';
 import { Players, type ShuffleStyle } from '../three/players';
 import { Card3D } from '../three/card3d';
 import type { Stage } from '../three/stage';
-import { FELT_RADIUS, SEATS } from '../three/table';
+import { FELT_RADIUS, SEATS, TABLE_RADIUS } from '../three/table';
 import { roomSeatOf, seatOfPlayer, tableStateFromGame } from '../three/tableState';
 import { TableView } from '../three/tableView';
 import { TurnMarker } from '../three/turnMarker';
@@ -760,7 +760,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   function handsShot(seat: number): Shot {
     const spot = SEATS[seat];
     const length = Math.hypot(spot.x, spot.z);
-    const focus = new THREE.Vector3((spot.x / length) * 7.6, 1.6, (spot.z / length) * 7.6);
+    const focus = new THREE.Vector3((spot.x / length) * TABLE_RADIUS * 0.81, 1.6, (spot.z / length) * TABLE_RADIUS * 0.81);
     return { elevation: 36 * (Math.PI / 180), azimuth: Math.atan2(-spot.x, -spot.z), frameRadius: 4.8, fov: 38, center: focus };
   }
 

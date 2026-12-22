@@ -11,7 +11,7 @@ const BEAM_TOP = 19;
 const BEAM_TOP_RADIUS = 0.9;
 const BEAM_BOTTOM_RADIUS = 3.1;
 /** Где на сукне пятно: у края стола перед игроком (столько единиц от центра стола к нему). */
-const SPOT_FROM_CENTER = 5.2;
+const SPOT_FROM_CENTER = 3.7;
 
 /** Мягкий радиальный градиент для пятна: яркий центр, плавный спад к краю. */
 function spotTexture(): THREE.CanvasTexture {

@@ -2147,3 +2147,85 @@ button.item-slot:disabled img {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
+
+/* Подсказка хода — вверху под козырем на любом экране: над рукой она ложилась на карты взятки. */
+.topbar {
+  grid-template-areas:
+    'round trump buttons'
+    'status status status';
+}
+
+.status-top:not(:empty) {
+  display: block;
+}
+
+.status-bottom {
+  display: none;
+}
+
+/* Вертикальный телефон: раунд, козырь и кнопки — одной строкой. У козыря остаются карта и значок масти
+   (слова — в подсказке к картинке), зато таблички поднимаются и не закрывают лица. */
+@media (max-width: 719px) and (orientation: portrait) {
+  .topbar {
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+      'round trump buttons'
+      'status status status';
+    align-items: center;
+    gap: 6px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .topbar .trump-box {
+    padding: 3px 7px 3px 4px;
+    gap: 5px;
+  }
+
+  .topbar .trump-box span:has(.suit-icon) {
+    display: inline-flex;
+    font-size: 0;
+  }
+
+  .topbar .trump-card {
+    width: 24px;
+    height: 36px;
+  }
+
+  .topbar .trump-box span:not(:has(.suit-icon)):not(.suit) {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.1;
+    font-size: 11px;
+  }
+}
+
+/* Телефон на боку: экран низкий, поэтому подсказка — в одной строке с козырем, а не поверх лица напротив. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .topbar {
+    grid-template-columns: auto auto 1fr auto;
+    grid-template-areas: 'round trump status buttons';
+    align-items: center;
+    gap: 8px;
+  }
+
+  .topbar .trump-box {
+    padding: 3px 7px 3px 4px;
+    gap: 5px;
+  }
+
+  .topbar .trump-box span:has(.suit-icon) {
+    display: inline-flex;
+    font-size: 0;
+  }
+
+  .topbar .trump-card {
+    width: 24px;
+    height: 36px;
+  }
+
+  .topbar .status-top {
+    justify-self: center;
+    margin: 0;
+  }
+}

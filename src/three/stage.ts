@@ -149,11 +149,34 @@ const EYE_HEIGHT = eyeHeight(7.0);
 const EYE_DISTANCE = 11.2 + SEAT_SHIFT;
 /** То же на вертикальном телефоне: дальше и выше, чтобы соседи попадали в кадр. */
 const PHONE_EYE_HEIGHT = eyeHeight(9.6);
-const PHONE_EYE_DISTANCE = 15.0 + SEAT_SHIFT;
+const PHONE_EYE_DISTANCE = 18.5 + SEAT_SHIFT;
 const LOOK_HEIGHT = 0.5;
 /** Выше этой высоты камера оказывается над потолком комнаты (низ потолка — 21 в координатах игры). */
 const CEILING_HIDE_Y = 19;
 const VIEW_TURN = THREE.MathUtils.degToRad(18);
+
+/**
+ * Та же цветокоррекция внутри материалов — для прямого пути (телефон, «Низкое»): картинка рисуется сразу на экран
+ * в полном разрешении, без промежуточных буферов. Раньше телефон считал сцену мельче и растягивал — люди мылились.
+ */
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+  /vec3 CustomToneMapping\( vec3 color \) \{ return color; \}/,
+  `vec3 CustomToneMapping( vec3 color ) {
+    vec3 c = 0.18 * pow(max(color, vec3(0.0)) / 0.18 + 1e-5, vec3(1.05));
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float top = max(c.r, max(c.g, c.b));
+    float purity = top > 1e-4 ? (top - min(c.r, min(c.g, c.b))) / top : 0.0;
+    float loud = smoothstep(0.7, 1.0, purity) * smoothstep(0.12, 0.5, top) * step(c.b, c.r) * (1.0 - smoothstep(0.2, 0.34, c.g / max(c.r, 1e-4)));
+    vec3 calm = luma * mix(vec3(1.0), vec3(1.25, 0.95, 0.5), loud);
+    c = max(mix(calm, c, mix(1.04, 0.78, loud)), vec3(0.0)) * (1.0 - 0.22 * loud);
+    float peak = max(c.r, max(c.g, c.b));
+    if (peak > 0.7) {
+      float soft = 1.0 - 0.09 / (peak - 0.4);
+      c = mix(c * soft / peak, vec3(soft), 1.0 - 1.0 / (0.12 * (peak - soft) + 1.0));
+    }
+    return c;
+  }`,
+);
 
 /** Слой, который рисуется прямо на холст в полном разрешении (мои карты). */
 export const CRISP_LAYER = 1;
@@ -162,7 +185,7 @@ export function createStage(container: HTMLElement): Stage {
   const renderer = new THREE.WebGLRenderer({
     // Сцена сглаживается в композиторе; прямо на холст рисуются только мои карты и руки. На экране с мелкими
     // точками лестниц на их краях не видно, а на обычном мониторе сглаживание нужно и здесь.
-    antialias: (window.devicePixelRatio || 1) < 2, powerPreference: 'high-performance',
+    antialias: (window.devicePixelRatio || 1) < 2 || window.matchMedia('(pointer: coarse)').matches, powerPreference: 'high-performance',
   });
   renderer.setPixelRatio(1);
   // PCFSoftShadowMap в three r18x убран (подменялся этим же с предупреждением в консоли).
@@ -241,8 +264,9 @@ export function createStage(container: HTMLElement): Stage {
    * экрана, после всех эффектов. Сцену ради скорости считаем в меньшем разрешении и растягиваем — карты от
    * этого мылились; теперь их не трогают ни растягивание, ни подстройка разрешения, ни цветокоррекция.
    */
+  /** Рисуем сразу на экран, без промежуточных картинок: на телефоне и на «Низком». */
+  const direct = () => mobile || !QUALITY[gfx.quality].effects;
   function drawPlain(): void {
-    // Низкое качество: без эффектов и промежуточных картинок — сразу на холст.
     renderer.setRenderTarget(null);
     renderer.render(background, backgroundCamera);
     renderer.autoClear = false;
@@ -291,12 +315,14 @@ export function createStage(container: HTMLElement): Stage {
   /** Обзор «за столом»: на уровне глаз сидящего игрока, стол — перед ним. */
   function tableView(aspect: number): OrbitView {
     const narrow = THREE.MathUtils.clamp((1.3 - aspect) / 0.8, 0, 1); // 1 — вертикальный телефон
+    // Телефон на боку: сверху панель, экран низкий — смотрим чуть выше, чтобы лицо напротив было под панелью.
+    const low = THREE.MathUtils.clamp((aspect - 1.8) / 0.3, 0, 1) * 1.1;
     // Композиция как в эталоне (Buckshot Roulette): глаза сидящего игрока чуть выше стола,
     // взгляд через стол. В кадре все три соперника: напротив — на 40 % высоты, соседи — у краёв
     // кадра; стол занимает нижнюю половину, ближний край уходит за низ экрана.
     // На вертикальном телефоне садимся дальше и выше, чтобы соседи всё равно попадали в кадр.
     const eye = new THREE.Vector3(0, THREE.MathUtils.lerp(EYE_HEIGHT, PHONE_EYE_HEIGHT, narrow), THREE.MathUtils.lerp(EYE_DISTANCE, PHONE_EYE_DISTANCE, narrow));
-    const look = new THREE.Vector3(0, THREE.MathUtils.lerp(LOOK_HEIGHT, 0.2, narrow), -0.4);
+    const look = new THREE.Vector3(0, THREE.MathUtils.lerp(LOOK_HEIGHT, 1.2, narrow) + low, -0.4);
     const pitch = Math.atan2(look.y - eye.y, eye.z - look.z);
     return {
       target: look,
@@ -391,15 +417,16 @@ export function createStage(container: HTMLElement): Stage {
     // На «низком» качестве плотность экрана не учитываем — картинка мельче, зато быстрее.
     // На телефоне — тоже до 2: при 1.5 мелкие индексы карт расплывались и глаза уставали.
     const profile = QUALITY[gfx.quality];
-    const ratio = Math.min(window.devicePixelRatio || 1, mobile ? profile.mobileRatio : profile.maxRatio) * adaptiveScale;
+    const ratio = Math.min(window.devicePixelRatio || 1, direct() ? profile.directRatio : profile.maxRatio) * adaptiveScale;
     const density = ratio / gfx.pixelScale;
     renderer.domElement.style.imageRendering = gfx.pixelScale > 1.5 ? 'pixelated' : 'auto';
     const renderWidth = Math.max(200, Math.round(width * density));
     const renderHeight = Math.max(150, Math.round(height * density));
     // Холст — в полном разрешении экрана (для карт и рук); «ретро»-пиксели — исключение: там крупно всё.
-    const native = gfx.pixelScale > 1.5 ? density : Math.max(density, Math.min(window.devicePixelRatio || 1, profile.crispRatio));
+    const native = gfx.pixelScale > 1.5 || direct() ? density : Math.max(density, Math.min(window.devicePixelRatio || 1, profile.crispRatio));
     renderer.setSize(Math.round(width * native), Math.round(height * native), false);
-    composer.setSize(renderWidth, renderHeight);
+    // Прямому пути буферы эффектов не нужны — не держим их в памяти.
+    composer.setSize(direct() ? 1 : renderWidth, direct() ? 1 : renderHeight);
     vignette.uniforms.uTexel.value.set(1 / renderWidth, 1 / renderHeight);
     updateSnap(renderWidth, renderHeight);
 
@@ -407,9 +434,11 @@ export function createStage(container: HTMLElement): Stage {
     const aspectChanged = Math.abs(camera.aspect - aspect) > 0.01;
     camera.aspect = aspect;
     // Чем уже экран, тем шире угол обзора — чтобы боковые игроки оставались в кадре.
-    const neededFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(46)) / aspect));
+    // На телефоне камера стоит дальше, поэтому угол умеренный: соседи в кадре, а края не тянет «рыбьим глазом».
+    const narrow = THREE.MathUtils.clamp((1.3 - aspect) / 0.8, 0, 1);
+    const neededFov = THREE.MathUtils.radToDeg(2 * Math.atan(THREE.MathUtils.lerp(1.0355, 0.5, narrow) / aspect));
     // На вертикальном телефоне угол шире, чтобы были видны игроки по бокам.
-    tableFov = THREE.MathUtils.clamp(neededFov, 56, aspect < 1 ? 100 : 80);
+    tableFov = THREE.MathUtils.clamp(neededFov, 56, 90);
     // На широком экране обзор чуть уже (в 1.2 раза) — стол и соперник напротив крупнее.
     // Обзор не сужаем: в кадре должны быть все три соперника.
     const tighten = 1;
@@ -422,6 +451,7 @@ export function createStage(container: HTMLElement): Stage {
 
   function applySettings(): void {
     const profile = QUALITY[gfx.quality];
+    renderer.toneMapping = direct() ? THREE.CustomToneMapping : THREE.NoToneMapping;
     // Свечение — самый «горячий» эффект; на телефоне выключено.
     bloom.enabled = gfx.bloom && profile.bloom && !mobile;
     bloom.strength = gfx.bloomStrength;
@@ -507,7 +537,7 @@ export function createStage(container: HTMLElement): Stage {
   /**
    * Подстройка разрешения на ходу. Раз в 3 с смотрим средний промежуток между кадрами: если два окна
    * подряд кадры заметно не успевают (дольше цели в 1,35 раза) — плотность пикселей на ступень ниже
-   * (×0,85, не ниже 0,6); если три окна подряд всё легко (быстрее цели в 1,1 раза) — ступень назад.
+   * (×0,87, не ниже 0,75); если три окна подряд всё легко (быстрее цели в 1,1 раза) — ступень назад.
    * Решение не чаще раза в 3 с и с запасом (гистерезис): картинка не мигает. Скрытая вкладка не считается.
    */
   const ADAPT_WINDOW = 3000;
@@ -531,7 +561,7 @@ export function createStage(container: HTMLElement): Stage {
     adapt.slow = average > target * 1.35 ? adapt.slow + 1 : 0;
     adapt.fast = average < target * 1.1 ? adapt.fast + 1 : 0;
     let next = adaptiveScale;
-    if (adapt.slow >= 2 && adaptiveScale > 0.6) next = Math.max(0.6, adaptiveScale * 0.85);
+    if (adapt.slow >= 2 && adaptiveScale > 0.75) next = Math.max(0.75, adaptiveScale * 0.87);
     else if (adapt.fast >= 3 && adaptiveScale < 1) next = Math.min(1, adaptiveScale / 0.85);
     if (next !== adaptiveScale) {
       adaptiveScale = next;
@@ -611,7 +641,7 @@ export function createStage(container: HTMLElement): Stage {
       viewCamera.aspect = camera.aspect;
       viewCamera.updateProjectionMatrix();
     }
-    if (QUALITY[gfx.quality].effects) composer.render(delta);
+    if (!direct()) composer.render(delta);
     else drawPlain();
     drawCrisp();
     if (perf) {

@@ -7,18 +7,18 @@ export type Quality = 'high' | 'medium' | 'low';
 
 /**
  * Уровни качества. `maxRatio` — наибольшая плотность пикселей (больше — чётче, но в квадрате дороже),
- * `mobileRatio` — то же на телефоне, `crispRatio` — плотность своих карт и рук, `effects` — цветокоррекция и
+ * `directRatio` — то же, когда рисуем сразу на экран (телефон и «Низкое»), `crispRatio` — плотность своих карт и рук, `effects` — цветокоррекция и
  * свечение (без них картинка рисуется сразу на экран — самый быстрый путь),
  * `samples` — сглаживание краёв MSAA, `shadowMap` — размер карты теней (0 — без теней).
  * Подстройка разрешения на ходу (adaptive) уменьшает плотность ещё, если кадры долго не успевают.
  */
 export const QUALITY: Record<
   Quality,
-  { maxRatio: number; mobileRatio: number; crispRatio: number; samples: number; bloom: boolean; vignette: boolean; shadowMap: number; effects: boolean }
+  { maxRatio: number; crispRatio: number; directRatio: number; samples: number; bloom: boolean; vignette: boolean; shadowMap: number; effects: boolean }
 > = {
-  high: { maxRatio: 2, mobileRatio: 1.75, crispRatio: 2.5, samples: 4, bloom: true, vignette: true, shadowMap: 2048, effects: true },
-  medium: { maxRatio: 1.1, mobileRatio: 1.15, crispRatio: 2, samples: 2, bloom: false, vignette: true, shadowMap: 1024, effects: true },
-  low: { maxRatio: 0.8, mobileRatio: 0.9, crispRatio: 1.25, samples: 0, bloom: false, vignette: false, shadowMap: 0, effects: false },
+  high: { maxRatio: 2, crispRatio: 2.5, directRatio: 2, samples: 4, bloom: true, vignette: true, shadowMap: 2048, effects: true },
+  medium: { maxRatio: 1.1, crispRatio: 2, directRatio: 1.5, samples: 2, bloom: false, vignette: true, shadowMap: 1024, effects: true },
+  low: { maxRatio: 0.8, crispRatio: 1.25, directRatio: 1.1, samples: 0, bloom: false, vignette: false, shadowMap: 0, effects: false },
 };
 
 /** Настройки картинки. Позже их можно будет менять в меню. */
