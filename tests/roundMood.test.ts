@@ -33,16 +33,21 @@ describe('Свет раунда', () => {
     expect(mood.darkness).toBe(0);
   });
 
-  it('«Плюса» зеленеют и остаются с едва заметным оттенком, «Минуса» — красным', () => {
+  it('«Плюса» дважды мигают зелёным и остаются с едва заметным оттенком, «Минуса» — красным', () => {
     const mood = new RoundMood(false);
     mood.set('plus', true);
-    expect(run(mood, 1.5)).toBeLessThan(0.1);
-    expect(mood.tint).toBe(1);
+    const seen: number[] = [];
+    for (let i = 0; i < 90; i++) {
+      mood.update(1 / 60);
+      seen.push(mood.tint);
+    }
+    const peaks = seen.filter((v, i) => v > 0.9 && v >= (seen[i - 1] ?? 0) && v > (seen[i + 1] ?? 0));
+    expect(peaks).toHaveLength(2);
     expect(mood.color.g).toBeGreaterThan(mood.color.r);
     run(mood, 5);
     expect(mood.tint).toBeLessThan(0.1);
     mood.set('minus', true);
-    run(mood, 2);
+    run(mood, 1);
     expect(mood.color.r).toBeGreaterThan(mood.color.g);
   });
 
@@ -61,7 +66,7 @@ describe('Свет раунда', () => {
     const mood = new RoundMood(false);
     for (const mode of ['dark', 'plus', 'minus', 'dark', 'normal', 'plus', 'normal'] as const) {
       mood.set(mode, true);
-      expect(run(mood, 0.4)).toBeLessThan(0.1);
+      expect(run(mood, 0.4)).toBeLessThan(0.3);
     }
     run(mood, 4);
     expect([mood.darkness, mood.tint]).toEqual([0, 0]);
@@ -70,7 +75,12 @@ describe('Свет раунда', () => {
   it('«уменьшить движение»: цветная волна вдвое слабее', () => {
     const mood = new RoundMood(true);
     mood.set('minus', true);
-    run(mood, 1.5);
-    expect(mood.tint).toBeLessThan(0.6);
+    let top = 0;
+    for (let i = 0; i < 60; i++) {
+      mood.update(1 / 30);
+      top = Math.max(top, mood.tint);
+    }
+    expect(top).toBeGreaterThan(0.3);
+    expect(top).toBeLessThan(0.6);
   });
 });

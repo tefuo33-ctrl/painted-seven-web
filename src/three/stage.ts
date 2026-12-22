@@ -182,13 +182,13 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
   vec3 CustomToneMapping( vec3 color ) { return gradeColor(color, toneMappingExposure); }`,
 );
 
-/** Главный свет с тенями; в «Тёмной» его почти нет: светит только лампа над столом. */
+/** Главный свет с тенями; в «Тёмной» он белый и слабее — как от той же лампы. */
 const KEY_COLOR = 0xffd2a0;
 const KEY_LIGHT = 1.2;
-const KEY_LIGHT_DARK = 0.16;
+const KEY_LIGHT_DARK = 0.9;
 const WHITE = new THREE.Color(1, 1, 1);
 /** Насколько темнеют края кадра в «Тёмной» (обычно — gfx.vignette). */
-const VIGNETTE_DARK = 0.8;
+const VIGNETTE_DARK = 0.7;
 
 /** Слой, который рисуется прямо на холст в полном разрешении (мои карты). */
 export const CRISP_LAYER = 1;

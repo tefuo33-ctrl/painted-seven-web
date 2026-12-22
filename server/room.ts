@@ -14,6 +14,8 @@ import {
   createGame,
   giveItem,
   useItem,
+  isBlindPlay,
+  playBlind,
   respondOffer,
   currentRound,
   dealCards,
@@ -252,8 +254,17 @@ export class Room {
 
   play(clientId: string, card: Card, joker?: JokerChoice): void {
     const game = this.requireTurn(clientId);
+    // Под повязкой карту по имени не называют: иначе перебором узнавали бы, что в руке.
+    if (isBlindPlay(game, game.turn)) throw new Error('err.badRequest');
     // Только масть и ранг: лишние поля из браузера в партию не попадают.
     playCard(game, game.turn, { suit: card.suit, rank: card.rank }, joker);
+    this.schedule();
+  }
+
+  /** Ход вслепую: игрок называет место карты, какая она — знает только сервер. */
+  playBlind(clientId: string, slot: number): void {
+    const game = this.requireTurn(clientId);
+    playBlind(game, game.turn, slot);
     this.schedule();
   }
 

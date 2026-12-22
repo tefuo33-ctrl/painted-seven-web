@@ -13,6 +13,9 @@ import {
   giveItem,
   respondOffer,
   isBlindfolded,
+  isBlindPlay,
+  blindSlots,
+  playBlind,
   needsTarget,
   useItem,
   type JokerDemand,
@@ -40,6 +43,7 @@ import { type Net, clientId, connect, serverUrl } from '../net/client';
 import type { ServerMessage } from '../net/protocol';
 import { DEAL_TIMING, dealSpread } from '../shared/dealTiming';
 import { pickBotNames } from '../shared/names';
+import { showRoundSigns } from './roundSigns';
 import { repaintCardAtlas } from '../three/cardAtlas';
 import { type Skin, DEFAULT_SKIN, botTable, lookOf, sanitizeSkin, skinAt, skinKey } from '../three/character';
 import type { Shot, ShotName } from '../three/cameraDirector';
@@ -290,6 +294,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     const fresh = !!game && !over && game.trick.length === 0 && game.taken.every((taken) => taken === 0);
     moodKey = key;
     stage.setRound(mode, fresh);
+    if (fresh && (mode === 'plus' || mode === 'minus')) showRoundSigns(stage.canvas.parentElement ?? document.body, mode);
     if (mode !== 'noTrump') table.noTrump.clear();
   }
 
@@ -301,12 +306,14 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     if (reveals.length > lastReveals && !ui.dealing) {
       const last = reveals[reveals.length - 1];
       const delay = ui.topView && last.item !== 'ITEM_CHESS_KNIGHT' ? 0 : REVEAL_DELAY[last.item];
-      ui.revealAt = performance.now() + delay;
+      // Второй предмет подряд показывают после первого — и результат его позже.
+      const wait = Math.max(0, (ui.revealAt ?? 0) - performance.now()) + delay;
+      ui.revealAt = performance.now() + wait;
       setTimeout(() => {
         // Семёрка пик ни у кого на руках — показывать не на ком, говорим словами.
         if (last.item === 'ITEM_CHESS_KNIGHT' && last.owner === null) showNotice(t('reveal.knightNobody'));
         else render();
-      }, delay + 20);
+      }, wait + 20);
     }
     if (!ui.dealing) lastReveals = reveals.length; // узнанное во время раздачи — после неё, вместе с анимацией
     // Нашлись комбинации — плашка разворачивается на пару секунд и сама сворачивается.
@@ -351,7 +358,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       wardrobe = null;
     }
     setSoundScene(ui.screen === 'game' ? 'game' : 'menu');
-    setMuffled(ui.screen === 'game' && ui.game !== null && isBlindfolded(ui.game, HUMAN));
+    setMuffled(ui.screen === 'game' && ui.game !== null && isBlindfolded(ui.game, HUMAN) && !isBlindPlay(ui.game, HUMAN));
     stage.setMenu(ui.screen !== 'game');
   }
 
@@ -1249,6 +1256,24 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   function tapCard(label: string): void {
     const game = myTurnToPlay();
     if (!game) return;
+    if (isBlindPlay(game, HUMAN)) {
+      // Повязка в «Минусах» и «Плюсах»: выбираю место, а не карту.
+      const slot = Number(label.slice(2));
+      if (!label.startsWith('b:') || !blindSlots(game, HUMAN)[slot]) return;
+      if (ui.selected !== label) {
+        ui.selected = label;
+        playSlideSound();
+        render();
+        syncTable();
+        return;
+      }
+      table.takeBlind(slot);
+      if (net) {
+        ui.selected = null;
+        net.send({ t: 'playBlind', slot });
+      } else act(() => playBlind(game, HUMAN, slot));
+      return;
+    }
     const card = legalCardsFor(game, HUMAN).find((c) => cardLabel(c) === label);
     if (!card) return; // этой картой сейчас ходить нельзя
     if (ui.selected !== label) {
@@ -1604,7 +1629,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   stage.canvas.addEventListener('pointerdown', (event) => {
     if (ui.screen !== 'game' || ui.modal.kind !== 'none' || event.button !== 0) return;
     const label = table.pick(event.clientX, event.clientY);
-    dragging = label ? { label, startX: event.clientX, moved: false } : null;
+    dragging = label && !label.startsWith('b:') ? { label, startX: event.clientX, moved: false } : null;
   });
   stage.canvas.addEventListener('pointermove', (event) => {
     if (!dragging) return;

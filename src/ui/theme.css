@@ -1427,6 +1427,54 @@ input[type='checkbox']:checked {
   pointer-events: none;
 }
 
+/* «Плюса» и «Минуса»: знаки по краям экрана мигают вместе со светом (roundSigns.ts). */
+.round-signs {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  animation: round-signs var(--blink) ease-in-out var(--blinks);
+}
+.round-signs.plus {
+  --sign: #35c25a;
+  --sign-edge: #0d4a22;
+}
+.round-signs.minus {
+  --sign: #e0352c;
+  --sign-edge: #5c0f0c;
+}
+.round-signs i {
+  position: absolute;
+  width: var(--size);
+  height: var(--size);
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 calc(var(--size) * 0.07) 0 var(--sign-edge));
+}
+.round-signs i::before,
+.round-signs.plus i::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 36%;
+  width: 100%;
+  height: 28%;
+  background: var(--sign);
+}
+.round-signs.plus i::after {
+  transform: rotate(90deg);
+}
+@keyframes round-signs {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 0.95; }
+}
+
+/* Игра вслепую («Минуса», «Плюса»): стол видно в полутьме, свои закрытые карты — хорошо. */
+.blindfold-veil.play {
+  background: linear-gradient(to bottom, #000 0, rgba(0, 0, 0, 0.62) 16%, rgba(0, 0, 0, 0.38) 45%, rgba(0, 0, 0, 0) 68%);
+}
+
 .blindfold-veil span {
   color: var(--ui-cream);
   font-weight: 700;

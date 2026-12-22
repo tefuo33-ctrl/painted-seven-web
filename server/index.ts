@@ -220,6 +220,10 @@ wss.on('connection', (socket: LiveSocket, request) => {
         room?.play(clientId, card, cleanJoker(message.joker));
         break;
       }
+      case 'playBlind':
+        if (typeof message.slot !== 'number' || !Number.isInteger(message.slot)) throw new Error('err.badRequest');
+        room?.playBlind(clientId, message.slot);
+        break;
       case 'useItem': {
         const request = cleanItemRequest(message.request);
         if (!request) throw new Error('err.badRequest');

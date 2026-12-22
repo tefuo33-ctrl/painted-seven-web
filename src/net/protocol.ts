@@ -2,7 +2,7 @@
 // в котором чужие карты скрыты. Правила исполняет сервер; браузер получает только свой вид.
 
 import type { BotLevel, Card, GameState, ItemReveal, ItemRequest, ItemsState, JokerChoice, RuleSettings } from '../engine';
-import { allowedBids, isBidHidden, isBlindfolded } from '../engine';
+import { allowedBids, blindSlots, isBidHidden, isBlindPlay, isBlindfolded } from '../engine';
 import type { Skin } from '../shared/skin';
 
 export const PLAYER_COUNT = 4;
@@ -31,6 +31,8 @@ export type ClientMessage =
   | { t: 'ready' }
   | { t: 'bid'; bid: number }
   | { t: 'play'; card: Card; joker?: JokerChoice }
+  /** Ход вслепую (повязка в «Минусах» и «Плюсах»): место карты в закрытой руке — самих карт у игрока нет. */
+  | { t: 'playBlind'; slot: number }
   /** Применить предмет (проверяет и применяет сервер). */
   | { t: 'useItem'; request: ItemRequest }
   /** Выдать себе предмет — только на сервере, запущенном для разработки (P7_DEV_ITEMS=1). */
@@ -91,7 +93,7 @@ export function viewFor(game: GameState, me: number): GameState {
     playerNames: rotate(game.playerNames, me),
     dealer: seatOf(game.dealer),
     turn: seatOf(game.turn),
-    // Свои карты видны всегда, кроме повязки (до своего заказа): тогда и свои — заглушки.
+    // Свои карты видны всегда, кроме повязки (до своего заказа, в «Минусах» и «Плюсах» — весь раунд): тогда и свои — заглушки.
     hands: rotate(game.hands, me).map((hand, seat) => (seat === 0 && !isBlindfolded(game, me) ? hand.slice() : hand.map(() => HIDDEN_CARD))),
     // Заказ под конвертом другим не виден до конца раунда (и пасы подряд его бы выдали).
     bids: rotate(game.bids.map((bid, p) => (p !== me && isBidHidden(game, p) ? null : bid)), me),
@@ -148,6 +150,7 @@ function itemsView(game: GameState, me: number, seatOf: (player: number) => numb
     // Снимок рук и генератор предметов не уходят никому.
     combos: turn((items.combos ?? []).map((hits, p) => (p === me && !isBlindfolded(game, me) ? hits.map((hit) => ({ recipe: hit.recipe, cards: hit.cards.map((c) => ({ ...c })) })) : []))),
     offers: turn((items.offers ?? []).map((offer, p) => (p === me ? offer : null))),
+    ...(isBlindPlay(game, me) ? { blindSlots: blindSlots(game, me) } : {}),
     ...(game.phase === 'bidding' && game.turn === me ? { allowedBids: allowedBids(game, me) } : {}),
   };
 }

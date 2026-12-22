@@ -9,6 +9,8 @@ import {
   MAX_ITEMS,
   isBidHidden,
   isBlindfolded,
+  isBlindPlay,
+  changesTricks,
   isPressed,
   itemBlock,
   needsTarget,
@@ -525,7 +527,7 @@ function itemBadgesHtml(game: GameState, player: number): string {
   const next = `<small>${t('item.nextRound')}</small>`;
   const badge = (item: ItemId, cls: string, content: string) => badges.push(`<span class="item-badge${cls}" title="${t(`item.${item}` as TextKey)}">${content}</span>`);
   if (isBidHidden(game, player) || (items.envelope[player] && game.bids[player] === null && game.phase === 'playing')) badge('ITEM_ENVELOPE', '', picture('ITEM_ENVELOPE', '✉'));
-  if (items.blindfold[player] && (game.phase === 'deal' || game.phase === 'bidding') && game.bids[player] === null) badge('ITEM_BLINDFOLD', '', picture('ITEM_BLINDFOLD', '◉'));
+  if (items.blindfold[player] && (((game.phase === 'deal' || game.phase === 'bidding') && game.bids[player] === null) || isBlindPlay(game, player))) badge('ITEM_BLINDFOLD', '', picture('ITEM_BLINDFOLD', '◉'));
   if (items.pendingBlindfold[player]) badge('ITEM_BLINDFOLD', ' pending', picture('ITEM_BLINDFOLD', '◉') + next);
   const seven = `7<span class="white-suit">${suitIconSvg('spades')}</span><b>×</b>`;
   const over = game.phase === 'roundEnd' || game.phase === 'gameOver';
@@ -542,7 +544,7 @@ export function setItemIconListener(listener: () => void): void {
 }
 
 /**
- * Ячейки предметов слева внизу — по одной на каждый мой предмет (до трёх): нет предметов — нет и ячеек;
+ * Ячейки предметов слева внизу — по одной на каждый мой предмет (до двух): нет предметов — нет и ячеек;
  * новый предмет — новая ячейка, она вспыхивает. Значок — снимок 3D-модели. Нажатие — применить
  * (на противника и сигара — сначала окно выбора).
  */
@@ -555,7 +557,7 @@ function itemSlotsHtml(ui: UiState, game: GameState): string {
     const fresh = flash && flash.slot === slot ? ` fresh" style="animation-delay:-${Math.round(performance.now() - flash.start)}ms` : '';
     // Доступность без выбранной цели: цель и направление выбираются потом.
     const block = itemBlock(game, HUMAN, { item, target: needsTarget(item) ? opponent : undefined, option: 1 });
-    const usable = block === null || block === 'item.outOfRange' || block === 'item.badTarget';
+    const usable = block === null || block === 'item.outOfRange' || block === 'item.badTarget' || block === 'item.sameTricks' || block === 'item.tricksTooFar' || block === 'item.bidsTooFar';
     const icon = itemIcon(item, () => onIconReady());
     const name = t(`item.${item}` as TextKey);
     const picture = icon ? `<img src="${icon}" alt="">` : `<span class="item-slot-name">${name}</span>`;
@@ -659,23 +661,25 @@ function devItemsHtml(): string {
 /** Окно предмета: выбрать противника или направление сигары. */
 function itemModalHtml(game: GameState, item: ItemId): string {
   const cancel = `<button class="btn" data-action="close-modal">${t('common.cancel')}</button>`;
+  // В «Минусах» и «Плюсах» виски и сигара меняют взятки, а не заказ.
+  const tricks = changesTricks(game);
   if (item === 'ITEM_CIGAR') {
     const options = ([1, -1] as const)
       .map((option) => {
         const block = itemBlock(game, HUMAN, { item, option });
-        return `<button class="btn ${option === 1 ? 'primary' : ''}" data-action="item-option" data-value="${option}" ${block ? 'disabled' : ''}>${t(option === 1 ? 'item.cigarUp' : 'item.cigarDown')}</button>`;
+        return `<button class="btn ${option === 1 ? 'primary' : ''}" data-action="item-option" data-value="${option}" ${block ? 'disabled' : ''}>${t(tricks ? (option === 1 ? 'item.trickUp' : 'item.trickDown') : option === 1 ? 'item.cigarUp' : 'item.cigarDown')}</button>`;
       })
       .join('');
-    return modalHtml(t('item.ITEM_CIGAR'), `<p>${t('item.ITEM_CIGAR.about')}</p>`, options + cancel, false, 'stack');
+    return modalHtml(t('item.ITEM_CIGAR'), `<p>${t(tricks ? 'item.cigarTricks' : 'item.ITEM_CIGAR.about')}</p>`, options + cancel, false, 'stack');
   }
   const targets = game.playerNames
     .map((_, player) => {
       if (player === HUMAN) return '';
       const block = itemBlock(game, HUMAN, { item, target: player });
-      return `<button class="btn" data-action="item-target" data-value="${player}" ${block ? 'disabled' : ''}>${playerName(game, player)}${item === 'ITEM_WHISKEY' ? `<small class="target-bid">${bidLine(game, player)}${block === 'item.bidsTooFar' ? ` — ${t('item.bidsTooFar')}` : ''}</small>` : ''}</button>`;
+      return `<button class="btn" data-action="item-target" data-value="${player}" ${block ? 'disabled' : ''}>${playerName(game, player)}${item === 'ITEM_WHISKEY' ? `<small class="target-bid">${bidLine(game, player)}${block === 'item.bidsTooFar' || block === 'item.tricksTooFar' || block === 'item.sameTricks' ? ` — ${t(block)}` : ''}</small>` : ''}</button>`;
     })
     .join('');
-  return modalHtml(t(`item.${item}` as TextKey), `<p>${t(`item.${item}.about` as TextKey)}</p><p class="hint">${t('item.chooseTarget')}</p>`, targets + cancel, false, 'stack');
+  return modalHtml(t(`item.${item}` as TextKey), `<p>${t(tricks && item === 'ITEM_WHISKEY' ? 'item.whiskeyTricks' : (`item.${item}.about` as TextKey))}</p><p class="hint">${t('item.chooseTarget')}</p>`, targets + cancel, false, 'stack');
 }
 
 function demandText(demand: JokerDemand, suit?: Suit): string {
@@ -707,6 +711,7 @@ function statusText(ui: UiState, game: GameState): string {
 
 function humanTurnText(ui: UiState, game: GameState): string {
   if (ui.selected) return t('status.tapAgain');
+  if (isBlindPlay(game, HUMAN)) return t('status.blindPick');
   const hand = game.hands[HUMAN];
   if (game.trick.length === 0) return t('status.lead');
 
@@ -793,10 +798,13 @@ function introHtml(ui: UiState): string {
 function hudHtml(ui: UiState, game: GameState): string {
   let plates = '';
   for (let player = 1; player < game.playerNames.length; player++) plates += plateHtml(ui, game, player);
-  const hasJoker = game.hands[HUMAN]?.some(isJoker) ?? false;
+  // Под повязкой о джокере молчим: своих карт игрок не видит.
+  const hasJoker = !isBlindfolded(game, HUMAN) && (game.hands[HUMAN]?.some(isJoker) ?? false);
   const kicked = game.autoPlay[HUMAN] ? `<p class="kicked">${t('hud.kicked')}</p>` : '';
   // Повязка на мне: экран затемнён, карты скрыты, заказ доступен.
-  const blind = isBlindfolded(game, HUMAN) ? `<div class="blindfold-veil"><span>${t('item.blindfolded')}</span></div>` : '';
+  const blind = isBlindPlay(game, HUMAN)
+    ? `<div class="blindfold-veil play"></div>`
+    : isBlindfolded(game, HUMAN) ? `<div class="blindfold-veil"><span>${t('item.blindfolded')}</span></div>` : '';
   const actions = actionsHtml(ui, game);
   return `<div class="hud${ui.dealing ? ' dealing' : ''}${ui.topView ? ' top-view' : ''}">
     ${blind}

@@ -3,10 +3,10 @@
 // Скрытая информация (свои карты под повязкой, скрытый конвертом заказ, личные результаты) режется
 // в viewFor (src/net/protocol.ts) — здесь только сами данные.
 
-import { type Card, isJoker } from './cards';
-import { type GameState, currentRound, playerCount } from './game';
+import { type Card, createDeck, isJoker, sameCard } from './cards';
+import { type GameState, currentRound, legalCardsFor, playerCount } from './game';
 import { bidsBeforeDeal, hasBidding, hasTrump } from './rounds';
-import { type Rng, randomInt } from './deck';
+import { type Rng, randomInt, shuffle } from './deck';
 import { type RecipeHit, findRecipes } from './recipes';
 import { bidFulfilled } from './scoring';
 
@@ -23,10 +23,10 @@ export const ITEM_IDS = [
 export type ItemId = (typeof ITEM_IDS)[number];
 
 /**
- * ВРЕМЕННАЯ НАСТРОЙКА (Тим, 21.12.2026, вместимость не утверждена): сколько предметов может лежать
- * у игрока одновременно. Меняется здесь — интерфейс показывает по ячейке на предмет.
+ * Сколько предметов может лежать у игрока одновременно (решение Тима, 22.12.2026): три — на столе у каждого три кружка
+ * (ITEM_SLOTS в src/three/table.ts, SLOTS в poker_table_v2.py). Меняется здесь — интерфейс показывает по ячейке на предмет.
  */
-export const ITEM_INVENTORY_CAPACITY = 2;
+export const ITEM_INVENTORY_CAPACITY = 3;
 /** Старое имя той же настройки. */
 export const MAX_ITEMS = ITEM_INVENTORY_CAPACITY;
 
@@ -72,7 +72,10 @@ export interface ItemEvent {
 export interface ItemsState {
   /** Что есть у каждого игрока (пока только выдача для разработки). */
   inventory: ItemId[][];
-  /** Применял ли игрок предмет в этом раунде (не больше одного за раунд). */
+  /**
+   * Больше ничего не значит, всегда false: предметы можно применять подряд, сколько есть (решение Тима, 22.12.2026).
+   * Поле осталось для открытых у игроков страниц прошлой версии — они его читают.
+   */
   used: boolean[];
   /** Повязка и пресс, применённые в этом раунде, — подействуют в следующем. */
   pendingBlindfold: boolean[];
@@ -84,6 +87,10 @@ export interface ItemsState {
   envelope: boolean[];
   /** Применены, но ещё не сработали (у старых сохранений поля нет). Кто и какой предмет — видят все. */
   waiting?: WaitingItem[];
+  /** «Минуса» и «Плюса» вслепую: число, которым перемешаны закрытые руки. В viewFor не уходит. */
+  blindSeed?: number;
+  /** Только в состоянии для игрока (viewFor): какими из его закрытых карт можно пойти сейчас (по месту в руке). */
+  blindSlots?: boolean[];
   /** Личные результаты этого раунда. */
   reveals: ItemReveal[];
   /** События этого раунда. */
@@ -157,9 +164,38 @@ export function giveItem(state: GameState, player: number, item: ItemId): void {
   inventory.push(item);
 }
 
-/** Повязка действует на игрока сейчас: он ещё не заказал, свои карты ему не показываются. */
+/**
+ * Повязка действует на игрока сейчас, свои карты ему не показываются: в раунде с заказом — пока он не заказал,
+ * в «Минусах» и «Плюсах» — весь раунд (isBlindPlay).
+ */
 export function isBlindfolded(state: GameState, player: number): boolean {
+  if (isBlindPlay(state, player)) return true;
   return !!state.items?.blindfold[player] && state.phase === 'bidding' && state.dealt && state.bids[player] === null;
+}
+
+/**
+ * Игра вслепую (решение Тима, 22.12.2026): в «Минусах» и «Плюсах» заказа нет, поэтому повязка закрывает карты на весь
+ * раунд. Они перемешаны и лежат рубашкой вверх; в свой ход светятся те, которыми можно пойти, и игрок выбирает наугад.
+ */
+export function isBlindPlay(state: GameState, player: number): boolean {
+  return !!state.items?.blindfold[player] && !hasBidding(currentRound(state).mode) && state.dealt && (state.phase === 'playing' || state.phase === 'trickEnd');
+}
+
+/** Закрытая рука в том порядке, в каком она лежит перед игроком: перемешана заново к каждой взятке. */
+export function blindHand(state: GameState, player: number): Card[] {
+  const trick = Math.floor(state.seen.length / playerCount(state));
+  const mixed = shuffle(createDeck(), { seed: ((state.items?.blindSeed ?? 0) ^ Math.imul(trick * 4 + player + 1, 0x9e3779b1)) | 0 });
+  const place = (card: Card) => mixed.findIndex((c) => sameCard(c, card));
+  return state.hands[player].slice().sort((a, b) => place(a) - place(b));
+}
+
+/** Какими из закрытых карт игрок может пойти прямо сейчас — по местам в руке. Не его ход — ни одной. */
+export function blindSlots(state: GameState, player: number): boolean[] {
+  if (state.items?.blindSlots) return state.items.blindSlots; // состояние от сервера: своих карт у меня нет
+  const hand = blindHand(state, player);
+  if (state.phase !== 'playing' || state.turn !== player) return hand.map(() => false);
+  const legal = legalCardsFor(state, player);
+  return hand.map((card) => legal.some((c) => sameCard(c, card)));
 }
 
 /** Пресс: игрок в этом раунде не может сыграть 7♠ как «самую сильную». */
@@ -184,6 +220,14 @@ function beforeFirstCard(state: GameState): boolean {
 /** На сколько самое большее могут отличаться заказы, чтобы за виски их можно было поменять (решение Тима). */
 export const WHISKEY_MAX_GAP = 3;
 
+/** На сколько самое большее могут отличаться взятки в «Минусах» и «Плюсах», чтобы за виски ими поменяться (решение Тима). */
+export const WHISKEY_MAX_TRICKS_GAP = 1;
+
+/** Виски и сигара в «Минусах» и «Плюсах» меняют не заказ, а взятки. */
+export function changesTricks(state: GameState): boolean {
+  return !hasBidding(currentRound(state).mode) && state.phase !== 'roundEnd' && state.phase !== 'gameOver';
+}
+
 /** Раунд ещё впереди или только начинается: карты не розданы или идут заказы. */
 function roundAhead(state: GameState): boolean {
   return state.phase === 'deal' || state.phase === 'bidding';
@@ -193,6 +237,7 @@ function roundAhead(state: GameState): boolean {
  * Предмет применяют в любой момент (решение Тима, 22.12.2026). Но бывает, что действовать ему пока не на что: заказов
  * ещё нет (или раунд без заказа), карты не розданы, нет козыря. Тогда он ждёт (ItemsState.waiting) и срабатывает сам,
  * как только сможет, — в этом раунде или в одном из следующих.
+ * В «Минусах» и «Плюсах» заказов нет: там виски и сигара сразу меняют взятки и ничего не ждут.
  */
 export function itemWaits(state: GameState, request: ItemRequest): boolean {
   const bidding = hasBidding(currentRound(state).mode);
@@ -201,7 +246,7 @@ export function itemWaits(state: GameState, request: ItemRequest): boolean {
   switch (request.item) {
     case 'ITEM_WHISKEY':
     case 'ITEM_CIGAR':
-      return !(bidding && inPlay); // все заказали — и до подсчёта очков
+      return !changesTricks(state) && !(bidding && inPlay); // все заказали — и до подсчёта очков
     case 'ITEM_ENVELOPE':
       return !(bidding && (roundAhead(state) || (inPlay && beforeFirstCard(state)))); // открытый всем заказ прятать поздно
     case 'ITEM_MONOCLE':
@@ -217,6 +262,9 @@ export function itemWaits(state: GameState, request: ItemRequest): boolean {
 
 /** Будет ли ещё раунд, где ждущий предмет сможет сработать. */
 function hasFutureFor(state: GameState, item: ItemId): boolean {
+  // Повязка и пресс действуют только со следующего раунда; «Тёмную» повязка пропускает.
+  if (item === 'ITEM_CARD_PRESS') return state.roundIndex + 1 < state.rounds.length;
+  if (item === 'ITEM_BLINDFOLD') return state.rounds.slice(state.roundIndex + 1).some(({ mode }) => !bidsBeforeDeal(mode));
   const from = state.roundIndex + (roundAhead(state) ? 0 : 1);
   const bids = item === 'ITEM_WHISKEY' || item === 'ITEM_CIGAR' || item === 'ITEM_ENVELOPE';
   return state.rounds.slice(from).some(({ mode }) => (bids ? hasBidding(mode) : item === 'ITEM_PINK_GLASSES' ? hasTrump(mode) : true));
@@ -224,6 +272,14 @@ function hasFutureFor(state: GameState, item: ItemId): boolean {
 
 /** Почему предмет не может сработать прямо сейчас, хотя уже есть на что (заказы слишком разные, заказ за границей). */
 function effectBlock(state: GameState, player: number, { item, target, option }: ItemRequest): string | null {
+  if (item === 'ITEM_WHISKEY' && changesTricks(state)) {
+    const gap = Math.abs(state.taken[player] - state.taken[target!]);
+    return gap === 0 ? 'item.sameTricks' : gap > WHISKEY_MAX_TRICKS_GAP ? 'item.tricksTooFar' : null;
+  }
+  if (item === 'ITEM_CIGAR' && changesTricks(state)) {
+    const value = state.taken[player] + option!;
+    return value < 0 || value > currentRound(state).cards ? 'item.outOfRange' : null;
+  }
   if (item === 'ITEM_WHISKEY') {
     // Слишком разные заказы не меняем: иначе с заказом 9 можно было просто подставить соперника с заказом 1.
     // Чужой заказ под конвертом игроку неизвестен (null) — о разнице скажет тот, кто ведёт партию.
@@ -253,7 +309,6 @@ export function itemBlock(state: GameState, player: number, request: ItemRequest
   const items = state.items;
   if (!items || !items.inventory[player]?.includes(item)) return 'item.notOwned';
   if (state.phase === 'gameOver') return 'item.notNow';
-  if (items.used[player]) return 'item.onePerRound';
   const target = request.target;
   if (needsTarget(item)) {
     if (target === undefined || !Number.isInteger(target) || target < 0 || target >= playerCount(state) || target === player) return 'item.badTarget';
@@ -262,6 +317,7 @@ export function itemBlock(state: GameState, player: number, request: ItemRequest
   if (item === 'ITEM_BLINDFOLD' && items.pendingBlindfold[target!]) return 'item.already';
   if (item === 'ITEM_CARD_PRESS' && items.pendingPress[target!]) return 'item.already';
   if (item === 'ITEM_ENVELOPE' && !itemWaits(state, request) && items.envelope[player]) return 'item.already';
+  if ((item === 'ITEM_BLINDFOLD' || item === 'ITEM_CARD_PRESS') && !hasFutureFor(state, item)) return 'item.tooLate';
   if (itemWaits(state, request)) return hasFutureFor(state, item) ? null : 'item.tooLate';
   return effectBlock(state, player, request);
 }
@@ -273,7 +329,6 @@ export function useItem(state: GameState, player: number, request: ItemRequest):
   const items = itemsOf(state);
   const { item, target, option } = request;
   items.inventory[player].splice(items.inventory[player].indexOf(item), 1);
-  items.used[player] = true;
   if (itemWaits(state, request)) {
     (items.waiting ??= []).push({ player, item, ...(needsTarget(item) ? { target } : {}), ...(item === 'ITEM_CIGAR' ? { option } : {}) });
   } else applyItem(state, player, request);
@@ -284,9 +339,11 @@ export function releaseWaiting(state: GameState): void {
   const items = state.items;
   if (!items?.waiting?.length) return;
   const left: WaitingItem[] = [];
+  // Виски и сигару, которые ждали заказов, на взятки «Минусов» и «Плюсов» не тратим: просили не об этом.
+  const forBids = (item: ItemId) => (item === 'ITEM_WHISKEY' || item === 'ITEM_CIGAR') && changesTricks(state);
   for (const wait of items.waiting) {
     // Заказы вышли слишком разными или заказ ушёл бы за границу — предмет не пропадает, ждёт следующего раунда.
-    if (itemWaits(state, wait) || effectBlock(state, wait.player, wait) || (wait.item === 'ITEM_ENVELOPE' && items.envelope[wait.player])) left.push(wait);
+    if (forBids(wait.item) || itemWaits(state, wait) || effectBlock(state, wait.player, wait) || (wait.item === 'ITEM_ENVELOPE' && items.envelope[wait.player])) left.push(wait);
     else applyItem(state, wait.player, wait);
   }
   items.waiting = left;
@@ -307,6 +364,10 @@ function applyItem(state: GameState, player: number, request: ItemRequest): void
       items.envelope[player] = true;
       break;
     case 'ITEM_WHISKEY': {
+      if (changesTricks(state)) {
+        [state.taken[player], state.taken[target!]] = [state.taken[target!], state.taken[player]];
+        break;
+      }
       // Обмен — одной операцией: оба заказа меняются одновременно.
       const mine = state.bids[player];
       state.bids[player] = state.bids[target!];
@@ -314,10 +375,15 @@ function applyItem(state: GameState, player: number, request: ItemRequest): void
       break;
     }
     case 'ITEM_CIGAR':
-      state.bids[player] = state.bids[player]! + request.option!;
+      if (changesTricks(state)) state.taken[player] += request.option!;
+      else state.bids[player] = state.bids[player]! + request.option!;
       break;
     case 'ITEM_MONOCLE': {
-      const hand = state.hands[target!];
+      // Второй монокль на того же соперника показывает другую карту (пока есть непоказанные).
+      const shown = items.reveals.flatMap((r) => (r.item === 'ITEM_MONOCLE' && r.player === player && r.target === target ? [r.card] : []));
+      const all = state.hands[target!];
+      const fresh = all.filter((c) => !shown.some((s) => s.suit === c.suit && s.rank === c.rank));
+      const hand = fresh.length > 0 ? fresh : all;
       // Случайная карта — из генератора предметов, не из тасовки: дальнейшие раздачи не сдвигаются.
       const card = hand[randomInt(items.rng!, 0, hand.length - 1)];
       items.reveals.push({ player, item, target: target!, card: { ...card } });
@@ -342,14 +408,17 @@ function applyItem(state: GameState, player: number, request: ItemRequest): void
 
 /**
  * Начало раунда: прошлый раунд закончился — его эффекты снимаются, отложенные вступают в силу.
- * Повязка ждёт раунда, где заказывают после раздачи (в «Минусах», «Плюсах» и «Тёмной» — переносится).
+ * Повязка: в раунде с заказом его делают вслепую, в «Минусах» и «Плюсах» вслепую играют весь раунд; «Тёмная» — и так
+ * вслепую, поэтому там повязка переносится на следующий раунд.
  * Пресс — в следующем раунде, каким бы он ни был.
  */
 export function startRoundItems(state: GameState): void {
   if (!state.items) return;
   const items = state.items;
   const mode = currentRound(state).mode;
-  const blindRound = hasBidding(mode) && !bidsBeforeDeal(mode);
+  const blindRound = !bidsBeforeDeal(mode);
+  itemsOf(state);
+  items.blindSeed = randomInt(items.rng!, 0, 2 ** 31 - 1);
   for (let p = 0; p < playerCount(state); p++) {
     if (items.blindfold[p]) event(state, 'ITEM_EFFECT_EXPIRED', p, 'ITEM_BLINDFOLD');
     if (items.press[p]) event(state, 'ITEM_EFFECT_EXPIRED', p, 'ITEM_CARD_PRESS');

@@ -208,18 +208,19 @@ describe('Награды', () => {
     };
     expect(three([]).items!.inventory[0]).toHaveLength(2);
     // Место на один: первый сразу в запас, второй — на выбор.
-    const one = three(['ITEM_CIGAR']);
-    expect(one.items!.inventory[0]).toHaveLength(2);
+    const filler = (n: number) => Array.from({ length: n }, () => 'ITEM_CIGAR' as ItemId);
+    const one = three(filler(ITEM_INVENTORY_CAPACITY - 1));
+    expect(one.items!.inventory[0]).toHaveLength(ITEM_INVENTORY_CAPACITY);
     expect(one.items!.offers![0]).not.toBeNull();
     // Запас полон: спрашиваем о наградах по очереди; отказ от первой не отменяет вторую.
-    const full = three(['ITEM_CIGAR', 'ITEM_CIGAR']);
+    const full = three(filler(ITEM_INVENTORY_CAPACITY));
     const second = full.items!.nextOffers![0]!;
     expect(second).not.toBeNull();
     expect(viewFor(full, 0).items!.nextOffers).toBeUndefined();
     respondOffer(full, 0, null);
     expect(full.items!.offers![0]).toBe(second);
     respondOffer(full, 0, 'ITEM_CIGAR');
-    expect(full.items!.inventory[0]).toEqual(['ITEM_CIGAR', second]);
+    expect(full.items!.inventory[0]).toEqual([...filler(ITEM_INVENTORY_CAPACITY - 1), second]);
     expect(full.items!.offers![0]).toBeNull();
   });
 
@@ -241,12 +242,12 @@ describe('Награды', () => {
     awardRoundItems(game);
     const offer = game.items!.offers![0];
     expect(offer).not.toBeNull();
-    expect(game.items!.inventory[0]).toEqual(['ITEM_CIGAR', 'ITEM_CIGAR']);
+    expect(game.items!.inventory[0]).toEqual(Array(ITEM_INVENTORY_CAPACITY).fill('ITEM_CIGAR'));
     // Награду видит только сам игрок.
     expect(viewFor(game, 1).items!.offers!.every((o) => o === null)).toBe(true);
     expect(() => respondOffer(game, 0, 'ITEM_MONOCLE')).toThrow('item.notOwned');
     respondOffer(game, 0, 'ITEM_CIGAR');
-    expect(game.items!.inventory[0]).toEqual(['ITEM_CIGAR', offer]);
+    expect(game.items!.inventory[0]).toEqual([...Array(ITEM_INVENTORY_CAPACITY - 1).fill('ITEM_CIGAR'), offer]);
     expect(() => respondOffer(game, 0, null)).toThrow('item.noOffer');
   });
 

@@ -1,6 +1,6 @@
 // Переводит состояние партии из движка в то, что видит один игрок за 3D-столом.
 
-import { type Card, type GameState, type ItemId, currentRound, hasBidding, isBidHidden, isBlindfolded, jokerEffect, legalCardsFor } from '../engine';
+import { type Card, type GameState, type ItemId, currentRound, hasBidding, isBidHidden, isBlindPlay, isBlindfolded, blindSlots, jokerEffect, legalCardsFor } from '../engine';
 import type { TableState } from './tableView';
 
 /** `me` — номер игрока, глазами которого смотрим. Его место — 0, остальные по часовой стрелке. */
@@ -61,10 +61,12 @@ export function tableStateFromGame(game: GameState, me: number): TableState {
     // Предметы: применения этого раунда (для анимаций) и закрытые конверты.
     itemShows: (game.items?.log ?? [])
       .filter((entry) => entry.type === 'ITEM_USE_STARTED')
-      .map((entry) => {
-        const knight = entry.item === 'ITEM_CHESS_KNIGHT' && entry.player === me ? game.items!.reveals.find((r) => r.item === 'ITEM_CHESS_KNIGHT' && r.player === me) : undefined;
-        // Монокль: какую карту я подсмотрел (по порядку применений — в раунде у меня одно).
-        const monocle = entry.item === 'ITEM_MONOCLE' && entry.player === me ? game.items!.reveals.find((r) => r.item === 'ITEM_MONOCLE' && r.player === me) : undefined;
+      .map((entry, _, uses) => {
+        // Который по счёту такой предмет я применил в этом раунде: у каждого применения свой результат.
+        const nth = uses.filter((e) => e.item === entry.item && e.player === me && e.seq < entry.seq).length;
+        const knight = entry.item === 'ITEM_CHESS_KNIGHT' && entry.player === me ? game.items!.reveals.filter((r) => r.item === 'ITEM_CHESS_KNIGHT' && r.player === me)[nth] : undefined;
+        // Монокль: какую карту я подсмотрел (по порядку применений).
+        const monocle = entry.item === 'ITEM_MONOCLE' && entry.player === me ? game.items!.reveals.filter((r) => r.item === 'ITEM_MONOCLE' && r.player === me)[nth] : undefined;
         const owner = knight && knight.item === 'ITEM_CHESS_KNIGHT' ? knight.owner : undefined;
         return {
           seq: entry.seq,
@@ -85,7 +87,9 @@ export function tableStateFromGame(game: GameState, me: number): TableState {
     // В раундах по 9 карт козырь — последняя карта раздающего, она остаётся у него в руке.
     trumpSeat: game.trumpCard && game.dealt && currentRoundCards(game) * count >= 36 ? seatOf(game.dealer) : null,
     trump: game.trump,
-    playable: myTurn ? legalCardsFor(game, me) : [],
+    playable: myTurn && !isBlindPlay(game, me) ? legalCardsFor(game, me) : [],
+    // Повязка в «Минусах» и «Плюсах»: моя рука рубашкой вверх, светятся те карты, которыми можно пойти.
+    blind: isBlindPlay(game, me) ? blindSlots(game, me) : null,
     bidding: game.phase === 'bidding' && game.turn === me,
     taken: bySeat((player) => game.taken[player] ?? 0, 0),
     deckSeat: seatOf(game.dealt ? (game.dealer + 1) % count : game.dealer),

@@ -23,11 +23,11 @@ const TABLE_SCALE = TABLE_RADIUS / 5.85;
 export const TABLE_GROWTH = TABLE_SCALE / 1.4;
 /**
  * Места на сукне у каждого игрока, [вправо от него, от центра стола к нему] — те же, что вырезаны в модели стола
- * (SLOTS, TRAY в poker_table_v2.py). Справа — два круга под предметы, слева — ячейка под взятки.
+ * (SLOTS, TRAY в poker_table_v2.py). Справа — три круга под предметы треугольником, слева — ячейка под взятки.
  */
-export const ITEM_SLOTS: readonly (readonly [number, number])[] = [[0.26 * METRE, 0.756 * METRE], [0.453 * METRE, 0.659 * METRE]];
+export const ITEM_SLOTS: readonly (readonly [number, number])[] = [[0.271 * METRE, 0.649 * METRE], [0.427 * METRE, 0.559 * METRE], [0.4275 * METRE, 0.74 * METRE]];
 /** Радиус круга под предмет, м. */
-export const ITEM_SLOT_RADIUS = 0.095;
+export const ITEM_SLOT_RADIUS = 0.083;
 export const TRICK_TRAY: readonly [number, number] = [-0.28 * METRE, 0.74 * METRE];
 /** Пол террасы: сукно на 0.72 м выше пола. */
 export const FLOOR_Y = -MODEL_FELT_HEIGHT * METRE;

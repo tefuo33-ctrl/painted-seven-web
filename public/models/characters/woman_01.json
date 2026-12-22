@@ -67,7 +67,7 @@
    "name": "finger1_L",
    "parent": "hand_L",
    "pivot_m": [
-    0.315,
+    0.31,
     0.02,
     0.57
    ]
@@ -76,7 +76,7 @@
    "name": "finger2_L",
    "parent": "hand_L",
    "pivot_m": [
-    0.315,
+    0.31,
     0.0,
     0.57
    ]
@@ -85,7 +85,7 @@
    "name": "finger3_L",
    "parent": "hand_L",
    "pivot_m": [
-    0.315,
+    0.31,
     -0.02,
     0.57
    ]
@@ -94,7 +94,7 @@
    "name": "finger4_L",
    "parent": "hand_L",
    "pivot_m": [
-    0.315,
+    0.31,
     -0.04,
     0.57
    ]
@@ -145,7 +145,7 @@
    "name": "finger1_R",
    "parent": "hand_R",
    "pivot_m": [
-    -0.315,
+    -0.31,
     0.02,
     0.57
    ]
@@ -154,7 +154,7 @@
    "name": "finger2_R",
    "parent": "hand_R",
    "pivot_m": [
-    -0.315,
+    -0.31,
     0.0,
     0.57
    ]
@@ -163,7 +163,7 @@
    "name": "finger3_R",
    "parent": "hand_R",
    "pivot_m": [
-    -0.315,
+    -0.31,
     -0.02,
     0.57
    ]
@@ -172,7 +172,7 @@
    "name": "finger4_R",
    "parent": "hand_R",
    "pivot_m": [
-    -0.315,
+    -0.31,
     -0.04,
     0.57
    ]
@@ -244,7 +244,7 @@
    "name": "finger1b_L",
    "parent": "finger1_L",
    "pivot_m": [
-    0.315,
+    0.31,
     0.02,
     0.55
    ]
@@ -253,7 +253,7 @@
    "name": "finger2b_L",
    "parent": "finger2_L",
    "pivot_m": [
-    0.315,
+    0.31,
     0.0,
     0.55
    ]
@@ -262,7 +262,7 @@
    "name": "finger3b_L",
    "parent": "finger3_L",
    "pivot_m": [
-    0.315,
+    0.31,
     -0.02,
     0.55
    ]
@@ -271,7 +271,7 @@
    "name": "finger4b_L",
    "parent": "finger4_L",
    "pivot_m": [
-    0.315,
+    0.31,
     -0.04,
     0.55
    ]
@@ -289,7 +289,7 @@
    "name": "finger1b_R",
    "parent": "finger1_R",
    "pivot_m": [
-    -0.315,
+    -0.31,
     0.02,
     0.55
    ]
@@ -298,7 +298,7 @@
    "name": "finger2b_R",
    "parent": "finger2_R",
    "pivot_m": [
-    -0.315,
+    -0.31,
     0.0,
     0.55
    ]
@@ -307,7 +307,7 @@
    "name": "finger3b_R",
    "parent": "finger3_R",
    "pivot_m": [
-    -0.315,
+    -0.31,
     -0.02,
     0.55
    ]
@@ -316,7 +316,7 @@
    "name": "finger4b_R",
    "parent": "finger4_R",
    "pivot_m": [
-    -0.315,
+    -0.31,
     -0.04,
     0.55
    ]
@@ -647,7 +647,7 @@
   "balanced": {
    "file": "woman_01.glb",
    "voxel_m": 0.01,
-   "voxels": 265042,
+   "voxels": 263462,
    "metrics": {
     "note": "ручная модель по кубику"
    }

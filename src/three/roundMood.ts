@@ -1,7 +1,7 @@
 // Настроение раунда: по свету сразу видно, какой раунд идёт.
-//  - «Тёмная»: весь раунд горит только лампа над столом, белым и вниз; комната и люди — в полутьме;
-//  - «Плюса» и «Минуса»: в начале раунда свет на пару секунд становится зелёным или красным, потом остаётся
-//    едва заметный оттенок.
+//  - «Тёмная»: весь раунд за балконом глухая ночь, горит только яркая белая лампа — видно стол, людей и зал рядом;
+//  - «Плюса» и «Минуса»: в начале раунда свет секунду мигает зелёным или красным (и знаки «+» или «−» на экране,
+//    roundSigns.ts), потом остаётся едва заметный оттенок.
 // Здесь только числа (что сейчас и куда плавно идёт); свет по ним ставят stage.ts и location.ts.
 
 import * as THREE from 'three';
@@ -12,10 +12,10 @@ export const calmMotion = (): boolean => typeof window !== 'undefined' && window
 
 /** За сколько гаснет и возвращается свет в «Тёмной» (с). */
 const DARK_SECONDS = 1.8;
-/** Цветной свет: разгорается, держится и гаснет (с). Разгорается не мгновенно — это не вспышка. */
-const WASH_RISE = 0.8;
-const WASH_HOLD = 1.5;
-const WASH_FALL = 1.8;
+/** Мигание цветным светом: сколько раз и сколько длится каждое (с). Плавно и не чаще двух раз в секунду — не стробоскоп. */
+export const BLINKS = 2;
+export const BLINK_SECONDS = 0.6;
+const WASH_FALL = 1.2;
 /** Оттенок, который остаётся до конца раунда. */
 const WASH_REST = 0.07;
 
@@ -50,9 +50,11 @@ export class RoundMood {
 
     const tinted = this.mode === 'plus' || this.mode === 'minus';
     this.washAge += delta;
-    const peak = this.calm ? 0.5 : 1;
-    const goal = !tinted ? 0 : this.washAge < WASH_RISE + WASH_HOLD ? peak : WASH_REST;
-    this.wash = approach(wash, goal, delta / (goal > wash ? WASH_RISE : WASH_FALL));
+    // «Меньше движения»: одно слабое разгорание вместо мигания.
+    const [peak, count] = this.calm ? [0.5, 1] : [1, BLINKS];
+    const length = this.calm ? BLINK_SECONDS * BLINKS : BLINK_SECONDS;
+    const pulse = tinted && this.washAge < length * count ? peak * Math.sin((Math.PI * this.washAge) / length) ** 2 : 0;
+    this.wash = Math.max(pulse, approach(wash, tinted ? WASH_REST : 0, delta / (pulse > 0 ? 0.25 : WASH_FALL)));
     let recolored = false;
     if (tinted) {
       const color = this.mode === 'plus' ? PLUS : MINUS;

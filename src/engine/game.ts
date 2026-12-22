@@ -7,7 +7,7 @@
 
 import { type Card, type Suit, SUITS, createDeck, isJoker, sameCard } from './cards';
 import { type Rng, deal, randomInt, shuffle } from './deck';
-import { type ItemsState, awardRoundItems, dealtItems, isPressed, itemsOf, releaseWaiting, startRoundItems } from './items';
+import { type ItemsState, awardRoundItems, blindHand, blindSlots, dealtItems, isBlindPlay, isPressed, itemsOf, releaseWaiting, startRoundItems } from './items';
 import {
   type RoundSpec,
   MIN_PLAYERS,
@@ -361,6 +361,19 @@ export function playCard(
   }
 }
 
+/**
+ * Ход вслепую (повязка в «Минусах» и «Плюсах»): игрок называет только место карты в своей закрытой руке.
+ * Вытянул 7♠ — она играется как выгоднее: в «Плюсах» самая сильная, в «Минусах» самая слабая.
+ */
+export function playBlind(state: GameState, player: number, slot: number): void {
+  if (state.phase !== 'playing') throw new Error('Сейчас нельзя ходить');
+  if (player !== state.turn) throw new Error('Ходит другой игрок');
+  if (!isBlindPlay(state, player)) throw new Error('Игрок видит свои карты');
+  if (!Number.isInteger(slot) || !blindSlots(state, player)[slot]) throw new Error('Этой картой сейчас ходить нельзя');
+  const mode = currentRound(state).mode === 'plus' && !isPressed(state, player) ? 'high' : 'low';
+  playCard(state, player, blindHand(state, player)[slot], { mode });
+}
+
 /** Забрать сыгранную взятку: победитель получает её и заходит следующим. */
 export function finishTrick(state: GameState): void {
   if (state.phase !== 'trickEnd' || state.trickWinner === null) {
@@ -368,7 +381,8 @@ export function finishTrick(state: GameState): void {
   }
   const winner = state.trickWinner;
   if (!Number.isInteger(winner) || winner < 0 || winner >= playerCount(state)) throw new Error('Неизвестный победитель взятки');
-  state.taken[winner]++;
+  // Сигара в «Плюсах» могла уже прибавить взятку: больше, чем карт в раунде, их всё равно не бывает.
+  state.taken[winner] = Math.min(state.taken[winner] + 1, Math.max(currentRound(state).cards, state.taken[winner]));
   state.seen.push(...state.trick.map((play) => play.card));
   state.trick = [];
   state.trickWinner = null;

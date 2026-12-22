@@ -626,6 +626,7 @@ const BOT_GLASSES: Record<string, { width: number; y: number; front: number }> =
   man_04: { width: 0.34, y: 0.215, front: 0.23 },
   man_05: { width: 0.42, y: 0.12, front: 0.235 },
   woman_01: { width: 0.36, y: 0.12, front: 0.225 },
+  woman_02: { width: 0.36, y: 0.185, front: 0.225 },
 };
 const GLASSES_NODE = 'M_glasses_sunglasses__head';
 
@@ -975,6 +976,7 @@ CIGAR_GRIPS.man_02 = CIGAR_GRIPS.man_01; // кисти одинаковые
 CIGAR_GRIPS.man_04 = CIGAR_GRIPS.man_01;
 CIGAR_GRIPS.man_05 = CIGAR_GRIPS.man_01;
 CIGAR_GRIPS.woman_01 = CIGAR_GRIPS.man_01;
+CIGAR_GRIPS.woman_02 = CIGAR_GRIPS.man_01;
 /**
  * Кисть-«лего» (кольцо «C», пальцы не гнутся, отверстие 2 см — сигара толщиной 4,7 см в него не входит):
  * сигара прижата снаружи к прорези кольца, под его серединой (сдвиг от середины кольца, левая кисть).

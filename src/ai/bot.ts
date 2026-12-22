@@ -22,6 +22,7 @@ import {
   createDeck,
   isBidHidden,
   isBlindfolded,
+  isBlindPlay,
   isPressed,
   currentRound,
   finishTrick,
@@ -439,6 +440,11 @@ export function chooseBid(state: GameState, player: number, level?: BotLevel, ra
 }
 
 export function chooseMove(state: GameState, player: number, level?: BotLevel, random: Random = Math.random): BotMove {
+  // Повязка в «Минусах» и «Плюсах»: своих карт бот не видит и тянет любую из разрешённых.
+  if (isBlindPlay(state, player)) {
+    const legal = legalCardsFor(state, player);
+    return { card: legal[Math.floor(random() * legal.length)], joker: { mode: currentRound(state).mode === 'plus' && !isPressed(state, player) ? 'high' : 'low' } };
+  }
   const depth = level ?? state.settings.botLevel;
   const search = SEARCH[depth];
 

@@ -9,7 +9,7 @@ import { smooth } from './gfx';
 import { type Hall, LANTERN_POSITIONS, SKY, type Sky, URL_SKY, lightingFor, loadPanorama, loadSunsetScene, mergeStatic, tintPanorama } from './sunset';
 import type { RoundMood } from './roundMood';
 import { setShineLevel, setShineSky, shiny } from './shine';
-import { METRE, TABLE_RADIUS } from './table';
+import { METRE } from './table';
 
 /** Потолок зала в координатах игры: (3.6 м − 0.72 м) · METRE; до него доходит цепь люстры. */
 const CEILING_Y = 21;
@@ -22,15 +22,17 @@ const SUN_LIGHT = 2.2;
 const AMBIENT_LIGHT = 1.1;
 const SKY_LIGHT = 0.9;
 const LANTERN_LIGHT = 30;
-/** Обычно лампа светит на всё, что ниже неё; в «Тёмной» — белым конусом только на стол, с мягким краем. */
+/** Обычно лампа светит на всё, что ниже неё; в «Тёмной» — ярким белым конусом на стол и на людей за ним. */
 const LAMP_ANGLE = Math.PI / 2 - 0.01;
 const LAMP_EDGE = 0.02;
 const DARK_COLOR = new THREE.Color(0xfffaf4);
-const DARK_LIGHT = 74;
-const DARK_EDGE = 0.4;
-/** Сколько остаётся в «Тёмной»: от света зала и вида за окнами, от общего света на людях. */
-const DARK_HALL = new THREE.Color(0.13, 0.13, 0.16);
-const DARK_AMBIENT = 0.2;
+const DARK_LIGHT = 105;
+const DARK_EDGE = 0.35;
+const DARK_ANGLE = (76 * Math.PI) / 180;
+/** Сколько остаётся в «Тёмной» от общего света на людях (зал — в sunset.ts, setNight). */
+const DARK_AMBIENT = 0.3;
+/** За балконом в «Тёмной» — глухая ночь: ни солнца, ни моря, ни огней. */
+const DARK_OUTSIDE = new THREE.Color(0.004, 0.005, 0.009);
 /** Отражённый от сукна белый свет: чуть подсвечивает людей снизу. */
 const DARK_BOUNCE = new THREE.Color(0.75, 0.8, 0.78);
 
@@ -106,7 +108,6 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
   const lampY = attachY - 0.5 * metre;
   light.position.set(0, lampY, 0);
   group.add(light, light.target);
-  const darkAngle = Math.atan((TABLE_RADIUS * 1.25) / lampY);
   /** Настроение раунда: насколько темно, сила цветного света и его цвет. */
   const mood = { dark: 0, wash: 0, color: new THREE.Color() };
   const roomTint = new THREE.Color(1, 1, 1);
@@ -132,15 +133,15 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
     const fade = THREE.MathUtils.lerp(1, DARK_AMBIENT, mood.dark);
     for (const sun of suns) {
       washed(sun.color.copy(light.sunColor), 0.8);
-      sun.intensity = SUN_LIGHT * light.sunStrength * fade;
+      sun.intensity = SUN_LIGHT * light.sunStrength * (1 - mood.dark); // в «Тёмной» солнце село
       sun.position.copy(light.sunDirection).multiplyScalar(60);
     }
     for (const ambient of ambients) {
-      washed(ambient.color.copy(light.ambient), 0.8);
+      washed(ambient.color.copy(light.ambient).lerp(DARK_BOUNCE, mood.dark), 0.8);
       ambient.intensity = AMBIENT_LIGHT * fade;
     }
     for (const hemi of hemis) {
-      washed(hemi.color.copy(light.skyTop), 0.8);
+      washed(hemi.color.copy(light.skyTop).lerp(DARK_COLOR, mood.dark), 0.8);
       washed(hemi.groundColor.copy(light.skyGround).lerp(DARK_BOUNCE, mood.dark), 0.8);
       hemi.intensity = SKY_LIGHT * fade;
     }
@@ -199,14 +200,15 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
       washed(light.color.set(TABLE_COLOR).lerp(DARK_COLOR, darkness), 0.7);
       light.intensity = THREE.MathUtils.lerp(TABLE_LIGHT, DARK_LIGHT, darkness);
       // Конус сужается плавно, от полсферы до стола.
-      light.angle = THREE.MathUtils.lerp(LAMP_ANGLE, darkAngle, darkness);
+      light.angle = THREE.MathUtils.lerp(LAMP_ANGLE, DARK_ANGLE, darkness);
       light.penumbra = THREE.MathUtils.lerp(LAMP_EDGE, DARK_EDGE, darkness);
       applyLight(sky);
-      const room = washed(roomTint.setRGB(1, 1, 1).lerp(DARK_HALL, darkness), 0.75);
+      const room = washed(roomTint.setRGB(1, 1, 1), 0.75);
       hall?.setTint(room);
+      hall?.setNight(darkness);
       setShineLevel(THREE.MathUtils.lerp(1, 0.35, darkness));
-      for (const { material, emissive } of candles) material.emissive.copy(emissive).multiply(room);
-      tintPanorama(room.clone().multiplyScalar(THREE.MathUtils.lerp(1, 0.6, darkness))); // за окнами ещё темнее
+      for (const { material, emissive } of candles) material.emissive.copy(emissive).multiply(room).lerp(emissive.clone().multiplyScalar(0.5).lerp(DARK_COLOR, 0.5), darkness);
+      tintPanorama(room.clone().lerp(DARK_OUTSIDE, darkness));
     },
     setSky(next) {
       const wanted = URL_SKY ?? next;

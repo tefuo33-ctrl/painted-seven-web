@@ -137,6 +137,8 @@ interface Live {
   bars?: THREE.Mesh[];
   barsFrom?: number;
   closeAt?: number;
+  /** Конверт: с этой секунды он закрыт и просто лежит — можно показывать следующий предмет. */
+  settled?: number;
   closeClip?: THREE.AnimationClip | null;
   /** Сигара: дым из огонька. */
   smoke?: CigarSmoke;
@@ -365,141 +367,178 @@ export class ItemFx {
     this.mouthSmoke.exhale(this.toGroup(MOUTH, FACE), FACE);
   }
 
+  /** Показы каждого игрока идут по очереди: второй предмет подряд — когда закончился первый. */
+  private lines = new Map<number, { now: { live?: Live | null } | null; next: ItemShow[] }>();
+
   play(show: ItemShow): void {
-    void loadItemModel(show.item).then(async (gltf) => {
-      if (!gltf) return;
-      const worn = WORN[show.item];
-      if (worn && show.seat !== 0 && (await this.putOnHead(show.item, show.seat, worn.root, worn.fits, () => worn.clips, worn.hold))) return;
-      const at = (show.item === 'ITEM_BLINDFOLD' || show.item === 'ITEM_CARD_PRESS') && show.targetSeat !== undefined ? show.targetSeat : show.seat;
-      let position = this.spotFor(at);
-      // Виски — между двумя игроками.
-      if (show.item === 'ITEM_WHISKEY' && show.targetSeat !== undefined) {
-        position = position.lerp(this.spotFor(show.targetSeat), 0.5);
-        // Напротив — это середина стола, а там лежит взятка: пьют посреди раунда, поэтому бутылка — сбоку от карт.
-        if (position.length() < 2) position = seatPoint(show.seat, WHISKEY_ASIDE, 0, 0);
+    let line = this.lines.get(show.seat);
+    if (!line) this.lines.set(show.seat, (line = { now: null, next: [] }));
+    line.next.push(show);
+    this.nextShows();
+  }
+
+  /** Начать следующий показ у тех, чей прошлый закончился (предмет исчез; конверт — закрылся и лежит). */
+  private nextShows(): void {
+    for (const line of this.lines.values()) {
+      const live = line.now?.live;
+      const ended = !line.now || live === null || (live && (!this.live.includes(live) || (live.left === Infinity && live.settled !== undefined && live.age > live.settled)));
+      if (!ended) continue;
+      const show = line.next.shift();
+      if (!show) {
+        line.now = null;
+        continue;
       }
-      const fp = show.seat === 0 && this.firstPerson?.ready ? this.firstPerson : null;
-      if (fp && (await this.playMine(show, gltf, fp, position))) return;
-      if (!fp && show.seat === 0 && show.item === 'ITEM_PINK_GLASSES') {
-        // Смотрю сверху: рук не видно — только розовый оттенок и цифры козырей.
-        this.onGlassesWorn();
-        return;
+      const now: { live?: Live | null } = (line.now = {});
+      this.present(show).then(
+        (shown) => (now.live = shown),
+        (error) => {
+          console.error(error);
+          now.live = null; // показ не вышел — следующий всё равно начнётся
+        },
+      );
+    }
+  }
+
+  /** Показать применение. Возвращает предмет на столе или на голове; null — показ уже закончился (в моих руках). */
+  private async present(show: ItemShow): Promise<Live | null> {
+    const lines = this.lines;
+    const gltf = await loadItemModel(show.item);
+    if (!gltf || lines !== this.lines) return null;
+    const worn = WORN[show.item];
+    const onHead = worn && show.seat !== 0 ? await this.putOnHead(show.item, show.seat, worn.root, worn.fits, () => worn.clips, worn.hold) : null;
+    if (onHead) return onHead;
+    const at = (show.item === 'ITEM_BLINDFOLD' || show.item === 'ITEM_CARD_PRESS') && show.targetSeat !== undefined ? show.targetSeat : show.seat;
+    let position = this.spotFor(at);
+    // Виски — между двумя игроками.
+    if (show.item === 'ITEM_WHISKEY' && show.targetSeat !== undefined) {
+      position = position.lerp(this.spotFor(show.targetSeat), 0.5);
+      // Напротив — это середина стола, а там лежит взятка: пьют посреди раунда, поэтому бутылка — сбоку от карт.
+      if (position.length() < 2) position = seatPoint(show.seat, WHISKEY_ASIDE, 0, 0);
+    }
+    const fp = show.seat === 0 && this.firstPerson?.ready ? this.firstPerson : null;
+    if (fp && (await this.playMine(show, gltf, fp, position))) return null;
+    if (lines !== this.lines) return null; // пока предмет был в руках, партию сменили
+    if (!fp && show.seat === 0 && show.item === 'ITEM_PINK_GLASSES') {
+      // Смотрю сверху: рук не видно — только розовый оттенок и цифры козырей.
+      this.onGlassesWorn();
+      return null;
+    }
+    // Сигара, которую возьмёт персонаж, — у края сукна со стороны его свободной руки (иначе не дотянуться).
+    const handSide = show.item === 'ITEM_CIGAR' ? this.actors?.freeSide(show.seat) ?? null : null;
+    if (handSide) position = seatPoint(show.seat, handSide === 'R' ? CIGAR_REACH_SIDE : -CIGAR_REACH_SIDE, 0, FELT_RADIUS * CIGAR_REACH_SPOT);
+    const root = new THREE.Group();
+    const model = gltf.scene.clone(true);
+    dressItem(model, show.item, true);
+    // Узел повязки появляется только на голове; на столе она развязана.
+    if (show.item === 'ITEM_BLINDFOLD') model.getObjectByName('Blindfold_Knot')?.removeFromParent();
+    root.add(model);
+    root.position.copy(position);
+    root.scale.setScalar(fp ? METRE * ITEM_SCALE : 0.0001);
+    // Лицом к центру стола.
+    root.lookAt(new THREE.Vector3(0, position.y, 0));
+    this.group.add(root);
+    const mixer = new THREE.AnimationMixer(model);
+    // Сигара: свой дым (кубики в Three.js); кубики дыма из модели прячем — они ехали одной колонной.
+    let smoke: CigarSmoke | undefined;
+    if (show.item === 'ITEM_CIGAR') {
+      const ember = model.getObjectByName('Cigar_Ember');
+      const gltfSmoke = model.getObjectByName('Cigar_Smoke');
+      if (gltfSmoke) gltfSmoke.visible = false;
+      if (ember) smoke = new CigarSmoke(model, ember);
+    }
+    const clips = (USE_SEQUENCE[show.item] ?? [USE_ACTION[show.item]])
+      .map((name) => THREE.AnimationClip.findByName(gltf.animations, name))
+      .filter((clip): clip is THREE.AnimationClip => !!clip);
+    const queue: { at: number; run: () => void }[] = [];
+    const running: THREE.AnimationAction[] = [];
+    const owned: THREE.Material[] = [];
+    let duration = 0;
+    let takeAt = -1;
+    let glow: Live['ember'];
+    for (const clip of clips) {
+      // Сигару возьмёт персонаж: перед затяжкой рука берёт её со стола (Cigar_Puff — позже).
+      if (handSide && clip.name === 'Cigar_Puff') {
+        takeAt = duration;
+        duration += CIGAR_SMOKE.puffClip;
       }
-      // Сигара, которую возьмёт персонаж, — у края сукна со стороны его свободной руки (иначе не дотянуться).
-      const handSide = show.item === 'ITEM_CIGAR' ? this.actors?.freeSide(show.seat) ?? null : null;
-      if (handSide) position = seatPoint(show.seat, handSide === 'R' ? CIGAR_REACH_SIDE : -CIGAR_REACH_SIDE, 0, FELT_RADIUS * CIGAR_REACH_SPOT);
-      const root = new THREE.Group();
-      const model = gltf.scene.clone(true);
-      dressItem(model, show.item, true);
-      // Узел повязки появляется только на голове; на столе она развязана.
-      if (show.item === 'ITEM_BLINDFOLD') model.getObjectByName('Blindfold_Knot')?.removeFromParent();
-      root.add(model);
-      root.position.copy(position);
-      root.scale.setScalar(fp ? METRE * ITEM_SCALE : 0.0001);
-      // Лицом к центру стола.
-      root.lookAt(new THREE.Vector3(0, position.y, 0));
-      this.group.add(root);
-      const mixer = new THREE.AnimationMixer(model);
-      // Сигара: свой дым (кубики в Three.js); кубики дыма из модели прячем — они ехали одной колонной.
-      let smoke: CigarSmoke | undefined;
-      if (show.item === 'ITEM_CIGAR') {
-        const ember = model.getObjectByName('Cigar_Ember');
-        const gltfSmoke = model.getObjectByName('Cigar_Smoke');
-        if (gltfSmoke) gltfSmoke.visible = false;
-        if (ember) smoke = new CigarSmoke(model, ember);
-      }
-      const clips = (USE_SEQUENCE[show.item] ?? [USE_ACTION[show.item]])
-        .map((name) => THREE.AnimationClip.findByName(gltf.animations, name))
-        .filter((clip): clip is THREE.AnimationClip => !!clip);
-      const queue: { at: number; run: () => void }[] = [];
-      const running: THREE.AnimationAction[] = [];
-      const owned: THREE.Material[] = [];
-      let duration = 0;
-      let takeAt = -1;
-      let glow: Live['ember'];
-      for (const clip of clips) {
-        // Сигару возьмёт персонаж: перед затяжкой рука берёт её со стола (Cigar_Puff — позже).
-        if (handSide && clip.name === 'Cigar_Puff') {
-          takeAt = duration;
-          duration += CIGAR_SMOKE.puffClip;
+      // Следующая анимация сменяет прошлые, если двигает те же части (сигару берут, а потом
+      // подносят ко рту); прошлые с другими частями остаются в последнем кадре (пробка на столе).
+      const start = (): void => playOver(mixer, clip, running);
+      if (duration === 0) start();
+      else queue.push({ at: duration, run: start });
+      this.cue(queue, clip.name, duration, model);
+      if (clip.name === 'Cigar_Light') {
+        // Огонёк загорается, когда к нему поднесли зажигалку, и дальше тлеет.
+        const ember = emberMaterial(model);
+        if (ember) {
+          owned.push(ember);
+          ember.emissiveIntensity = 0;
+          glow = { material: ember, litAt: duration + CIGAR_LIT_AT, puffAt: Infinity };
         }
-        // Следующая анимация сменяет прошлые, если двигает те же части (сигару берут, а потом
-        // подносят ко рту); прошлые с другими частями остаются в последнем кадре (пробка на столе).
-        const start = (): void => playOver(mixer, clip, running);
-        if (duration === 0) start();
-        else queue.push({ at: duration, run: start });
-        this.cue(queue, clip.name, duration, model);
-        if (clip.name === 'Cigar_Light') {
-          // Огонёк загорается, когда к нему поднесли зажигалку, и дальше тлеет.
-          const ember = emberMaterial(model);
-          if (ember) {
-            owned.push(ember);
-            ember.emissiveIntensity = 0;
-            glow = { material: ember, litAt: duration + CIGAR_LIT_AT, puffAt: Infinity };
-          }
-          if (smoke) queue.push({ at: duration + CIGAR_LIT_AT, run: () => smoke.setLit(true) });
-        }
-        if (clip.name === 'Cigar_Puff' && glow) glow.puffAt = duration + CIGAR_PUFF_AT;
-        if (clip.name === 'Cigar_Puff' && smoke) queue.push({ at: duration + CIGAR_PUFF_AT, run: () => smoke.puff() });
-        duration += clip.duration;
-        // Кладут сигару, когда рука её отпустила.
-        if (handSide && clip.name === 'Cigar_Puff') duration = Math.max(duration, takeAt + CIGAR_SMOKE.release);
+        if (smoke) queue.push({ at: duration + CIGAR_LIT_AT, run: () => smoke.setLit(true) });
       }
-      // Виски: оба, кто чокнулся, выпили — навеселе.
-      if (show.item === 'ITEM_WHISKEY') {
-        const drinkers = [show.seat, show.targetSeat].filter((seat, i, all): seat is number => seat !== undefined && all.indexOf(seat) === i);
-        queue.push({
-          at: duration,
-          run: () =>
-            drinkers.forEach((seat) => {
-              // Я пью сам — бокал в моей руке; соперник захмелеет сразу.
-              if (seat === 0 && this.firstPerson?.ready) void this.firstPerson.drink(gltf, DRUNK_SECONDS);
-              else if (seat === 0) this.firstPerson?.drunk(DRUNK_SECONDS);
-              else {
-                playItemSound('gulp');
-                this.actors?.drunk(seat, DRUNK_SECONDS);
-              }
-            }),
+      if (clip.name === 'Cigar_Puff' && glow) glow.puffAt = duration + CIGAR_PUFF_AT;
+      if (clip.name === 'Cigar_Puff' && smoke) queue.push({ at: duration + CIGAR_PUFF_AT, run: () => smoke.puff() });
+      duration += clip.duration;
+      // Кладут сигару, когда рука её отпустила.
+      if (handSide && clip.name === 'Cigar_Puff') duration = Math.max(duration, takeAt + CIGAR_SMOKE.release);
+    }
+    // Виски: оба, кто чокнулся, выпили — навеселе.
+    if (show.item === 'ITEM_WHISKEY') {
+      const drinkers = [show.seat, show.targetSeat].filter((seat, i, all): seat is number => seat !== undefined && all.indexOf(seat) === i);
+      queue.push({
+        at: duration,
+        run: () =>
+          drinkers.forEach((seat) => {
+            // Я пью сам — бокал в моей руке; соперник захмелеет сразу.
+            if (seat === 0 && this.firstPerson?.ready) void this.firstPerson.drink(gltf, DRUNK_SECONDS);
+            else if (seat === 0) this.firstPerson?.drunk(DRUNK_SECONDS);
+            else {
+              playItemSound('gulp');
+              this.actors?.drunk(seat, DRUNK_SECONDS);
+            }
+          }),
+      });
+    }
+    // Поставили на стол: у каждого предмета свой стук.
+    queue.push({ at: fp ? 0 : 0.12, run: () => playItemSound(SET_SOUND[show.item]) });
+    if (show.item === 'ITEM_ENVELOPE') {
+      for (let i = 0; i < ENVELOPE_BARS; i++) queue.push({ at: duration + i * BAR_STAGGER + BAR_DROP * 0.85, run: () => playItemSound('coin') });
+      this.cue(queue, 'Envelope_Close', duration + ENVELOPE_BARS * BAR_STAGGER + BAR_DROP, model);
+    }
+    queue.sort((a, b) => a.at - b.at);
+    if (clips.length === 0) duration = 2;
+    const live: Live = { root, mixer, left: show.item === 'ITEM_ENVELOPE' ? Infinity : duration + HOLD, age: 0, placed: !!fp, leaving: 0, queue, owned, smoke, ember: glow };
+    const body = model.getObjectByName('Cigar_Body');
+    if (handSide && body && takeAt >= 0) {
+      live.hand = { seat: show.seat, side: handSide, body, takeAt, exhaled: false, clipPos: body.position.clone(), clipQuat: body.quaternion.clone() };
+    }
+    if (show.item === 'ITEM_CHESS_KNIGHT' && show.ownerSeat !== undefined && show.ownerSeat !== null && show.ownerSeat !== show.seat) {
+      live.from = position.clone();
+      live.to = this.spotFor(show.ownerSeat);
+      live.travel = duration;
+    }
+    if (show.item === 'ITEM_ENVELOPE') {
+      this.envelopes.get(show.seat)?.root.removeFromParent();
+      this.envelopes.set(show.seat, live);
+      // Открыть → положить слитки → закрыть. Слитков всегда три: настоящее число выдало бы скрытый заказ.
+      live.barsFrom = duration;
+      live.closeAt = duration + ENVELOPE_BARS * BAR_STAGGER + BAR_DROP;
+      live.settled = live.closeAt + 1.2;
+      live.closeClip = THREE.AnimationClip.findByName(gltf.animations, 'Envelope_Close');
+      void loadGoldBar().then((template) => {
+        if (!template) return;
+        live.bars = Array.from({ length: ENVELOPE_BARS }, () => {
+          const bar = template.clone();
+          bar.scale.setScalar(BAR_IN_ENVELOPE);
+          bar.visible = false;
+          model.add(bar);
+          return bar;
         });
-      }
-      // Поставили на стол: у каждого предмета свой стук.
-      queue.push({ at: fp ? 0 : 0.12, run: () => playItemSound(SET_SOUND[show.item]) });
-      if (show.item === 'ITEM_ENVELOPE') {
-        for (let i = 0; i < ENVELOPE_BARS; i++) queue.push({ at: duration + i * BAR_STAGGER + BAR_DROP * 0.85, run: () => playItemSound('coin') });
-        this.cue(queue, 'Envelope_Close', duration + ENVELOPE_BARS * BAR_STAGGER + BAR_DROP, model);
-      }
-      queue.sort((a, b) => a.at - b.at);
-      if (clips.length === 0) duration = 2;
-      const live: Live = { root, mixer, left: show.item === 'ITEM_ENVELOPE' ? Infinity : duration + HOLD, age: 0, placed: !!fp, leaving: 0, queue, owned, smoke, ember: glow };
-      const body = model.getObjectByName('Cigar_Body');
-      if (handSide && body && takeAt >= 0) {
-        live.hand = { seat: show.seat, side: handSide, body, takeAt, exhaled: false, clipPos: body.position.clone(), clipQuat: body.quaternion.clone() };
-      }
-      if (show.item === 'ITEM_CHESS_KNIGHT' && show.ownerSeat !== undefined && show.ownerSeat !== null && show.ownerSeat !== show.seat) {
-        live.from = position.clone();
-        live.to = this.spotFor(show.ownerSeat);
-        live.travel = duration;
-      }
-      if (show.item === 'ITEM_ENVELOPE') {
-        this.envelopes.get(show.seat)?.root.removeFromParent();
-        this.envelopes.set(show.seat, live);
-        // Открыть → положить слитки → закрыть. Слитков всегда три: настоящее число выдало бы скрытый заказ.
-        live.barsFrom = duration;
-        live.closeAt = duration + ENVELOPE_BARS * BAR_STAGGER + BAR_DROP;
-        live.closeClip = THREE.AnimationClip.findByName(gltf.animations, 'Envelope_Close');
-        void loadGoldBar().then((template) => {
-          if (!template) return;
-          live.bars = Array.from({ length: ENVELOPE_BARS }, () => {
-            const bar = template.clone();
-            bar.scale.setScalar(BAR_IN_ENVELOPE);
-            bar.visible = false;
-            model.add(bar);
-            return bar;
-          });
-        });
-      }
-      this.live.push(live);
-    });
+      });
+    }
+    this.live.push(live);
+    return live;
   }
 
   /** Заказы раскрыты: закрытые конверты на этих местах открываются и уходят. */
@@ -530,6 +569,7 @@ export class ItemFx {
     this.crumbs.clear();
     for (const live of this.live) this.release(live);
     this.live = [];
+    this.lines = new Map();
     this.envelopes.clear();
     this.blindfolds.clear();
     this.headOwner.clear();
@@ -603,6 +643,7 @@ export class ItemFx {
       this.release(live);
       return false;
     });
+    this.nextShows();
     this.mouthSmoke.update(delta);
     this.crumbs.update(delta);
   }

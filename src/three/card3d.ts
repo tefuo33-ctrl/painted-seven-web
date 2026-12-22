@@ -49,11 +49,19 @@ export const cardFlash = { value: new THREE.Vector4() };
  * и поправка другая (setCardLight).
  */
 const CARD_LIGHT_WARM = new THREE.Vector3(0.56, 0.83, 1.06);
-const CARD_LIGHT_WHITE = new THREE.Vector3(0.58, 0.62, 0.62);
+const CARD_LIGHT_WHITE = new THREE.Vector3(0.74, 0.79, 0.84);
 const cardLight = { value: CARD_LIGHT_WARM.clone() };
+/** «Тёмная»: сами карты другие — бумага холодно-белая, рисунок и масти гуще. */
+const cardNight = { value: 0 };
+const NIGHT_ART = `
+      float inkTop = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
+      float paper = smoothstep(0.42, 0.6, min(outgoingLight.r, min(outgoingLight.g, outgoingLight.b)) / max(inkTop, 1e-4)) * smoothstep(0.12, 0.3, inkTop);
+      vec3 nightInk = mix(pow(max(outgoingLight, 0.0), vec3(1.35)) * 1.15, inkTop * vec3(0.93, 0.97, 1.0), paper);
+      outgoingLight = mix(outgoingLight, nightInk, uCardNight);`;
 /** `white` — насколько лампа над столом белая (0 — обычный раунд, 1 — «Тёмная»). */
 export function setCardLight(white: number): void {
   cardLight.value.lerpVectors(CARD_LIGHT_WARM, CARD_LIGHT_WHITE, white);
+  cardNight.value = white;
 }
 
 /** Ребро карты: тонкая светлая кромка сверху и тёмная снизу — видно толщину бумаги. */
@@ -108,12 +116,13 @@ function getHandMaterials(): Record<Look, THREE.MeshBasicMaterial> {
         sharpArt(shader, map);
         // Мягкая полоса света стоит на месте, карта проходит под ней: поднял или сдвинул — чуть заиграла.
         shader.vertexShader = `varying vec3 vCardAt;\n${shader.vertexShader}`.replace('#include <project_vertex>', '#include <project_vertex>\n\tvCardAt = mvPosition.xyz;');
-        shader.fragmentShader = `varying vec3 vCardAt;\n${shader.fragmentShader}`.replace(
+        shader.uniforms.uCardNight = cardNight;
+        shader.fragmentShader = `uniform float uCardNight;\nvarying vec3 vCardAt;\n${shader.fragmentShader}`.replace(
           '#include <opaque_fragment>',
           `${EDGE_LIGHT}
       vec2 seen = vCardAt.xy / -vCardAt.z;
       float gloss = exp(-pow((seen.x * 0.35 + seen.y + 0.3) * 9.0, 2.0));
-      outgoingLight *= 1.0 + 0.07 * gloss + 0.08 * rim;
+      outgoingLight *= 1.0 + 0.07 * gloss + 0.08 * rim;${NIGHT_ART}
       #include <opaque_fragment>`,
         );
       };
@@ -140,9 +149,10 @@ function getMaterials(): Record<Look, THREE.MeshLambertMaterial> {
         sharpArt(shader, map);
         shader.uniforms.uCardFlash = cardFlash;
         shader.uniforms.uCardLight = cardLight;
+        shader.uniforms.uCardNight = cardNight;
         shader.vertexShader = `varying vec3 vCardAt;\n${shader.vertexShader}`.replace('#include <project_vertex>', '#include <project_vertex>\n\tvCardAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
         // Лёгкий глянец бумаги: отражение люстры под своим углом, поэтому в полёте карта на миг светлеет.
-        shader.fragmentShader = `uniform vec4 uCardFlash;\nuniform vec3 uCardLight;\nvarying vec3 vCardAt;\n${shader.fragmentShader}`.replace(
+        shader.fragmentShader = `uniform vec4 uCardFlash;\nuniform float uCardNight;\nuniform vec3 uCardLight;\nvarying vec3 vCardAt;\n${shader.fragmentShader}`.replace(
           '#include <opaque_fragment>',
           `${EDGE_LIGHT}
       vec3 toLamp = normalize((viewMatrix * vec4(0.0, 8.0, 0.0, 1.0)).xyz + vViewPosition);
@@ -151,7 +161,7 @@ function getMaterials(): Record<Look, THREE.MeshLambertMaterial> {
       // в потолок ниже, а рисунок светлеет дальше — масти и фигуры бледнели.
       // Своё свечение карты (подсвеченная) не красим: оно и так нейтральное, иначе уходит в сиреневый.
       outgoingLight = (outgoingLight - totalEmissiveRadiance) * uCardLight + totalEmissiveRadiance * vec3(0.8, 0.74, 0.62);
-      outgoingLight *= 1.0 + 0.08 * rim + 0.14 * gloss; // умножением: прибавка засвечивала тёмный рисунок
+      outgoingLight *= 1.0 + 0.08 * rim + 0.14 * gloss; // умножением: прибавка засвечивала тёмный рисунок${NIGHT_ART}
       // Потолок — с сохранением оттенка: по каналам отдельно бумага уходила в желтизну и зелень.
       outgoingLight *= min(1.0, ${cap.toFixed(3)} / max(max(outgoingLight.r, outgoingLight.g), max(outgoingLight.b, 1e-4)));
       outgoingLight += vec3(0.1, 0.1, 0.42) * uCardFlash.w * (1.0 - smoothstep(0.6, 1.3, distance(vCardAt, uCardFlash.xyz)));
@@ -371,6 +381,12 @@ export class Card3D {
 
   get moving(): boolean {
     return this.progress < 1;
+  }
+
+  /** Карта уже лежит в этом месте или летит именно туда. */
+  headedTo(pose: PoseSource): boolean {
+    if (!this.target || typeof this.target === 'function' || typeof pose === 'function') return false;
+    return this.target.position.distanceToSquared(pose.position) < 1e-8 && this.target.quaternion.angleTo(pose.quaternion) < 1e-3;
   }
 
   /** Карта держится за движущееся место (рука персонажа или мой веер), а не лежит сама. */

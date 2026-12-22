@@ -1,7 +1,7 @@
 // Предметы (docs/gameplay/ITEM_CATALOG.md): механика каждого предмета, скрытая информация, боты.
 
 import { describe, expect, it } from 'vitest';
-import { chooseBid } from '../src/ai/bot';
+import { chooseBid, chooseMove } from '../src/ai/bot';
 import {
   type Card,
   type GameState,
@@ -11,7 +11,11 @@ import {
   dealCards,
   finishTrick,
   giveItem,
+  blindHand,
+  blindSlots,
+  isBlindPlay,
   isJoker,
+  playBlind,
   itemBlock,
   legalCardsFor,
   nextRound,
@@ -23,6 +27,8 @@ import {
 import { viewFor } from '../src/net/protocol';
 import type { RoundSpec } from '../src/engine/rounds';
 
+const MINUS: RoundSpec = { mode: 'minus', cards: 5 };
+const PLUS: RoundSpec = { mode: 'plus', cards: 5 };
 const FIVE: RoundSpec = { mode: 'normal', cards: 5 };
 
 /** Партия из раундов по 5 карт с козырем; раздающий — игрок 0. */
@@ -59,15 +65,52 @@ function give(state: GameState, player: number, item: ItemId): void {
 const same = (a: Card, b: Card) => a.suit === b.suit && a.rank === b.rank;
 
 describe('Предметы: общее', () => {
-  it('нельзя применить предмет, которого нет; один предмет за раунд', () => {
+  it('нельзя применить предмет, которого нет; предметы можно применять подряд', () => {
     const state = game();
     dealCards(state);
     expect(itemBlock(state, 0, { item: 'ITEM_CHESS_KNIGHT' })).toBe('item.notOwned');
     give(state, 0, 'ITEM_CHESS_KNIGHT');
     give(state, 0, 'ITEM_MONOCLE');
     useItem(state, 0, { item: 'ITEM_CHESS_KNIGHT' });
-    expect(itemBlock(state, 0, { item: 'ITEM_MONOCLE', target: 1 })).toBe('item.onePerRound');
-    expect(state.items!.inventory[0]).toEqual(['ITEM_MONOCLE']);
+    expect(itemBlock(state, 0, { item: 'ITEM_MONOCLE', target: 1 })).toBeNull();
+    useItem(state, 0, { item: 'ITEM_MONOCLE', target: 1 });
+    expect(state.items!.inventory[0]).toEqual([]);
+    expect(itemBlock(state, 0, { item: 'ITEM_MONOCLE', target: 1 })).toBe('item.notOwned');
+  });
+
+  it('две сигары подряд: заказ меняется дважды, но за границу не уходит', () => {
+    const state = game(10);
+    dealCards(state);
+    bidAll(state, { 1: 0 });
+    const bid = state.bids[1]!;
+    give(state, 1, 'ITEM_CIGAR');
+    give(state, 1, 'ITEM_CIGAR');
+    useItem(state, 1, { item: 'ITEM_CIGAR', option: 1 });
+    useItem(state, 1, { item: 'ITEM_CIGAR', option: 1 });
+    expect(state.bids[1]).toBe(bid + 2);
+    expect(state.items!.log.filter((e) => e.type === 'ITEM_USE_STARTED' && e.player === 1)).toHaveLength(2);
+  });
+
+  it('два монокля подряд на одного соперника показывают разные карты', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const state = game(seed);
+      dealCards(state);
+      if (state.hands[2].length < 2) continue;
+      give(state, 0, 'ITEM_MONOCLE');
+      give(state, 0, 'ITEM_MONOCLE');
+      useItem(state, 0, { item: 'ITEM_MONOCLE', target: 2 });
+      useItem(state, 0, { item: 'ITEM_MONOCLE', target: 2 });
+      const cards = state.items!.reveals.flatMap((r) => (r.item === 'ITEM_MONOCLE' ? [`${r.card.rank}${r.card.suit}`] : []));
+      expect(new Set(cards).size).toBe(2);
+    }
+  });
+
+  it('старое сохранение, где предмет в этом раунде уже применяли, больше не мешает', () => {
+    const state = game();
+    dealCards(state);
+    give(state, 0, 'ITEM_CHESS_KNIGHT');
+    state.items!.used[0] = true;
+    expect(itemBlock(state, 0, { item: 'ITEM_CHESS_KNIGHT' })).toBeNull();
   });
 
   it('предмет на противника — только на противника', () => {
@@ -155,16 +198,12 @@ describe('Шёлковая повязка', () => {
     expect(state.items!.blindfold[1]).toBe(false);
   });
 
-  it('переносится на раунд с заказом после раздачи (через «Минуса» и «Тёмную»)', () => {
-    const state = game(5, [FIVE, { mode: 'minus', cards: 5 }, { mode: 'dark', cards: 5 }, FIVE]);
+  it('через «Тёмную» переносится на следующий раунд', () => {
+    const state = game(5, [FIVE, { mode: 'dark', cards: 5 }, FIVE]);
     dealCards(state);
     give(state, 0, 'ITEM_BLINDFOLD');
     useItem(state, 0, { item: 'ITEM_BLINDFOLD', target: 3 });
     bidAll(state);
-    playOut(state);
-    nextRound(state); // «Минуса»
-    expect(state.items!.blindfold[3]).toBe(false);
-    dealCards(state);
     playOut(state);
     nextRound(state); // «Тёмная»
     expect(state.items!.blindfold[3]).toBe(false);
@@ -227,7 +266,9 @@ describe('Бутылка виски', () => {
     expect(state.bids[3]).toBe(before[1]);
     expect(state.bids[0]).toBe(before[0]);
     expect(state.bids.reduce<number>((s, b) => s + b!, 0)).toBe(before.reduce<number>((s, b) => s + b!, 0));
-    expect(() => useItem(state, 1, { item: 'ITEM_WHISKEY', target: 3 })).toThrow('item.onePerRound');
+    // Вторая бутылка подряд меняет заказы обратно.
+    useItem(state, 1, { item: 'ITEM_WHISKEY', target: 3 });
+    expect(state.bids).toEqual(before);
   });
 
   it('обмен возможен в любой момент раунда, и с владельцем конверта тоже', () => {
@@ -275,7 +316,6 @@ describe('Бутылка виски', () => {
     expect([state.bids[1], state.bids[3]]).toEqual([his, mine]);
     expect(state.taken).toEqual([0, 1, 0, 1]);
     // Последняя взятка ещё на столе — меняться можно: очки не посчитаны.
-    state.items!.used[1] = false;
     give(state, 1, 'ITEM_WHISKEY');
     state.hands = state.hands.map(() => []);
     expect(itemBlock(state, 1, { item: 'ITEM_WHISKEY', target: 3 })).toBeNull();
@@ -394,18 +434,13 @@ describe('Розовые очки', () => {
 });
 
 describe('Предмет можно применить в любой момент', () => {
-  const MINUS: RoundSpec = { mode: 'minus', cards: 5 };
-
-  it('виски в «Минусах»: ждёт раунда с заказом и меняет заказы, как только все заказали', () => {
-    const state = game(8, [MINUS, FIVE, FIVE]);
-    dealCards(state);
+  it('виски до раздачи: ждёт заказов и меняет заказы, как только все заказали', () => {
+    const state = game(8, [FIVE, FIVE]);
     give(state, 1, 'ITEM_WHISKEY');
     useItem(state, 1, { item: 'ITEM_WHISKEY', target: 3 });
     expect(state.items!.inventory[1]).toEqual([]);
     expect(state.items!.waiting).toEqual([{ player: 1, item: 'ITEM_WHISKEY', target: 3 }]);
     expect(viewFor(state, 3).items!.waiting).toEqual([{ player: 2, item: 'ITEM_WHISKEY', target: 0 }]);
-    playOut(state);
-    nextRound(state);
     dealCards(state);
     const placed: number[] = [];
     while (state.phase === 'bidding') {
@@ -521,11 +556,118 @@ describe('Карточный пресс', () => {
   });
 });
 
+describe('«Минуса» и «Плюса»: предметы меняют взятки', () => {
+  it('виски: взятки меняются местами, только если разница — одна', () => {
+    const state = game(8, [MINUS, FIVE]);
+    dealCards(state);
+    for (let i = 0; i < 3; i++) give(state, 1, 'ITEM_WHISKEY');
+    state.taken = [0, 2, 1, 0];
+    expect(itemBlock(state, 1, { item: 'ITEM_WHISKEY', target: 3 })).toBe('item.tricksTooFar');
+    useItem(state, 1, { item: 'ITEM_WHISKEY', target: 2 });
+    expect(state.taken).toEqual([0, 1, 2, 0]);
+    expect(state.items!.waiting ?? []).toEqual([]);
+    state.taken = [0, 1, 1, 0];
+    expect(itemBlock(state, 1, { item: 'ITEM_WHISKEY', target: 2 })).toBe('item.sameTricks');
+  });
+
+  it('сигара: взятка +1 или −1, не меньше нуля; в очки идёт новое число', () => {
+    const state = game(8, [PLUS, FIVE]);
+    dealCards(state);
+    give(state, 1, 'ITEM_CIGAR');
+    expect(itemBlock(state, 1, { item: 'ITEM_CIGAR', option: -1 })).toBe('item.outOfRange');
+    useItem(state, 1, { item: 'ITEM_CIGAR', option: 1 });
+    expect(state.taken[1]).toBe(1);
+    playOut(state);
+    expect(state.sheet[0].cells.reduce((sum, cell) => sum + cell.tricks, 0)).toBe(6);
+    expect(Math.max(...state.sheet[0].cells.map((cell) => cell.tricks))).toBeLessThanOrEqual(5);
+  });
+
+  it('виски и сигара, которые ждали заказов, взятки «Минусов» не трогают', () => {
+    const state = game(8, [FIVE, MINUS, FIVE]);
+    give(state, 1, 'ITEM_WHISKEY');
+    useItem(state, 1, { item: 'ITEM_WHISKEY', target: 2 });
+    dealCards(state);
+    bidAll(state, { 1: 5, 2: 0 });
+    playOut(state);
+    nextRound(state);
+    dealCards(state);
+    playOut(state);
+    expect(state.items!.waiting).toHaveLength(1);
+  });
+});
+
+describe('Повязка в «Минусах» и «Плюсах»: игра вслепую', () => {
+  const blind = (seed: number, round: RoundSpec) => {
+    const state = game(seed, [FIVE, round, FIVE]);
+    dealCards(state);
+    give(state, 0, 'ITEM_BLINDFOLD');
+    useItem(state, 0, { item: 'ITEM_BLINDFOLD', target: 1 });
+    bidAll(state);
+    playOut(state);
+    nextRound(state);
+    dealCards(state);
+    return state;
+  };
+
+  it('пакет не выдаёт карт и порядка; светятся ровно разрешённые, и ход по месту — всегда законный', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const state = blind(seed, seed % 2 ? MINUS : PLUS);
+      for (let guard = 0; guard < 60 && state.phase !== 'roundEnd'; guard++) {
+        if (state.phase === 'trickEnd') {
+          finishTrick(state);
+          continue;
+        }
+        if (state.turn !== 1) {
+          const card = legalCardsFor(state, state.turn)[0];
+          playCard(state, state.turn, card, isJoker(card) ? { mode: 'low' } : undefined);
+          continue;
+        }
+        const view = viewFor(state, 1);
+        expect(isBlindPlay(view, 0)).toBe(true);
+        expect(new Set(view.hands[0].map((c) => `${c.suit}${c.rank}`)).size).toBe(1);
+        expect(JSON.stringify(view.items)).not.toContain('blindSeed');
+        const slots = blindSlots(view, 0);
+        expect(slots).toEqual(blindSlots(state, 1));
+        expect(slots.filter(Boolean)).toHaveLength(legalCardsFor(state, 1).length);
+        const dark = slots.indexOf(false);
+        if (dark >= 0) expect(() => playBlind(state, 1, dark)).toThrow();
+        const slot = slots.lastIndexOf(true);
+        const card = blindHand(state, 1)[slot];
+        playBlind(state, 1, slot);
+        expect(same(state.trick[state.trick.length - 1].card, card)).toBe(true);
+      }
+      expect(state.phase).toBe('roundEnd');
+      nextRound(state);
+      expect(state.items!.blindfold[1]).toBe(false);
+    }
+  });
+
+  it('карты перемешаны, другие игроки своё видят, чужие места мне не сообщают', () => {
+    let moved = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const state = blind(seed, MINUS);
+      if (JSON.stringify(blindHand(state, 1)) !== JSON.stringify(state.hands[1])) moved++;
+      expect(viewFor(state, 2).hands[0]).toEqual(state.hands[2]);
+      expect(viewFor(state, 2).items!.blindSlots).toBeUndefined();
+    }
+    expect(moved).toBeGreaterThan(7);
+  });
+
+  it('бот под повязкой тянет любую из разрешённых карт', () => {
+    const state = blind(3, MINUS);
+    state.turn = 1;
+    state.trick = [];
+    const picks = new Set([0.01, 0.3, 0.5, 0.7, 0.99].map((r) => JSON.stringify(chooseMove(state, 1, 'expert', () => r).card)));
+    expect(picks.size).toBe(legalCardsFor(state, 1).length);
+  });
+});
+
 describe('Ячейки предметов', () => {
-  it('больше ITEM_INVENTORY_CAPACITY (сейчас 2) предметов у игрока быть не может', () => {
+  it('больше ITEM_INVENTORY_CAPACITY (сейчас 3) предметов у игрока быть не может', () => {
     const state = game();
     give(state, 0, 'ITEM_CIGAR');
     give(state, 0, 'ITEM_MONOCLE');
+    give(state, 0, 'ITEM_WHISKEY');
     expect(() => give(state, 0, 'ITEM_ENVELOPE')).toThrow('item.inventoryFull');
     expect(state.items!.inventory[0]).toHaveLength(ITEM_INVENTORY_CAPACITY);
   });

@@ -129,6 +129,27 @@ describe('Комната', () => {
     room.dispose();
   });
 
+  it('повязка в «Минусах»: игрок ходит по месту, саму карту прислать нельзя; за отключившегося ходит бот', () => {
+    const room = new Room('ABCDE', 'a', { gameLength: 'short', onlineItems: true });
+    const a = fakeConnection();
+    room.join('a', 'Тим', DEFAULT_SKIN, a);
+    room.start('a');
+    const game = room.game!;
+    game.rounds = game.rounds.map(() => ({ mode: 'minus', cards: 5 }));
+    dealCards(game);
+    game.items!.blindfold[0] = true;
+    game.turn = 0;
+    const card = legalCardsFor(game, 0)[0];
+    expect(() => room.play('a', card)).toThrow('err.badRequest');
+    expect(() => room.playBlind('a', 9)).toThrow();
+    room.playBlind('a', 0);
+    expect(game.hands[0]).toHaveLength(4);
+    expect(new Set(a.lastState()!.hands[0].map(cardLabel)).size).toBe(1);
+    room.leave('a', a);
+    for (let i = 0; i < 60 && game.phase !== 'roundEnd'; i++) vi.advanceTimersByTime(5000);
+    expect(game.sheet.length).toBeGreaterThan(0);
+  });
+
   it('если люди отключились, боты доигрывают партию до конца', () => {
     const room = new Room('ABCDE', 'host', { gameLength: 'short' });
     const host = fakeConnection();

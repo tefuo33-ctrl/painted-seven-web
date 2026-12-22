@@ -39,7 +39,7 @@ export interface Look {
   character?: string;
   gender: Gender;
   /** Название в гардеробе (ключ перевода). */
-  name: 'wardrobe.male' | 'wardrobe.female' | 'wardrobe.man1' | 'wardrobe.man2' | 'wardrobe.man3' | 'wardrobe.man4' | 'wardrobe.man5' | 'wardrobe.woman1';
+  name: 'wardrobe.male' | 'wardrobe.female' | 'wardrobe.man1' | 'wardrobe.man2' | 'wardrobe.man3' | 'wardrobe.man4' | 'wardrobe.man5' | 'wardrobe.woman1' | 'wardrobe.woman2';
   /** Свои очки персонажа (вещь модели): у игрока надеты всегда, у бота вместо них — тёмные, знак бота. */
   ownGlasses?: string;
   /** Волосы бота этой модели (старик — всегда седой). */
@@ -122,6 +122,14 @@ export const LOOKS: Look[] = [
     lipstick: true,
     keys: ['skin', 'hair', 'dress', 'shoes', 'eyes'],
     defaults: { skin: 0xe0ab88, hair: 0x2a2520, dress: 0x18763a, shoes: 0x157436, eyes: 0x38241a },
+  },
+  {
+    model: 'woman_02',
+    character: 'woman_02',
+    gender: 'female',
+    name: 'wardrobe.woman2',
+    keys: ['skin', 'hair', 'dress', 'shoes', 'eyes'],
+    defaults: { skin: 0xe3b095, hair: 0xb8945a, dress: 0xece9e2, shoes: 0xb3957a, eyes: 0x3e261e },
   },
 ];
 

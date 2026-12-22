@@ -48,6 +48,8 @@ export interface TableState {
   playable: Card[];
   /** Сейчас мой заказ: все карты руки подсвечены, чтобы их было удобно посчитать. */
   bidding: boolean;
+  /** Играю вслепую: моя рука рубашкой вверх, true — картой на этом месте можно пойти сейчас. null — вижу свои карты. */
+  blind?: boolean[] | null;
   /** Мой веер убран вниз за экран: идёт розыгрыш, а ход не мой. */
   handAway: boolean;
   /** Мои комбинации (рецепты предметов): карты в руке обведены цветом рецепта. Только мои. */
@@ -68,16 +70,17 @@ export interface HandAnchor {
 }
 
 /**
- * Колода лежит слева от того, кто раздаёт, за его ячейкой со взятками (справа — круги с предметами).
+ * Колода лежит слева от того, кто раздаёт, боком, за его ячейкой со взятками: так она не задевает
+ * круги с предметами соседа.
  * Как только карты розданы, колода переезжает к следующему раздающему.
  * Открытый козырь лежит рядом с колодой, ближе к центру стола, целиком на виду — его видят все.
  */
-const DECK_RIGHT = -0.49 * METRE;
-const DECK_FROM_CENTER = 0.61 * METRE;
+const DECK_RIGHT = -0.35 * METRE;
+const DECK_FROM_CENTER = 0.57 * METRE;
 /** Где раздающий тасует: на сукне сразу за бортиком перед ним (туда дотягиваются его руки). */
 const SHUFFLE_FROM_CENTER = FELT_RADIUS - 0.25;
 /** Насколько ближе к центру стола, чем колода, лежит открытый козырь (колода его не закрывает). */
-const TRUMP_INWARD = 0.255 * METRE;
+const TRUMP_INWARD = 0.167 * METRE;
 /** Круг, по которому ложатся карты взятки: центр чуть дальше от меня, чем центр стола. */
 const TRICK_CENTER_Z = -0.9;
 /** Радиус круга взятки: каждая карта — перед тем, кто ею сходил. */
@@ -109,8 +112,8 @@ const STACK_STEP = CARD_T * 1.4;
  * Вид сверху: моя рука лежит на столе у моего края, лицом вверх (а не висит на камере) —
  * при переключении вида карты сначала ложатся на стол, потом камера поднимается, и они не прыгают.
  */
-const TABLE_HAND_FROM_CENTER = 0.5 * METRE;
-const TABLE_HAND_SPACING = 0.54;
+const TABLE_HAND_FROM_CENTER = 0.44 * METRE;
+const TABLE_HAND_SPACING = 0.49;
 const TABLE_HAND_SCALE = 1.15;
 /**
  * Карты, что лежат на столе (колода, тасовка, раздача, взятка, козырь, стопка взятых), крупнее
@@ -271,7 +274,7 @@ export class TableView {
     return {
       position,
       trump: seatPoint(seat, DECK_RIGHT, 0.03, DECK_FROM_CENTER - TRUMP_INWARD),
-      yaw: SEATS[seat].angle,
+      yaw: SEATS[seat].angle + Math.PI / 2,
     };
   }
   private gold: GoldBars;
@@ -779,6 +782,17 @@ export class TableView {
             look: state.bidding ? 'lit' : !myTurn ? 'normal' : !playable ? 'dim' : this.selected === label ? 'chosen' : 'lit',
             prefer: 'd:',
           });
+        } else if (seat === 0 && state.blind) {
+          const label = `b:${index}`;
+          const playable = state.blind[index] === true;
+          wanted.push({
+            key: label,
+            face: null,
+            pose: this.myHandPose(label, index, hand.length, playable),
+            move,
+            look: !playable ? 'dim' : this.selected === label ? 'chosen' : 'lit',
+            prefer: this.cards.some((c) => c.key.startsWith('h0:')) ? 'h0:' : 'b:',
+          });
         } else {
           wanted.push({
             key: `h${seat}:${index}`,
@@ -800,7 +814,7 @@ export class TableView {
         // Ход: карта ложится на стол ровно, без подскока (подскок — только у раздачи).
         move: { duration: 0.4 },
         look: 'normal',
-        prefer: `h${play.seat}:`,
+        prefer: play.seat === 0 && this.cards.some((c) => c.key.startsWith('b:')) ? 'b:' : `h${play.seat}:`,
         thrower: play.seat,
       });
     });
@@ -873,14 +887,14 @@ export class TableView {
       // Карта в броске (в руке или в полёте из неё) — летит сама, её не трогаем.
       else if (this.throwing.has(card) && card.key === want.key) continue;
       // Раздача закончилась — игроки берут карты из своих зон в руки (`pickup` — скорость).
-      else if (options.pickup && (want.key.startsWith('c:') || want.key.startsWith('h'))) {
+      else if (options.pickup && /^[cbh]/.test(want.key)) {
         const speed = Math.max(0.1, options.pickup);
         void card.moveTo(want.pose, { duration: 0.55 / speed, arc: 0.6, delay: (pickupIndex++ % 9) * 0.05 / speed });
       }
       // Колода переезжает к следующему раздающему плавно, дугой, карта за картой.
       else if (deckMoved && want.key.startsWith('d:')) void card.moveTo(want.pose, { duration: 0.7, arc: 0.9, delay: Number(want.key.slice(2)) * 0.012 });
       // Веер уезжает и возвращается плавно, карты чуть друг за другом.
-      else if (handMoved && want.key.startsWith('c:') && state.hands[0].some((c) => c && `c:${cardLabel(c)}` === want.key)) {
+      else if (handMoved && (want.key.startsWith('b:') || (want.key.startsWith('c:') && state.hands[0].some((c) => c && `c:${cardLabel(c)}` === want.key)))) {
         // Рука ложится на стол / поднимается в веер: небольшая дуга, карты чуть друг за другом.
         // На стол (перед подъёмом камеры наверх) — втрое быстрее, чем обратно в веер.
         const quick = handModeChanged && this.handOnTable ? 3 : 1;
@@ -889,7 +903,10 @@ export class TableView {
           arc: handModeChanged ? 0.35 : 0,
           delay: ((want.key.length % 4) * 0.03) / quick,
         });
-      } else void card.moveTo(want.pose, { duration: 0.18 });
+      }
+      // Колода уже на месте — не трогаем: иначе на каждом ходе стопка на миг сменялась отдельными картами и «прыгала».
+      else if (want.key.startsWith('d:') && card.headedTo(want.pose)) continue;
+      else void card.moveTo(want.pose, { duration: 0.18 });
     }
 
     // Лишние карты (например, собранные взятки) прячем.
@@ -1077,10 +1094,22 @@ export class TableView {
     const raycaster = new THREE.Raycaster();
     raycaster.layers.enableAll(); // мои карты — на своём слое
     raycaster.setFromCamera(pointer, this.stage.camera);
-    const mine = new Set((this.state?.hands[0] ?? []).map((card) => (card ? `c:${cardLabel(card)}` : '')));
+    const mine = new Set((this.state?.hands[0] ?? []).map((card, i) => (card ? `c:${cardLabel(card)}` : this.state?.blind ? `b:${i}` : '')));
     const meshes = this.cards.filter((card) => card.mesh.visible && mine.has(card.key)).map((card) => card.mesh);
     const hit = raycaster.intersectObjects(meshes, false)[0];
-    return hit ? (hit.object.userData.card3d as Card3D).key.slice(2) : null;
+    if (!hit) return null;
+    const key = (hit.object.userData.card3d as Card3D).key;
+    return key.startsWith('b:') ? key : key.slice(2);
+  }
+
+  /** Иду вслепую картой с места `slot`: на стол полетит именно она, остальные закрытые сдвинутся. */
+  takeBlind(slot: number): void {
+    for (const card of this.cards) {
+      if (!card.key.startsWith('b:')) continue;
+      const at = Number(card.key.slice(2));
+      if (at === slot) card.key = 'b:out';
+      else if (at > slot) card.key = `b:${at - 1}`;
+    }
   }
 
   /** Где на экране (по горизонтали) стоят карты моей руки — по порядку веера. */
@@ -1104,11 +1133,11 @@ export class TableView {
     const corner = new THREE.Vector3();
     let top = Infinity;
     let bottomEdge = -Infinity;
-    for (const card of mine) {
-      if (!card) continue;
-      const label = cardLabel(card);
+    for (const [i, card] of mine.entries()) {
+      if (!card && !this.state?.blind) continue;
+      const label = card ? cardLabel(card) : `b:${i}`;
       if (label === this.hovered || label === this.selected) continue;
-      const card3d = this.cards.find((c) => c.key === `c:${label}`);
+      const card3d = this.cards.find((c) => c.key === (card ? `c:${label}` : label));
       if (!card3d?.mesh.visible) continue;
       for (const [x, y] of [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]]) {
         corner.set(x * CARD_W, y * CARD_H, 0).applyMatrix4(card3d.mesh.matrixWorld);
@@ -1216,7 +1245,7 @@ export class TableView {
     }
     // Мои карты у самых глаз — чётким слоем, в полном разрешении экрана.
     for (const card of this.cards) {
-      card.setCrisp(!this.handOnTable && card.mesh.visible && card.key.startsWith('c:') && card.mesh.position.distanceTo(this.stage.camera.position) < CRISP_DISTANCE);
+      card.setCrisp(!this.handOnTable && card.mesh.visible && /^[cb]:/.test(card.key) && card.mesh.position.distanceTo(this.stage.camera.position) < CRISP_DISTANCE);
     }
     // Масть над покером на столе: что показать, решает игра (TableState.jokerEffect), здесь — только где.
     const effect = this.state?.jokerEffect ?? null;

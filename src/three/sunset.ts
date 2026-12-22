@@ -112,7 +112,12 @@ export interface Hall {
   setSky(sky: Sky): void;
   /** Настроение раунда: множитель запечённого света (1 — обычный). */
   setTint(tint: THREE.Color): void;
+  /** «Тёмная»: 0 — обычно, 1 — видно только зал рядом со столом под белой лампой, к балкону и углам — темнота. */
+  setNight(level: number): void;
 }
+
+/** «Тёмная» в шейдере зала: 0…1. */
+const hallNight = { value: 0 };
 
 /**
  * Материал зала: без освещения, цвет — готовый свет из вершин. В файле хранится корень из яркости
@@ -121,13 +126,21 @@ export interface Hall {
 function bakedMaterial(): THREE.MeshBasicMaterial {
   const material = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n\tvColor.rgb *= vColor.rgb;');
+    shader.uniforms.uNight = hallNight;
+    // Стол — в начале координат: от него считаем, далеко ли точка зала (в метрах).
+    shader.vertexShader = `varying vec3 vHallAt;\n${shader.vertexShader}`
+      .replace('#include <color_vertex>', '#include <color_vertex>\n\tvColor.rgb *= vColor.rgb;')
+      .replace('#include <project_vertex>', `#include <project_vertex>\n\tvHallAt = (modelMatrix * vec4(transformed, 1.0)).xyz / ${METRE.toFixed(4)};`);
     // Глубже тени и живее свет: тёмные углы темнее, пятна света у ламп остаются, а сами лампы и свечи горят
     // ярче порога свечения — вокруг них мягкий ореол.
-    shader.fragmentShader = shader.fragmentShader.replace(
+    shader.fragmentShader = `uniform float uNight;\nvarying vec3 vHallAt;\n${shader.fragmentShader}`.replace(
       '#include <opaque_fragment>',
       `float hallLuma = dot(vColor.rgb, vec3(0.3, 0.55, 0.15));
       outgoingLight *= mix(0.62, 1.12, smoothstep(0.02, 0.3, hallLuma)) + 1.1 * smoothstep(0.62, 0.95, hallLuma);
+      // «Тёмная»: солнце и огни зала погасли, осталась белая лампа над столом — её свет слабеет с расстоянием.
+      float hallFar = length(vHallAt.xz);
+      vec3 lampLit = vec3(0.92, 0.96, 1.0) * min(dot(outgoingLight, vec3(0.3, 0.5, 0.2)), 0.5) * (0.75 * exp(-hallFar * hallFar / 7.0) + 0.05 * exp(-hallFar * hallFar / 40.0));
+      outgoingLight = mix(outgoingLight, lampLit, uNight);
       #include <opaque_fragment>`,
     );
   };
@@ -158,6 +171,9 @@ function buildHall(model: THREE.Object3D): Hall {
     setTint(tint) {
       mood.copy(tint);
       material.color.copy(HALL_TINT[shown]).multiply(mood);
+    },
+    setNight(level) {
+      hallNight.value = level;
     },
     setSky(sky) {
       shown = sky;

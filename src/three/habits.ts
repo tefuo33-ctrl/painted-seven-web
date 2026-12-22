@@ -241,6 +241,38 @@ const BEARD: Habit = {
   on: { trick_won: 0.25, bet_placed: 0.35, trick_lost: 0.15 },
 };
 
+/** Откинуть кудри за плечо: рука подхватывает прядь спереди и отводит назад, голова встряхивает волосами. */
+const TOSS_CURLS: Habit = {
+  name: 'toss_curls',
+  anchor: 'head',
+  seconds: 3,
+  fingers: 'soft',
+  point: [-0.35, 0.85, -0.4],
+  palm: [-0.75, 0, -0.65],
+  path: [
+    [0, [0.24, -0.1, 0.32]],
+    [0.6, [0.17, -0.05, 0.2]],
+    [0.95, [0.19, -0.01, 0.2]],
+    [1.4, [0.28, 0.05, 0.12]],
+    [1.75, [0.33, 0.04, 0.03]],
+    [3, [0.3, -0.1, 0.26]],
+  ],
+  bow: [
+    [0.4, 0],
+    [0.9, 0.1],
+    [1.5, -0.14],
+    [2.3, 0],
+  ],
+  turn: [
+    [0.4, 0],
+    [0.9, 0.16],
+    [1.5, -0.2],
+    [2.4, 0],
+  ],
+  mood: { at: 0.8, feelings: ['subtle_smile', 'smirk', 'confident'], hold: 1.8 },
+  on: { trick_won: 0.3, bet_placed: 0.25, round_finished: 0.25 },
+};
+
 /** Коснуться жемчуга: пальцы ложатся на бусы, перебирают их вдоль нити, голова чуть склоняется. */
 const PEARLS: Habit = {
   name: 'pearls',
@@ -278,6 +310,7 @@ export const HABITS: Record<string, readonly Habit[]> = {
   man_04: [PUSH_GLASSES, WATCH],
   man_05: [BEARD],
   woman_01: [PEARLS],
+  woman_02: [TOSS_CURLS, WATCH],
 };
 
 /** Значение дорожки на секунде t: между точками — плавно, без рывков. */
