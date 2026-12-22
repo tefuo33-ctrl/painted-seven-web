@@ -210,6 +210,25 @@
    "hide": [
     "M_man05_glasses__head"
    ]
+  },
+  "woman_01": {
+   "parent": "M_head",
+   "position": [
+    -0.105,
+    0.115,
+    0.207
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    0.75,
+    0.75,
+    0.75
+   ],
+   "hide": []
   }
  }
 }

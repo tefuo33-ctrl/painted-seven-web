@@ -241,6 +241,33 @@ const BEARD: Habit = {
   on: { trick_won: 0.25, bet_placed: 0.35, trick_lost: 0.15 },
 };
 
+/** Коснуться жемчуга: пальцы ложатся на бусы, перебирают их вдоль нити, голова чуть склоняется. */
+const PEARLS: Habit = {
+  name: 'pearls',
+  anchor: 'torso',
+  seconds: 3.6,
+  fingers: 'pinch',
+  point: [-0.7, 0.7, -0.15],
+  palm: [-0.2, -0.15, -0.95],
+  path: [
+    [0, [0.2, 0.12, 0.34]],
+    [0.6, [0.12, 0.395, 0.155]],
+    [1.1, [0.075, 0.35, 0.155]],
+    [1.6, [0.12, 0.395, 0.155]],
+    [2.1, [0.07, 0.345, 0.155]],
+    [2.7, [0.115, 0.39, 0.16]],
+    [3.6, [0.22, 0.1, 0.34]],
+  ],
+  bow: [
+    [0.4, 0],
+    [0.9, 0.08],
+    [2.5, 0.08],
+    [3.1, 0],
+  ],
+  mood: { at: 0.6, feelings: ['smirk', 'confident', 'thinking'], hold: 2.2 },
+  on: { trick_won: 0.3, bet_placed: 0.3, cards_received: 0.2 },
+};
+
 /** Чьи привычки: модель → жесты (первый — главный, бывает чаще). */
 export const HABITS: Record<string, readonly Habit[]> = {
   male_base: [SALUTE],
@@ -250,6 +277,7 @@ export const HABITS: Record<string, readonly Habit[]> = {
   man_03: [LIFT_GLASSES],
   man_04: [PUSH_GLASSES, WATCH],
   man_05: [BEARD],
+  woman_01: [PEARLS],
 };
 
 /** Значение дорожки на секунде t: между точками — плавно, без рывков. */

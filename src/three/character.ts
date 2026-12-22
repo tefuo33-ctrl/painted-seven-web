@@ -127,6 +127,7 @@ const FEATURE_OF: Record<string, FaceFeature> = {
   Vox_BlockLid: 'eyes',
   Vox_BlockEyeWhite: 'eyes',
   Vox_BlockPupil: 'eyes',
+  Vox_BlockLash: 'eyes', // ресницы: не меняются вместе с радужкой
   Vox_BlockMouth: 'mouth',
   Vox_BlockMouthIn: 'mouth',
   Vox_BlockTeeth: 'mouth',
@@ -624,6 +625,7 @@ const BOT_GLASSES: Record<string, { width: number; y: number; front: number }> =
   man_03: { width: 0.325, y: 0.17, front: 0.205 },
   man_04: { width: 0.34, y: 0.215, front: 0.23 },
   man_05: { width: 0.42, y: 0.12, front: 0.235 },
+  woman_01: { width: 0.36, y: 0.12, front: 0.225 },
 };
 const GLASSES_NODE = 'M_glasses_sunglasses__head';
 
@@ -712,7 +714,7 @@ function assembleOutfit(loaded: Template, skin: Skin, seated: boolean): THREE.Ob
   }
   // Девушка: губы — по цвету кожи (на тёмной коже розовые губы сливались с лицом).
   let lips: Lips | undefined;
-  if (lookOf(loaded.model).gender === 'female' && lookOf(loaded.model).model === loaded.model) {
+  if (look.gender === 'female' && look.model === loaded.model && !look.lipstick) {
     const skinColor = new THREE.Color(tone !== undefined ? tone : loaded.skinBase.getHex());
     const lip = new THREE.Color(lipColorFor(skinColor.getHex()));
     // Рот-черта (в эмоциях) темнее губ на светлой коже; на тёмной коже темнее — не видно, там он цвета губ.
@@ -972,6 +974,7 @@ CIGAR_GRIPS.male_base = { ...CIGAR_GRIPS.male_solid, center: [-0.084, -0.1175, -
 CIGAR_GRIPS.man_02 = CIGAR_GRIPS.man_01; // кисти одинаковые
 CIGAR_GRIPS.man_04 = CIGAR_GRIPS.man_01;
 CIGAR_GRIPS.man_05 = CIGAR_GRIPS.man_01;
+CIGAR_GRIPS.woman_01 = CIGAR_GRIPS.man_01;
 /**
  * Кисть-«лего» (кольцо «C», пальцы не гнутся, отверстие 2 см — сигара толщиной 4,7 см в него не входит):
  * сигара прижата снаружи к прорези кольца, под его серединой (сдвиг от середины кольца, левая кисть).

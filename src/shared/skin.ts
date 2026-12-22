@@ -30,7 +30,7 @@ export interface Skin {
 }
 
 /** Ключи цветов, которые можно менять: suit — пиджак и брюки, skin — кожа, eyes — радужка, остальное — Vox_Tint_<ключ>. */
-export const COLOR_KEYS = ['skin', 'hair', 'suit', 'shirt', 'tie', 'shoes', 'top', 'skirt', 'socks', 'eyes', 'trousers', 'coat', 'sweater', 'vest', 'jacket'] as const;
+export const COLOR_KEYS = ['skin', 'hair', 'suit', 'shirt', 'tie', 'shoes', 'top', 'skirt', 'socks', 'eyes', 'trousers', 'coat', 'sweater', 'vest', 'jacket', 'dress'] as const;
 export type ColorKey = (typeof COLOR_KEYS)[number];
 
 /** Персонаж игрока или бота: модель, готовый персонаж в ней, какие цвета меняются и какие они у модели. */
@@ -39,11 +39,13 @@ export interface Look {
   character?: string;
   gender: Gender;
   /** Название в гардеробе (ключ перевода). */
-  name: 'wardrobe.male' | 'wardrobe.female' | 'wardrobe.man1' | 'wardrobe.man2' | 'wardrobe.man3' | 'wardrobe.man4' | 'wardrobe.man5';
+  name: 'wardrobe.male' | 'wardrobe.female' | 'wardrobe.man1' | 'wardrobe.man2' | 'wardrobe.man3' | 'wardrobe.man4' | 'wardrobe.man5' | 'wardrobe.woman1';
   /** Свои очки персонажа (вещь модели): у игрока надеты всегда, у бота вместо них — тёмные, знак бота. */
   ownGlasses?: string;
   /** Волосы бота этой модели (старик — всегда седой). */
   botHair?: number[];
+  /** Накрашенные губы: цвет губ свой и от цвета кожи не зависит. */
+  lipstick?: boolean;
   keys: ColorKey[];
   defaults: Partial<Record<ColorKey, number>>;
 }
@@ -111,6 +113,15 @@ export const LOOKS: Look[] = [
     botHair: [0xbcbcbc, 0xd8d5d0],
     keys: ['skin', 'hair', 'jacket', 'vest', 'shirt', 'tie', 'trousers', 'shoes', 'eyes'],
     defaults: { skin: 0xeabd9f, hair: 0xd8d5d0, jacket: 0x75672f, vest: 0x7e4d24, shirt: 0xd5d3d3, tie: 0x6e1c1a, trousers: 0x625c5d, shoes: 0x7d4a22, eyes: 0x2c201c },
+  },
+  {
+    model: 'woman_01',
+    character: 'woman_01',
+    gender: 'female',
+    name: 'wardrobe.woman1',
+    lipstick: true,
+    keys: ['skin', 'hair', 'dress', 'shoes', 'eyes'],
+    defaults: { skin: 0xe0ab88, hair: 0x2a2520, dress: 0x18763a, shoes: 0x157436, eyes: 0x38241a },
   },
 ];
 
@@ -283,6 +294,9 @@ const GIRL_OUTFITS: Weighted<GirlOutfit> = [
 /** Свитера ботов: спокойные, подходят к любому наряду. */
 const SWEATERS = [SHIRT.cream, SHIRT.beige, SUIT.beige, SUIT.taupe, SHIRT.lightGrey, SUIT.darkGrey];
 
+/** Платья ботов: насыщенные вечерние цвета, туфли — в тон или тёмные. */
+const DRESSES = [0x246f42, 0x2b4f80, 0x7a1f34, 0x5a2f6e, 0x1f6a6a, 0x2a2c34, 0xa8452c];
+
 const BOT_EYES: Weighted<number> = [
   [0x4a2e1c, 30], // карие
   [0x6b4a24, 15], // ореховые
@@ -313,6 +327,10 @@ export function botColors(model: string, random: () => number = Math.random): Re
       socks: any(outfit.socks, random),
       eyes: pick(BOT_EYES, random),
     });
+    if (look.keys.includes('dress')) {
+      colors.dress = any(DRESSES, random);
+      if (random() < 0.6) colors.shoes = colors.dress;
+    }
   } else {
     const outfit = pick(MALE_OUTFITS, random);
     Object.assign(colors, {

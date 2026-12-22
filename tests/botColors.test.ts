@@ -77,6 +77,7 @@ describe('Цвета ботов', () => {
     for (const model of ['man_01', 'man_02', 'man_03', 'man_04', 'man_05']) {
       expect(sanitizeSkin(lookSkin(model))).toMatchObject({ model, character: model, gender: 'male' });
     }
+    expect(sanitizeSkin(lookSkin('woman_01'))).toMatchObject({ model: 'woman_01', character: 'woman_01', gender: 'female' });
   });
 
   it('боты бывают и мужчинами, и девушками', () => {
