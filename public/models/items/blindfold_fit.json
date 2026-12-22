@@ -199,6 +199,28 @@
    "hide": [
     "M_man04_glasses__head"
    ]
+  },
+  "man_05": {
+   "parent": "M_head",
+   "position": [
+    0.0,
+    0.125,
+    0.205
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "clips": "__man_05",
+   "hide": [
+    "M_man05_glasses__head"
+   ]
   }
  }
 }

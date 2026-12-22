@@ -30,7 +30,7 @@ export interface Skin {
 }
 
 /** Ключи цветов, которые можно менять: suit — пиджак и брюки, skin — кожа, eyes — радужка, остальное — Vox_Tint_<ключ>. */
-export const COLOR_KEYS = ['skin', 'hair', 'suit', 'shirt', 'tie', 'shoes', 'top', 'skirt', 'socks', 'eyes', 'trousers', 'coat', 'sweater'] as const;
+export const COLOR_KEYS = ['skin', 'hair', 'suit', 'shirt', 'tie', 'shoes', 'top', 'skirt', 'socks', 'eyes', 'trousers', 'coat', 'sweater', 'vest', 'jacket'] as const;
 export type ColorKey = (typeof COLOR_KEYS)[number];
 
 /** Персонаж игрока или бота: модель, готовый персонаж в ней, какие цвета меняются и какие они у модели. */
@@ -39,9 +39,11 @@ export interface Look {
   character?: string;
   gender: Gender;
   /** Название в гардеробе (ключ перевода). */
-  name: 'wardrobe.male' | 'wardrobe.female' | 'wardrobe.man1' | 'wardrobe.man2' | 'wardrobe.man3' | 'wardrobe.man4';
+  name: 'wardrobe.male' | 'wardrobe.female' | 'wardrobe.man1' | 'wardrobe.man2' | 'wardrobe.man3' | 'wardrobe.man4' | 'wardrobe.man5';
   /** Свои очки персонажа (вещь модели): у игрока надеты всегда, у бота вместо них — тёмные, знак бота. */
   ownGlasses?: string;
+  /** Волосы бота этой модели (старик — всегда седой). */
+  botHair?: number[];
   keys: ColorKey[];
   defaults: Partial<Record<ColorKey, number>>;
 }
@@ -99,6 +101,16 @@ export const LOOKS: Look[] = [
     ownGlasses: 'man04_glasses',
     keys: ['skin', 'hair', 'sweater', 'trousers', 'shoes', 'eyes'],
     defaults: { skin: 0xe2b691, hair: 0x693d28, sweater: 0x222327, trousers: 0x343436, shoes: 0x6f3e1e, eyes: 0x422418 },
+  },
+  {
+    model: 'man_05',
+    character: 'man_05',
+    gender: 'male',
+    name: 'wardrobe.man5',
+    ownGlasses: 'man05_glasses',
+    botHair: [0xbcbcbc, 0xd8d5d0],
+    keys: ['skin', 'hair', 'jacket', 'vest', 'shirt', 'tie', 'trousers', 'shoes', 'eyes'],
+    defaults: { skin: 0xeabd9f, hair: 0xd8d5d0, jacket: 0x75672f, vest: 0x7e4d24, shirt: 0xd5d3d3, tie: 0x6e1c1a, trousers: 0x625c5d, shoes: 0x7d4a22, eyes: 0x2c201c },
   },
 ];
 
@@ -291,7 +303,7 @@ export function botSkinColor(random: () => number = Math.random): number {
  */
 export function botColors(model: string, random: () => number = Math.random): Record<string, number> {
   const look = lookOf(model);
-  const colors: Record<string, number> = { skin: botSkinColor(random), hair: pick(BOT_HAIR, random) };
+  const colors: Record<string, number> = { skin: botSkinColor(random), hair: look.botHair ? any(look.botHair, random) : pick(BOT_HAIR, random) };
   if (look.gender === 'female') {
     const outfit = pick(GIRL_OUTFITS, random);
     Object.assign(colors, {
@@ -313,6 +325,8 @@ export function botColors(model: string, random: () => number = Math.random): Re
     if (look.keys.includes('trousers')) colors.trousers = any(outfit.suit, random);
     if (look.keys.includes('coat')) colors.coat = any(outfit.suit, random);
     if (look.keys.includes('sweater')) colors.sweater = any(SWEATERS, random);
+    if (look.keys.includes('jacket')) colors.jacket = any(outfit.suit, random);
+    if (look.keys.includes('vest')) colors.vest = any([SUIT.darkBrown, SUIT.chocolate, SUIT.burgundy, SUIT.charcoal], random);
     if (look.keys.includes('eyes')) colors.eyes = pick(BOT_EYES, random);
   }
   // Только те цвета, что у этой модели меняются.

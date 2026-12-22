@@ -24,9 +24,10 @@ ITEMS = {
                    sweater="sweater", shirt="shirt", shirt_dark="shirt", tie="tie", tie2="tie", tie_dark="tie",
                    trousers="trousers", shoes="shoes", skin_dark="SKIN"),
     "man_04": dict(hair="hair", shirt="sweater", trousers="trousers", shoes="shoes"),
+    "man_05": dict(hair="hair", jacket="jacket", vest="vest", shirt="shirt", tie="tie", trousers="trousers", shoes="shoes"),
 }
 # цвета бровей и усов; остальное в материале бровей — складки кожи
-BROWS = {"man_01": {"926218", "ac761e"}, "man_02": {"583a24", "4e3420"}, "man_03": {"422a18"}, "man_04": {"623a24"}}
+BROWS = {"man_01": {"926218", "ac761e"}, "man_02": {"583a24", "4e3420"}, "man_03": {"422a18"}, "man_04": {"623a24"}, "man_05": {"dedad4"}}
 # у man_02 веки опущенных глаз лежали в материале бровей
 LIDS = {"man_02": {"d4966c"}}
 # внутри рта: не зависит от цвета кожи

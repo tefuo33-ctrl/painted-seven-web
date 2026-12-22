@@ -214,6 +214,33 @@ const SALUTE: Habit = {
   on: { trick_won: 0.25, bet_placed: 0.25, match_won: 0.6 },
 };
 
+/** Погладить бороду: ладонь дважды проходит по ней сверху вниз, голова чуть поднята. */
+const BEARD: Habit = {
+  name: 'beard',
+  anchor: 'head',
+  seconds: 3.6,
+  fingers: 'soft',
+  point: [-0.75, 0.6, -0.25],
+  palm: [-0.2, -0.1, -0.95],
+  path: [
+    [0, [0.2, -0.05, 0.36]],
+    [0.55, [0.03, -0.095, 0.25]],
+    [1.3, [0.02, -0.18, 0.25]],
+    [1.6, [0.05, -0.16, 0.285]],
+    [1.95, [0.03, -0.095, 0.25]],
+    [2.75, [0.02, -0.19, 0.25]],
+    [3.6, [0.2, -0.15, 0.34]],
+  ],
+  bow: [
+    [0.3, 0],
+    [0.8, -0.1],
+    [2.6, -0.1],
+    [3.2, 0],
+  ],
+  mood: { at: 0.6, feelings: ['thinking', 'subtle_smile', 'confident'], hold: 2.2 },
+  on: { trick_won: 0.25, bet_placed: 0.35, trick_lost: 0.15 },
+};
+
 /** Чьи привычки: модель → жесты (первый — главный, бывает чаще). */
 export const HABITS: Record<string, readonly Habit[]> = {
   male_base: [SALUTE],
@@ -222,6 +249,7 @@ export const HABITS: Record<string, readonly Habit[]> = {
   man_02: [MOUSTACHE],
   man_03: [LIFT_GLASSES],
   man_04: [PUSH_GLASSES, WATCH],
+  man_05: [BEARD],
 };
 
 /** Значение дорожки на секунде t: между точками — плавно, без рывков. */
