@@ -363,8 +363,8 @@ export class TableView {
       });
       const bars = this.gold.spread(seat);
       if (size(bars)) {
-        // Ряд слитков растёт от середины ячейки: ширина — по их числу, длина слитка — вдоль его поворота.
-        const { x, z, yaw } = GoldBars.place(seat);
+        // Ширина тени — по числу слитков в ряду, длина слитка — вдоль его поворота.
+        const { x, z, yaw } = this.gold.place(seat);
         this.contacts.set(index, x, z, bars ? 1.35 : 0, bars * 0.44 + 0.35, yaw);
       }
       index++;

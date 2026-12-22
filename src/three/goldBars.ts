@@ -152,14 +152,23 @@ export class GoldBars {
     return this.bars.flatMap((bars) => bars.filter((bar) => bar.landed && !bar.leaving).map((bar) => bar.mesh));
   }
 
-  /** Сколько слитков лежит у места `seat` в нижнем ряду — для тени под ними. */
-  spread(seat: number): number {
-    return Math.min(LAYERS[0], this.bars[seat].filter((bar) => bar.landed && !bar.leaving).length);
+  /** Слитки, лежащие у места `seat` в нижнем ряду. */
+  private bottom(seat: number): Bar[] {
+    return this.bars[seat].slice(0, LAYERS[0]).filter((bar) => bar.landed && !bar.leaving);
   }
 
-  /** Середина ряда слитков места и его поворот. */
-  static place(seat: number): { x: number; z: number; yaw: number } {
-    return STACKS[seat];
+  /** Сколько слитков лежит у места `seat` в нижнем ряду — для тени под ними. */
+  spread(seat: number): number {
+    return this.bottom(seat).length;
+  }
+
+  /** Середина лежащих слитков нижнего ряда (ряд растёт от края ячейки) и поворот ряда. */
+  place(seat: number): { x: number; z: number; yaw: number } {
+    const bars = this.bottom(seat);
+    const { x, z, yaw } = STACKS[seat];
+    if (bars.length === 0) return { x, z, yaw };
+    const mean = (axis: 'x' | 'z') => bars.reduce((sum, bar) => sum + bar.to[axis], 0) / bars.length;
+    return { x: mean('x'), z: mean('z'), yaw };
   }
 
   private arrive(seat: number, index: number, order: number): void {

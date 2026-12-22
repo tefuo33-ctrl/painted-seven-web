@@ -134,9 +134,11 @@ function getMaterials(): Record<Look, THREE.MeshLambertMaterial> {
           `${EDGE_LIGHT}
       vec3 toLamp = normalize((viewMatrix * vec4(0.0, 8.0, 0.0, 1.0)).xyz + vViewPosition);
       float gloss = pow(max(dot(normal, normalize(toLamp + normalize(vViewPosition))), 0.0), 60.0);
-      // Лампа тёплая — бумага желтела; чуть возвращаем белизну, рисунок мастей остаётся своего цвета.
-      outgoingLight *= vec3(0.86, 1.09, 1.34);
-      outgoingLight = outgoingLight * (1.0 + 0.08 * rim) + 0.09 * gloss;
+      // Лампа тёплая — бумага желтела; чуть возвращаем белизну. И слабее общий свет: иначе бумага упирается
+      // в потолок ниже, а рисунок светлеет дальше — масти и фигуры бледнели.
+      // Своё свечение карты (подсвеченная) не красим: оно и так нейтральное, иначе уходит в сиреневый.
+      outgoingLight = (outgoingLight - totalEmissiveRadiance) * vec3(0.56, 0.83, 1.06) + totalEmissiveRadiance * vec3(0.8, 0.74, 0.62);
+      outgoingLight *= 1.0 + 0.08 * rim + 0.14 * gloss; // умножением: прибавка засвечивала тёмный рисунок
       // Потолок — с сохранением оттенка: по каналам отдельно бумага уходила в желтизну и зелень.
       outgoingLight *= min(1.0, ${cap.toFixed(3)} / max(max(outgoingLight.r, outgoingLight.g), max(outgoingLight.b, 1e-4)));
       outgoingLight += vec3(0.1, 0.1, 0.42) * uCardFlash.w * (1.0 - smoothstep(0.6, 1.3, distance(vCardAt, uCardFlash.xyz)));

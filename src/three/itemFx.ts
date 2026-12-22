@@ -179,8 +179,8 @@ function emberMaterial(model: THREE.Object3D): THREE.MeshStandardMaterial | null
 /** Огонёк сигары: `lit` — секунд как зажгли, `puff` — секунд от затяжки. Тлеет, чуть дыша, а при затяжке разгорается. */
 function emberGlow(lit: number, puff: number): number {
   if (lit < 0) return 0;
-  const breath = 1.1 + 0.2 * Math.sin(lit * 2.3) + 0.1 * Math.sin(lit * 5.1);
-  return Math.min(1, lit / 0.3) * (breath + 2.2 * Math.exp(-((puff / 0.45) ** 2)));
+  const breath = 0.8 + 0.12 * Math.sin(lit * 2.3) + 0.06 * Math.sin(lit * 5.1);
+  return Math.min(1, lit / 0.3) * (breath + 0.8 * Math.exp(-((puff / 0.45) ** 2)));
 }
 
 /**
