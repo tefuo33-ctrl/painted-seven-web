@@ -1,4 +1,4 @@
-// Локация: терраса виллы у моря на закате (модели из 3D-сессии, см. sunset.ts) и люстра над столом.
+// Локация: каменный игровой зал у моря (см. sunset.ts) и люстра над столом.
 //
 // Пока модели грузятся, вокруг стола — только тёплый закатный фон (без прежней «кодовой» террасы:
 // её старые текстуры мелькали при запуске, а сама она строилась долго и зря).
@@ -6,17 +6,17 @@
 import * as THREE from 'three';
 import { createLoader } from './loader';
 import { gfx, smooth } from './gfx';
-import { LANTERN_POSITIONS, SKY, type Sky, URL_SKY, lightingFor, loadPanorama, loadSunsetScene, mergeStatic } from './sunset';
+import { type Hall, LANTERN_POSITIONS, SKY, type Sky, URL_SKY, lightingFor, loadPanorama, loadSunsetScene, mergeStatic } from './sunset';
 import { METRE } from './table';
 
-/** Низ потолочных балок в координатах игры: (3.4 м − 0.72 м) · METRE; до него доходит цепь люстры. */
-const CEILING_Y = 19.6;
+/** Потолок зала в координатах игры: (3.6 м − 0.72 м) · METRE; до него доходит цепь люстры. */
+const CEILING_Y = 21;
 /** Лампа включена: свет тёплый и ярче. */
 const LAMP_COLOR = new THREE.Color(0xffb35a);
 const LAMP_LIGHT = 64;
-/** Лампа выключена: ровный белый свет над столом (сукно и карты — естественных цветов). */
-const PLAIN_COLOR = new THREE.Color(0xfff6ee);
-const PLAIN_LIGHT = 36;
+/** Лампа выключена: мягкий тёплый свет над столом (карты при этом не желтеют). */
+const PLAIN_COLOR = new THREE.Color(0xffe0bc);
+const PLAIN_LIGHT = 38;
 /** Свет сцены заката: солнце, общий свет, небо и фонари на балюстраде. */
 const SUN_LIGHT = 2.2;
 const AMBIENT_LIGHT = 1.6;
@@ -79,9 +79,9 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
     (error) => console.warn('Люстра не загрузилась', error),
   );
 
-  // Главный свет — точка прямо под люстрой, на 0.86 м ниже крепления: он освещает сукно.
-  const light = new THREE.PointLight(0xffb35a, 1, 70, 1.1);
-  light.position.set(0, attachY - 0.86 * metre, 0);
+  // Главный свет — точка в люстре над столом: чем выше, тем мягче пятно на сукне.
+  const light = new THREE.PointLight(0xffb35a, 1, 70, 1.0);
+  light.position.set(0, attachY - 0.5 * metre, 0);
   group.add(light);
 
   // Пока сцена заката грузится — тёплое закатное небо и мягкий общий свет вокруг стола.
@@ -111,17 +111,20 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
   // Панорамы — по одной на время суток, грузятся один раз.
   const panoramas = new Map<Sky, Promise<THREE.Group>>();
   let far: THREE.Group | null = null;
+  let hall: Hall | null = null;
   const showPanorama = (value: Sky, group3d: THREE.Group) => {
     if (far) background.remove(far);
     far = group3d;
     background.add(far);
+    hall?.setSky(value); // запечённый свет комнаты — под то же небо
     applyLight(value);
   };
   const ready = loadSunsetScene(sky)
     .then(({ near, far: first }) => {
       group.remove(loadingLight);
       scene.background = null; // небо теперь рисуется дальним фоном
-      group.add(near);
+      group.add(near.group);
+      hall = near;
       panoramas.set(sky, Promise.resolve(first));
       for (const target of [group, background]) {
         const sun = new THREE.DirectionalLight();
@@ -170,7 +173,7 @@ export function buildLocation(scene: THREE.Scene, background: THREE.Scene): Loca
     update(time) {
       // Мерцание пламени: несколько волн разной частоты.
       const flicker = 1 + Math.sin(time * 9.1) * 0.04 + Math.sin(time * 23.7) * 0.03 + Math.sin(time * 3.3) * 0.05;
-      // Лампа выключена — ровный белый свет без мерцания; включена — тёплый, ярче, мерцает.
+      // Лампа выключена — ровный мягкий свет без мерцания; включена — тёплый, ярче, мерцает.
       light.color.copy(gfx.lamp ? LAMP_COLOR : PLAIN_COLOR);
       light.intensity = gfx.lamp ? LAMP_LIGHT * flicker : PLAIN_LIGHT;
       lanterns.forEach((lantern, i) => {

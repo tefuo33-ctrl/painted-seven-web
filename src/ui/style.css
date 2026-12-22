@@ -1315,6 +1315,12 @@ body.scene-only #app {
 }
 
 /* Терраса ещё грузится: значок внизу по центру. */
+/* За меню комната мягко размыта; чуть крупнее экрана — чтобы размытие не светлело по краям. */
+.menu-flight canvas {
+  filter: blur(3px);
+  transform: scale(1.02);
+}
+
 .scene-loading {
   position: absolute;
   left: 50%;

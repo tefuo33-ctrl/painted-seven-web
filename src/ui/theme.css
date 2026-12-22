@@ -654,6 +654,13 @@ input[type='checkbox']:checked {
   gap: 12px;
 }
 
+/* Две кнопки в ряд делят ширину поровну и не вылезают за рамку на узком телефоне. */
+.menu-row .btn {
+  min-width: 0;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
 .subtitle {
   color: var(--ui-gold-hi);
   font-weight: 700;
@@ -896,13 +903,10 @@ input[type='checkbox']:checked {
    Главное меню: пиксельный фон по теме игры, название PAINTED SEVEN и полоска под ним
    ========================================================================== */
 
-/* Фон — пиксельная картинка (public/ui/menu-bg.svg): тёмные полосы с дизерингом, искры, масти,
-   карты, фишки, корона и кости по краям. Сцена стола за ним слегка видна. */
+/* Фон — сама комната: камера медленно облетает зал (src/three/menuFlight.ts), картинка размыта.
+   Здесь только лёгкое затемнение, чтобы название и кнопки читались. */
 .menu {
-  background:
-    url('/ui/menu-bg.svg') center / cover no-repeat,
-    rgba(18, 11, 6, 0.35);
-  image-rendering: pixelated;
+  background: radial-gradient(ellipse at center, rgba(18, 11, 6, 0.42), rgba(18, 11, 6, 0.2) 60%, rgba(18, 11, 6, 0.5));
 }
 
 .menu-card {

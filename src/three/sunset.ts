@@ -6,7 +6,7 @@
 // и масштабируем на METRE.
 //
 // Сцена делится на две части:
-//  - ближняя (терраса: пол, балюстрада, колонны с аркой, лоза, фонари, вазоны) — в основной сцене;
+//  - ближняя (каменный зал с запечённым светом) — в основной сцене;
 //  - дальняя (небо, море, солнце, облака, город, остров, горы, парусник) — до 7 км; её рисуем
 //    отдельной сценой и отдельной камерой с большой дальностью, чтобы не потерять точность глубины.
 
@@ -24,11 +24,11 @@ const SCENE_SHIFT = 2.4;
 /** На сколько метров терраса сдвинута вправо: стол с игроками в кадре на 5 % левее. */
 const SCENE_SIDE = 0.65;
 /**
- * Комната вокруг стола: терраса, потолок с балками, стены справа (камин) и слева (окна на закат) и продолжение
- * комнаты назад (задняя стена, бильярд, шахматы). Игроки сидят вокруг стола по кругу, и с любого места
- * видна своя сторона комнаты. Задняя часть («back_room») прячется, пока игрок смотрит на море: она за спиной.
+ * Каменный игровой зал: перед (стол, арки на море, камин), зад (бильярд, бар, диван) и потолок
+ * (узел «ceiling» прячется в виде сверху). Свет и тени комнаты посчитаны заранее в Blender
+ * (assets/3d/scripts/environment/hall) и лежат в цветах вершин: COLOR_0 — закат, COLOR_1 — ночь.
  */
-const NEAR_FILES = ['terrace', 'fireplace_wall', 'left_wall', 'ceiling', 'back_room'];
+const HALL_FILE = 'hall';
 /**
  * Время суток за окнами («карта») — закат или ночь. Его задаёт партия (правила: случайно, закат, ночь);
  * до начала партии — случайно. «?sky=night» / «?sky=sunset» в адресе — выбрать явно (для проверки),
@@ -68,24 +68,28 @@ export function fromScene(x: number, y: number, z: number): THREE.Vector3 {
   return new THREE.Vector3((x + SCENE_SIDE) * METRE, (y - 0.72) * METRE, (z - 2.3 - SCENE_SHIFT) * METRE);
 }
 
-/** Свет по времени суток (panorama.json → lighting). Закат: солнце низко над морем; ночь: луна, холодный слабый свет. */
+/** Общий свет зала для людей, стола и кресел: тёплый, как отражённый от камня. Сам зал им не освещается. */
+const ROOM_AMBIENT = new THREE.Color(0x7c5a4c);
+const ROOM_TOP = new THREE.Color(0xffd2b4);
+const ROOM_GROUND = new THREE.Color(0x4a3028);
+/** Свет по времени суток. Закат: солнце низко над морем; ночь: луна, холодный слабый свет. */
 const LIGHTING: Record<Sky, { sunDirection: THREE.Vector3; sunColor: THREE.Color; sunStrength: number; ambient: THREE.Color; skyTop: THREE.Color; skyGround: THREE.Color; loadingSky: THREE.Color }> = {
   sunset: {
     sunDirection: new THREE.Vector3(0, 65.5, -3500).normalize(),
     sunColor: new THREE.Color(0.99, 0.5475, 0.25875),
     sunStrength: 1,
-    ambient: new THREE.Color('#8a2c44'),
-    skyTop: new THREE.Color(0xffb48a),
-    skyGround: new THREE.Color(0x3a2440),
+    ambient: ROOM_AMBIENT,
+    skyTop: ROOM_TOP,
+    skyGround: ROOM_GROUND,
     loadingSky: new THREE.Color('#5a2f55'),
   },
   night: {
     sunDirection: new THREE.Vector3(-0.0354, 0.0531, -0.998).normalize(),
     sunColor: new THREE.Color(0.55, 0.65, 1.0),
     sunStrength: 0.26,
-    ambient: new THREE.Color('#1c2448'),
-    skyTop: new THREE.Color('#4a5a9a'),
-    skyGround: new THREE.Color('#141020'),
+    ambient: ROOM_AMBIENT,
+    skyTop: ROOM_TOP,
+    skyGround: ROOM_GROUND,
     loadingSky: new THREE.Color('#0d1230'),
   },
 };
@@ -93,12 +97,52 @@ export type SkyLighting = (typeof LIGHTING)[Sky];
 export function lightingFor(sky: Sky): SkyLighting {
   return LIGHTING[sky];
 }
-/** Тёплые огни двух фонарей на тумбах балюстрады (layout.json → terrace.lantern_lights). */
+/** Тёплый свет фонарей в арках: подсвечивает людей и стол со стороны моря. */
 export const LANTERN_POSITIONS = [fromScene(-2.74, 1.35, 0), fromScene(2.74, 1.35, 0)];
 
 export interface SunsetScene {
-  near: THREE.Group;
+  near: Hall;
   far: THREE.Group;
+}
+
+export interface Hall {
+  group: THREE.Group;
+  /** Показать запечённый свет заката или ночи. */
+  setSky(sky: Sky): void;
+}
+
+/**
+ * Материал зала: без освещения, цвет — готовый свет из вершин. В файле хранится корень из яркости
+ * (в тенях так хватает 8 бит), здесь возводим его обратно в квадрат.
+ */
+function bakedMaterial(): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n\tvColor.rgb *= vColor.rgb;');
+  };
+  return material;
+}
+
+function buildHall(model: THREE.Object3D): Hall {
+  const material = bakedMaterial();
+  const sets: { geometry: THREE.BufferGeometry; colors: Record<Sky, THREE.BufferAttribute | THREE.InterleavedBufferAttribute> }[] = [];
+  model.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const { geometry } = mesh;
+    sets.push({ geometry, colors: { sunset: geometry.getAttribute('color') as THREE.BufferAttribute, night: geometry.getAttribute('color_1') as THREE.BufferAttribute } });
+    geometry.deleteAttribute('color_1');
+    mesh.material = material;
+    mesh.castShadow = mesh.receiveShadow = false;
+  });
+  const root = sceneRoot();
+  root.inner.add(model);
+  return {
+    group: root.outer,
+    setSky(sky) {
+      for (const { geometry, colors } of sets) geometry.setAttribute('color', colors[sky]);
+    },
+  };
 }
 
 /** Общие материалы светящихся частей фона (небо — отдельно: его видно изнутри). */
@@ -107,7 +151,7 @@ const GLOW_MATERIALS: { sky?: THREE.MeshBasicMaterial; glow?: THREE.MeshBasicMat
 /** Материалы панорамы: картинка без освещения (по одному на картинку). */
 const PANORAMA_MATERIALS = new Map<string, THREE.MeshBasicMaterial>();
 
-function prepare(model: THREE.Object3D, near: boolean): void {
+function prepare(model: THREE.Object3D): void {
   model.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -152,7 +196,7 @@ function prepare(model: THREE.Object3D, near: boolean): void {
     const standard = mesh.material as THREE.MeshStandardMaterial;
     if (standard.isMeshStandardMaterial && standard.roughness < 0.5) standard.roughness = 0.5;
     mesh.castShadow = false;
-    mesh.receiveShadow = near; // тени от людей и стола ложатся на пол террасы
+    mesh.receiveShadow = false;
   });
 }
 
@@ -160,23 +204,17 @@ function prepare(model: THREE.Object3D, near: boolean): void {
 export async function loadPanorama(sky: Sky): Promise<THREE.Group> {
   const gltf = await createLoader().loadAsync(`${BASE}${panoramaFile(sky)}.glb`);
   const far = sceneRoot();
-  prepare(gltf.scene, false);
+  prepare(gltf.scene);
   far.inner.add(mergeStatic(gltf.scene));
   return far.outer;
 }
 
 /** Загрузить комнату и панораму. Если хоть один файл не загрузился — ошибка (останется закатный фон). */
 export async function loadSunsetScene(sky: Sky): Promise<SunsetScene> {
-  const loader = createLoader();
-  const load = (file: string) => loader.loadAsync(`${BASE}${file}.glb`).then((gltf) => gltf.scene);
-  const [nearModels, far] = await Promise.all([Promise.all(NEAR_FILES.map(load)), loadPanorama(sky)]);
-  const near = sceneRoot();
-  nearModels.forEach((model, i) => {
-    model.name = NEAR_FILES[i]; // по имени (например, «ceiling») сцена находит часть комнаты
-    prepare(model, true);
-    near.inner.add(mergeStatic(model));
-  });
-  return { near: near.outer, far };
+  const [model, far] = await Promise.all([createLoader().loadAsync(`${BASE}${HALL_FILE}.glb`), loadPanorama(sky)]);
+  const near = buildHall(model.scene);
+  near.setSky(sky);
+  return { near, far };
 }
 
 /**

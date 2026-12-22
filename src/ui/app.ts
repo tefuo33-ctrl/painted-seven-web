@@ -327,6 +327,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       wardrobe = null;
     }
     setSoundScene(ui.screen === 'game' ? 'game' : 'menu');
+    stage.setMenu(ui.screen !== 'game');
   }
 
   let wardrobe: WardrobePreview | null = null;

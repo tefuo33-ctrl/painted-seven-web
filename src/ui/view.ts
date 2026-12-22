@@ -205,6 +205,7 @@ function menuHtml(ui: UiState): string {
         <button class="btn" data-action="open-settings">${t('menu.settings')}</button>
         <button class="btn" data-action="open-rules">${t('menu.rules')}</button>
       </div>
+      <button class="btn" data-action="open-guide">${t('menu.guide')}</button>
       <details class="settings">
         <summary>${t('menu.ruleSettings')}</summary>
         ${ruleSelect('gameLength', t('rule.length'), [
@@ -258,7 +259,6 @@ function menuHtml(ui: UiState): string {
         ], s)}
         <p class="hint">${t('menu.settingsNote')}</p>
       </details>
-      <button class="btn" data-action="open-guide">${t('menu.guide')}</button>
     </div>
   </div>`;
 }

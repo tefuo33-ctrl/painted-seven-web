@@ -9,6 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { CameraDirector } from './cameraDirector';
 import { QUALITY, gfx, updateSnap } from './gfx';
 import { buildLocation } from './location';
+import { MENU_FOV, type MenuFlight, createMenuFlight } from './menuFlight';
 import { type Obstacle, type OrbitView, OrbitCamera } from './orbit';
 import { FLOOR_Y, SEATS, SEAT_DISTANCE, buildChairs, buildTable } from './table';
 
@@ -117,6 +118,10 @@ export interface Stage {
   warmUp(objects: THREE.Object3D[]): Promise<void>;
   /** Игрок сидит на месте `seat` (0…3 по часовой): комната поворачивается вокруг стола, и он смотрит со своего места. */
   setRoomSeat(seat: number): void;
+  /** Открыто меню: камера медленно облетает комнату, картинка мягкая (мельче и размыта). */
+  setMenu(open: boolean): void;
+  /** Облёт комнаты за меню. */
+  menuFlight: MenuFlight;
   /** Время суток за окнами (закат / ночь) — по партии. */
   setSky(sky: 'sunset' | 'night'): void;
   /**
@@ -153,6 +158,8 @@ const PHONE_EYE_DISTANCE = 18.5 + SEAT_SHIFT;
 const LOOK_HEIGHT = 0.5;
 /** Выше этой высоты камера оказывается над потолком комнаты (низ потолка — 21 в координатах игры). */
 const CEILING_HIDE_Y = 19;
+/** За меню картинка мельче: она всё равно размыта, а телефон меньше греется. */
+const MENU_SCALE = 0.6;
 const VIEW_TURN = THREE.MathUtils.degToRad(18);
 
 /**
@@ -212,15 +219,14 @@ export function createStage(container: HTMLElement): Stage {
   void location.ready.finally(() => loading.remove());
   // Стол со стульями стоит на террасе наискосок: всё окружение (терраса, небо, море, город)
   // повёрнуто вокруг стола, и с места игрока взгляд уходит чуть больше на город справа.
-  let roomSeat = 0;
   const turnRoom = (seat: number): void => {
     // Место k — это поворот комнаты на k·90° вокруг стола (по часовой, если смотреть сверху).
     location.group.rotation.y = VIEW_TURN + (seat * Math.PI) / 2;
     background.rotation.y = VIEW_TURN + (seat * Math.PI) / 2;
-    roomSeat = seat;
   };
   /** Подстройка разрешения на ходу: 1 — как в настройках, меньше — если кадры долго не успевают. */
   let adaptiveScale = 1;
+  const flight = createMenuFlight(location.group);
   turnRoom(0);
   scene.add(location.group);
   const table = buildTable();
@@ -347,7 +353,6 @@ export function createStage(container: HTMLElement): Stage {
   const director = new CameraDirector();
   const chandeliers: THREE.Object3D[] = [];
   let ceiling: THREE.Object3D | null = null;
-  let backRoom: THREE.Object3D | null = null;
   let sceneReady = false;
   void location.ready.then(() => {
     sceneReady = true;
@@ -417,13 +422,13 @@ export function createStage(container: HTMLElement): Stage {
     // На «низком» качестве плотность экрана не учитываем — картинка мельче, зато быстрее.
     // На телефоне — тоже до 2: при 1.5 мелкие индексы карт расплывались и глаза уставали.
     const profile = QUALITY[gfx.quality];
-    const ratio = Math.min(window.devicePixelRatio || 1, direct() ? profile.directRatio : profile.maxRatio) * adaptiveScale;
+    const ratio = Math.min(window.devicePixelRatio || 1, direct() ? profile.directRatio : profile.maxRatio) * adaptiveScale * (flight.active ? MENU_SCALE : 1);
     const density = ratio / gfx.pixelScale;
     renderer.domElement.style.imageRendering = gfx.pixelScale > 1.5 ? 'pixelated' : 'auto';
     const renderWidth = Math.max(200, Math.round(width * density));
     const renderHeight = Math.max(150, Math.round(height * density));
     // Холст — в полном разрешении экрана (для карт и рук); «ретро»-пиксели — исключение: там крупно всё.
-    const native = gfx.pixelScale > 1.5 || direct() ? density : Math.max(density, Math.min(window.devicePixelRatio || 1, profile.crispRatio));
+    const native = gfx.pixelScale > 1.5 || direct() || flight.active ? density : Math.max(density, Math.min(window.devicePixelRatio || 1, profile.crispRatio));
     renderer.setSize(Math.round(width * native), Math.round(height * native), false);
     // Прямому пути буферы эффектов не нужны — не держим их в памяти.
     composer.setSize(direct() ? 1 : renderWidth, direct() ? 1 : renderHeight);
@@ -591,7 +596,7 @@ export function createStage(container: HTMLElement): Stage {
     orbit.update(delta);
     {
       // Приближение за столом — сужением угла обзора.
-      const fov = zoomedFov();
+      const fov = flight.active ? MENU_FOV : zoomedFov();
       if (Math.abs(camera.fov - fov) > 1e-3) {
         camera.fov = fov;
         camera.updateProjectionMatrix();
@@ -599,6 +604,7 @@ export function createStage(container: HTMLElement): Stage {
       // Раздача: режиссёр уводит камеру наверх и обратно (в обычном виде ничего не делает).
       director.apply(camera, delta, fov);
       if (director.mode === 'gameplay') api.cameraSway?.(camera, time, delta);
+      if (flight.active) flight.update(camera, delta);
       cameraOverride?.(camera, delta);
       // Сверху люстра закрыла бы стол — пока камера наверху, её не рисуем (свет остаётся).
       if (!chandeliers.length) {
@@ -611,9 +617,7 @@ export function createStage(container: HTMLElement): Stage {
       // на его верх и не видела стола — тогда потолок прячем.
       if (!ceiling && sceneReady) ceiling = scene.getObjectByName('ceiling') ?? null;
       if (ceiling) ceiling.visible = camera.position.y < CEILING_HIDE_Y;
-      if (!backRoom && sceneReady) backRoom = scene.getObjectByName('back_room') ?? null;
-      if (backRoom) backRoom.visible = roomSeat !== 0; // на место 0 комната за спиной не видна
-      const showChandelier = director.height < 0.35;
+      const showChandelier = director.height < 0.35 || flight.active;
       // На вертикальном телефоне глаза игрока на 5 единиц выше, чем на компьютере, — люстру
       // поднимаем на столько же: она висит над столом так же, как на компьютере, и не закрывает обзор.
       const lift = THREE.MathUtils.clamp((1.3 - camera.aspect) / 0.8, 0, 1) * 5.0;
@@ -634,7 +638,7 @@ export function createStage(container: HTMLElement): Stage {
       backgroundCamera.updateProjectionMatrix();
     }
     // Своё кресло видно, только когда камера ушла со своего места.
-    chairs.own.visible = awayFromSeat();
+    chairs.own.visible = awayFromSeat() || flight.active;
     for (const callback of callbacks) callback(time, delta);
     if (viewmodel.active && (viewCamera.fov !== camera.fov || viewCamera.aspect !== camera.aspect)) {
       viewCamera.fov = camera.fov;
@@ -643,7 +647,7 @@ export function createStage(container: HTMLElement): Stage {
     }
     if (!direct()) composer.render(delta);
     else drawPlain();
-    drawCrisp();
+    if (!flight.active) drawCrisp(); // мои карты и руки в меню не нужны
     if (perf) {
       perf.frames++;
       perf.cpu += performance.now() - started;
@@ -653,6 +657,13 @@ export function createStage(container: HTMLElement): Stage {
       renderer.info.reset();
       perfHud?.(now, performance.now() - started);
     }
+  }
+
+  function setMenu(open: boolean): void {
+    if (flight.active === open) return;
+    flight.active = open;
+    container.classList.toggle('menu-flight', open); // размытие — в style.css
+    resize();
   }
 
   function awayFromSeat(): boolean {
@@ -716,6 +727,8 @@ export function createStage(container: HTMLElement): Stage {
       }
     },
     setRoomSeat: turnRoom,
+    setMenu,
+    menuFlight: flight,
     setSky: (sky) => location.setSky(sky),
     ready: location.ready,
   };
