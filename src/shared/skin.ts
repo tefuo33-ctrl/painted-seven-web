@@ -39,12 +39,14 @@ export interface Look {
   character?: string;
   gender: Gender;
   /** Название в гардеробе (ключ перевода). */
-  name: 'wardrobe.male' | 'wardrobe.female' | 'wardrobe.man3';
-  /**
-   * Очки — часть самого персонажа: надеты всегда, и у игрока. Ботам такую внешность не даём —
-   * очки у остальных значат «это бот», и отличить его было бы нельзя.
-   */
+  name: 'wardrobe.male' | 'wardrobe.female' | 'wardrobe.man1' | 'wardrobe.man3';
+  /** Очки — часть самого персонажа: надеты всегда, и у игрока. */
   ownGlasses?: boolean;
+  /**
+   * Ботам эту внешность не даём: очки за столом значат «это бот», а здесь они либо надеты всегда,
+   * либо их нет в модели — бота от игрока было бы не отличить.
+   */
+  playerOnly?: boolean;
   keys: ColorKey[];
   defaults: Partial<Record<ColorKey, number>>;
 }
@@ -69,12 +71,13 @@ export const LOOKS: Look[] = [
     keys: ['skin', 'hair', 'top', 'skirt', 'shoes', 'socks', 'eyes'],
     defaults: { skin: 0xe8b48c, hair: 0xbe8834, top: 0xece5de, skirt: 0xceb876, shoes: 0x0f0e0b, socks: 0xf0eae3, eyes: 0x60c0ba },
   },
-  // Цвета у него в самой модели (материалов Vox_Tint_* нет) — перекрашивать нечего.
-  { model: 'man_03', character: 'man_03', gender: 'male', name: 'wardrobe.man3', ownGlasses: true, keys: [], defaults: {} },
+  // Цвета у этих двоих в самой модели (материалов Vox_Tint_* нет) — перекрашивать нечего.
+  { model: 'man_01', character: 'man_01', gender: 'male', name: 'wardrobe.man1', playerOnly: true, keys: [], defaults: {} },
+  { model: 'man_03', character: 'man_03', gender: 'male', name: 'wardrobe.man3', ownGlasses: true, playerOnly: true, keys: [], defaults: {} },
 ];
 
 /** Внешности для ботов. */
-export const BOT_LOOKS: Look[] = LOOKS.filter((look) => !look.ownGlasses);
+export const BOT_LOOKS: Look[] = LOOKS.filter((look) => !look.playerOnly);
 
 export function lookOf(model: string | undefined): Look {
   return LOOKS.find((look) => look.model === model) ?? LOOKS[0];

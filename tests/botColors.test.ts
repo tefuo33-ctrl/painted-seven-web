@@ -64,9 +64,11 @@ describe('Цвета ботов', () => {
     }
   });
 
-  it('персонажа со своими очками ботам не дают: очки — знак бота', () => {
+  it('персонажей, у которых очки не отличат бота, ботам не дают', () => {
     expect(BOT_LOOKS.map((look) => look.model)).toEqual([MALE_MODEL, GIRL_MODEL]);
-    expect(sanitizeSkin(lookSkin('man_03'))).toMatchObject({ model: 'man_03', character: 'man_03', gender: 'male' });
+    for (const model of ['man_01', 'man_03']) {
+      expect(sanitizeSkin(lookSkin(model))).toMatchObject({ model, character: model, gender: 'male' });
+    }
   });
 
   it('боты бывают и мужчинами, и девушками', () => {

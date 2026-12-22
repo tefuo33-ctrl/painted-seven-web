@@ -295,7 +295,7 @@ function wardrobeHtml(ui: UiState): string {
       <input type="text" data-profile="name" maxlength="14" value="${escapeHtml(ui.profile.name)}" placeholder="${t('common.you')}" autocomplete="off">
     </label>
     <h3>${t('wardrobe.character')}</h3>
-    <div class="row">${characters}</div>
+    <div class="row characters">${characters}</div>
     ${look.keys.length === 0 ? '' : `<h3>${t('wardrobe.colors')}</h3>
     <div class="options">${pickers}</div>
     <div class="row"><button class="btn" data-action="look-reset">${t('wardrobe.reset')}</button></div>`}

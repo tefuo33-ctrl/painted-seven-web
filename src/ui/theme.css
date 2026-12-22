@@ -2229,3 +2229,9 @@ button.item-slot:disabled img {
     margin: 0;
   }
 }
+
+/* Гардероб: персонажи — по два в ряд. */
+.wardrobe .characters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}

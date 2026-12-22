@@ -261,6 +261,7 @@ export const ru = {
   'wardrobe.name': 'Ваше имя',
   'wardrobe.male': 'Мужчина',
   'wardrobe.female': 'Женщина',
+  'wardrobe.man1': 'Мужчина 1',
   'wardrobe.man3': 'Мужчина 3',
   'wardrobe.hint': 'Потяните персонажа, чтобы повернуть его.',
   'item.ITEM_BLINDFOLD': 'Шёлковая повязка',
