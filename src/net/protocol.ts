@@ -43,6 +43,8 @@ export type ClientMessage =
   | { t: 'skipDeal' }
   /** Сесть на место `seat` (0…3, номер места в комнате) или на случайное свободное (без номера) — до начала игры. */
   | { t: 'sit'; seat?: number }
+  /** Проверка связи: сервер отвечает pong. */
+  | { t: 'ping' }
   | { t: 'leave' };
 
 /** Сообщения от сервера браузеру. */
@@ -69,6 +71,7 @@ export type ServerMessage =
   | { t: 'state'; game: GameState; now: number }
   /** Кто-то нажал «Пропустить раздачу» — раздача у всех заканчивается сразу. `self` — это был получатель. */
   | { t: 'dealSkipped'; name: string; self: boolean }
+  | { t: 'pong' }
   | { t: 'error'; message: string };
 
 /** Заглушка вместо чужой карты: игроку виден только размер чужой руки. */
@@ -136,6 +139,7 @@ function itemsView(game: GameState, me: number, seatOf: (player: number) => numb
     blindfold: turn(items.blindfold),
     press: turn(items.press),
     envelope: turn(items.envelope),
+    ...(items.dead ? { dead: turn(items.dead) } : {}),
     // Кто какой предмет применил и на кого — видят все; куда повернёт сигара, — только сам игрок.
     waiting: (items.waiting ?? []).map(({ player, item, target, option }) => ({
       player: seatOf(player),

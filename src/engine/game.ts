@@ -50,6 +50,8 @@ export interface SheetCell {
   penalty: number;
   /** Сумма очков с начала партии. */
   total: number;
+  /** В этом раунде игрока застрелили: он не играл. */
+  dead?: boolean;
 }
 
 /** Строка таблицы: один раунд. */
@@ -134,6 +136,30 @@ function next(state: GameState, player: number): number {
   return (player + 1) % playerCount(state);
 }
 
+/** Игрока застрелили (пистолет): до конца раунда он не заказывает и не ходит, карты у него лежат. */
+export function isDead(state: GameState, player: number): boolean {
+  return !!state.items?.dead?.[player];
+}
+
+/** Следующий живой по часовой после `player` (в крайнем случае — он сам). */
+function nextAlive(state: GameState, player: number): number {
+  let p = next(state, player);
+  for (let i = 0; i < playerCount(state) && isDead(state, p); i++) p = next(state, p);
+  return p;
+}
+
+/**
+ * Кто следующий кладёт карту в эту взятку: живой, с картами на руках и ещё не ходивший; null — больше некому.
+ * Карт может не быть у того, кто убрал свою в конверт («Минуса»): последнюю взятку он пропускает.
+ */
+export function nextToPlay(state: GameState, player: number): number | null {
+  for (let i = 1; i <= playerCount(state); i++) {
+    const p = (player + i) % playerCount(state);
+    if (!isDead(state, p) && state.hands[p].length > 0 && !state.trick.some((play) => play.player === p)) return p;
+  }
+  return null;
+}
+
 export function createGame(options: NewGameOptions = {}): GameState {
   const settings: RuleSettings = { ...DEFAULT_SETTINGS, ...options.settings };
   const rng: Rng = { seed: options.seed ?? Math.floor(Math.random() * 2 ** 31) };
@@ -180,12 +206,24 @@ export function currentRound(state: GameState): RoundSpec {
   return state.rounds[state.roundIndex];
 }
 
+/** Сосед раздающего по часовой: ему первому сдают карту (мёртвому тоже: карты получают все). */
+export function firstDealt(state: GameState): number {
+  return next(state, state.dealer);
+}
+
 /**
- * Сосед раздающего по часовой: он первым получает карту, первым заказывает и первым заходит.
+ * Первый живой по часовой от раздающего: он первым заказывает и первым заходит.
  * Раздающий заказывает последним.
  */
 export function firstPlayer(state: GameState): number {
-  return next(state, state.dealer);
+  return nextAlive(state, state.dealer);
+}
+
+/** Кто заказывает последним: раздающий, а если он убит — живой перед ним. */
+function lastBidder(state: GameState): number {
+  let p = state.dealer;
+  for (let i = 0; i < playerCount(state) && isDead(state, p); i++) p = (p + playerCount(state) - 1) % playerCount(state);
+  return p;
 }
 
 /** Кто заказывает первым — тот же сосед раздающего по часовой. */
@@ -240,7 +278,7 @@ export function dealCards(state: GameState): void {
     state.trump = isJoker(state.trumpCard) ? null : state.trumpCard.suit;
   }
 
-  const needBids = hasBidding(round.mode) && state.bids.some((b) => b === null);
+  const needBids = hasBidding(round.mode) && state.bids.some((b, p) => b === null && !isDead(state, p));
   state.phase = needBids ? 'bidding' : 'playing';
   newTurn(state, needBids ? firstBidder(state) : firstPlayer(state));
   releaseWaiting(state); // предметы, которые ждали карт или козыря
@@ -260,7 +298,7 @@ export function bidBan(state: GameState, player: number, bid: number): BidBan | 
   const cards = currentRound(state).cards;
   const sumBanned = (value: number) => {
     // Ограничен последний заказывающий — раздающий.
-    if (!settings.forbidSumEqualsCards || player !== state.dealer) return false;
+    if (!settings.forbidSumEqualsCards || player !== lastBidder(state)) return false;
     const sum = state.bids.reduce<number>((s, b, i) => s + (i === player ? 0 : (b ?? 0)), 0);
     return sum + value === cards;
   };
@@ -287,12 +325,42 @@ export function placeBid(state: GameState, player: number, bid: number): void {
 
   state.bids[player] = bid;
   state.passStreak[player] = bid === 0 ? state.passStreak[player] + 1 : 0;
-  if (state.bids.every((b) => b !== null)) {
+  afterBid(state, player);
+}
+
+/** Заказ сделан (или заказывать стало некому): дальше — следующий живой без заказа, а если таких нет — игра. */
+function afterBid(state: GameState, player: number): void {
+  if (state.bids.every((b, p) => b !== null || isDead(state, p))) {
     state.phase = state.dealt ? 'playing' : 'deal';
     newTurn(state, firstPlayer(state));
     releaseWaiting(state); // виски и сигара, применённые до заказов
   } else {
-    newTurn(state, next(state, player));
+    let turn = nextAlive(state, player);
+    while (state.bids[turn] !== null) turn = nextAlive(state, turn);
+    newTurn(state, turn);
+  }
+}
+
+/** Взятка сыграна: решаем, чья она. */
+function endTrick(state: GameState): void {
+  // Одинокая «слабая» 7♠ никого не бьёт — взятку берёт тот, кто её положил.
+  const winner = trickWinner(state.trick, state.trump);
+  state.trickWinner = winner >= 0 ? winner : state.trick[0].player;
+  state.phase = 'trickEnd';
+  state.strikes = 0;
+}
+
+/** Предмет убрал игрока или его карту (пистолет, конверт): если ходить должен был он — ход идёт дальше. */
+export function moveOn(state: GameState): void {
+  const { turn } = state;
+  if (state.phase === 'deal') state.turn = firstPlayer(state);
+  else if (state.phase === 'bidding') {
+    if (isDead(state, turn)) afterBid(state, turn);
+  } else if (state.phase === 'playing' && (isDead(state, turn) || state.hands[turn].length === 0)) {
+    const player = nextToPlay(state, turn);
+    if (player !== null) newTurn(state, player);
+    else if (state.trick.length > 0) endTrick(state);
+    else finishRound(state);
   }
 }
 
@@ -352,13 +420,9 @@ export function playCard(
   hand.splice(index, 1);
   state.trick.push(play);
 
-  if (state.trick.length === playerCount(state)) {
-    state.trickWinner = trickWinner(state.trick, state.trump);
-    state.phase = 'trickEnd';
-    state.strikes = 0;
-  } else {
-    newTurn(state, next(state, player));
-  }
+  const following = nextToPlay(state, player);
+  if (following === null) endTrick(state);
+  else newTurn(state, following);
 }
 
 /**
@@ -387,8 +451,10 @@ export function finishTrick(state: GameState): void {
   state.trick = [];
   state.trickWinner = null;
 
-  if (state.hands[winner].length > 0) {
-    newTurn(state, winner);
+  // Заходит победитель; карт у него больше нет (убрал одну в конверт) — следующий, у кого они есть.
+  const lead = state.hands[winner].length > 0 ? winner : nextToPlay(state, winner);
+  if (lead !== null) {
+    newTurn(state, lead);
     state.phase = 'playing';
   } else {
     finishRound(state);
@@ -401,7 +467,9 @@ function finishRound(state: GameState): void {
   const cells: SheetCell[] = [];
   for (let player = 0; player < playerCount(state); player++) {
     const bid = hasBidding(round.mode) ? state.bids[player] : null;
-    const score = scoreRound(round.mode, bid, state.taken[player], state.settings);
+    // Убитый в этом раунде не играл: ни очков, ни минуса.
+    const dead = isDead(state, player);
+    const score = dead ? { points: 0, star: false } : scoreRound(round.mode, bid, state.taken[player], state.settings);
     const penalty = state.penalties[player] ?? 0;
     const points = score.points + penalty;
     cells.push({
@@ -411,6 +479,7 @@ function finishRound(state: GameState): void {
       star: score.star,
       penalty,
       total: (previous ? previous.cells[player].total : 0) + points,
+      ...(dead ? { dead } : {}),
     });
   }
   state.sheet.push({ round, trump: state.trump, dealer: state.dealer, cells });

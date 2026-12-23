@@ -20,8 +20,10 @@ const ROWS = 5;
 export const CELL_BACK = 36;
 export const CELL_EDGE = 37;
 const CELL_SUIT_ICON = 38; // 38…41 — крупные значки мастей
+const CELL_FIVE = 42; // 42…45 — козырные пятёрки (предмет «Конверт»), assets/cards/add_fives.py
 
 export function cardCell(card: Card): number {
+  if (card.rank === 5) return CELL_FIVE + SUITS.indexOf(card.suit);
   return SUITS.indexOf(card.suit) * RANKS.length + RANKS.indexOf(card.rank);
 }
 
@@ -102,6 +104,7 @@ function drawSuit(ctx: CanvasRenderingContext2D, suit: Suit, cx: number, cy: num
 
 /** Где стоят значки на числовых картах: [колонка -1…1, строка 0…1]. */
 const PIPS: Record<number, [number, number][]> = {
+  5: [[-1, 0], [1, 0], [0, 0.5], [-1, 1], [1, 1]],
   6: [[-1, 0], [1, 0], [-1, 0.5], [1, 0.5], [-1, 1], [1, 1]],
   7: [[-1, 0], [1, 0], [-1, 0.5], [1, 0.5], [-1, 1], [1, 1], [0, 0.25]],
   8: [[-1, 0], [1, 0], [-1, 0.5], [1, 0.5], [-1, 1], [1, 1], [0, 0.25], [0, 0.75]],
@@ -362,7 +365,7 @@ function paintAtlas(ctx: CanvasRenderingContext2D): void {
     ctx.restore();
   };
   for (const suit of SUITS) {
-    for (const rank of RANKS) {
+    for (const rank of [5, ...RANKS] as Rank[]) {
       const card: Card = { suit, rank };
       cell(cardCell(card), () => drawFace(ctx, card));
     }

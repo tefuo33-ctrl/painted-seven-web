@@ -17,6 +17,10 @@ import {
   blindSlots,
   playBlind,
   needsTarget,
+  isDead,
+  itemsEnabled,
+  stashesCard,
+  firstDealt,
   useItem,
   type JokerDemand,
   type JokerMode,
@@ -28,7 +32,6 @@ import {
   currentRound,
   dealCards,
   finishTrick,
-  firstPlayer,
   isJoker,
   jokerDemandsFor,
   legalCardsFor,
@@ -51,8 +54,8 @@ import { gfx, saveGfx } from '../three/gfx';
 import { Players, type ShuffleStyle } from '../three/players';
 import { Card3D } from '../three/card3d';
 import type { Stage } from '../three/stage';
-import { FELT_RADIUS, SEATS, TABLE_RADIUS } from '../three/table';
-import { roomSeatOf, seatOfPlayer, tableStateFromGame } from '../three/tableState';
+import { FELT_RADIUS, SEATS, TABLE_RADIUS, setItemCircles } from '../three/table';
+import { dealerShown, roomSeatOf, seatOfPlayer, tableStateFromGame } from '../three/tableState';
 import { TableView } from '../three/tableView';
 import { TurnMarker } from '../three/turnMarker';
 import { displayName, loadProfile, saveProfile, withLook } from './profile';
@@ -74,7 +77,7 @@ import {
   setSoundScene,
   unlockSound,
 } from './sound';
-import { type UiState, DEV_ITEMS, HUMAN, PINK_TINT_MS, COMBO_TOAST_MS, REVEAL_DELAY, appHtml, myCombos, escapeHtml, roundTitle, setItemIconListener } from './view';
+import { type UiState, DEV_ITEMS, HUMAN, PINK_TINT_MS, COMBO_TOAST_MS, REVEAL_DELAY, appHtml, myCombos, escapeHtml, roundTitle, setItemIconListener, setPortraitListener } from './view';
 
 /** Сохранённая партия: состояние движка и внешний вид игроков за столом. */
 interface SavedTable {
@@ -187,6 +190,9 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     smokeCigar: (seat, side, object, phase) => players.smokeCigar(seat, side, object, phase),
     mouth: (seat, mouth, forward) => players.mouth(seat, mouth, forward),
     drunk: (seat, seconds) => players.drunk(seat, seconds),
+    holdGun: (seat, side, object, grip, phase, at) => players.holdGun(seat, side, object, grip, phase, at),
+    chest: (seat) => players.chest(seat),
+    setDead: (seat, on, quiet) => players.setDead(seat, on, quiet),
     wearOnHead: (seat, object, fits) => players.wearOnHead(seat, object, fits),
     headFit: (seat, fits) => players.headFit(seat, fits),
   };
@@ -197,6 +203,12 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     ui.pinkTint = performance.now();
     setTimeout(render, PINK_TINT_MS + 50); // убрать оттенок, когда он погаснет
     render();
+  };
+  // Пуля попала: таблички и карты меняются в этот миг, а не раньше выстрела.
+  table.onShot = (seat) => {
+    if (seat === 0) ui.shotAt = performance.now();
+    render();
+    syncTable();
   };
   table.throwCardPoseOf = (seat) => players.throwCardPose(seat);
   table.throwReleaseIn = (seat) => players.throwReleaseIn(seat);
@@ -270,6 +282,9 @@ export function startApp(root: HTMLElement, stage: Stage): void {
 
   // Значок предмета дорисовался — перерисовать ячейки.
   setItemIconListener(() => render());
+  setPortraitListener(() => {
+    if (ui.screen === 'lobby') render();
+  });
   /** Сколько предметов было у меня при прошлой перерисовке: новый предмет подсвечивает свою ячейку. */
   let lastItemCount = 0;
   /** Для какого раунда плашка комбинаций уже разворачивалась (раз за раунд). */
@@ -298,8 +313,15 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     if (mode !== 'noTrump') table.noTrump.clear();
   }
 
+  /** Убиты по правилам, но на экране ещё живы: выстрел впереди. */
+  function notFallen(): number[] {
+    const game = ui.game;
+    return game ? game.playerNames.flatMap((_, player) => (isDead(game, player) && !table.fallen(seatOf(game, player)) ? [seatOf(game, player)] : [])) : [];
+  }
+
   function render(): void {
     updateRoundLight();
+    ui.dying = notFallen();
     if (ui.pinkTint && performance.now() - ui.pinkTint > PINK_TINT_MS) ui.pinkTint = null;
     // Узнал что-то предметом — значок на табличке появится, когда анимация закончится.
     const reveals = ui.game?.items?.reveals ?? [];
@@ -363,6 +385,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
   }
 
   let wardrobe: WardrobePreview | null = null;
+  /** Куда вернуться из гардероба: в меню или в комнату друзей. */
+  let wardrobeBack: 'menu' | 'lobby' = 'menu';
 
   let lastTrickLength = 0;
 
@@ -492,7 +516,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     // Проигрывающий — только если он один такой и уже есть счёт (в начале у всех 0).
     players.setLosing(lowest.length === 1 && scores.some((score) => score !== low) ? seatOf(game, lowest[0]) : null);
     // Карт на руках не осталось — руки убраны со стола (на бёдрах или сцеплены на животе).
-    players.setEmpty(new Set(game.hands.flatMap((hand, player) => (hand.length === 0 ? [seatOf(game, player)] : []))));
+    players.setEmpty(new Set(game.hands.flatMap((hand, player) => (hand.length === 0 || (isDead(game, player) && !table.dying.includes(seatOf(game, player))) ? [seatOf(game, player)] : []))));
     // Кто-то в этом раунде играет «по-покерному»: карты на столе. По именам и раунду — у всех за столом одинаково.
     players.setPoker(new Set(game.playerNames.flatMap((name, player) => (playsPokerStyle(name, game.roundIndex) ? [seatOf(game, player)] : []))));
     const key = `${game.roundIndex}:${game.phase}:${game.turn}:${game.trick.length}`;
@@ -529,7 +553,9 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     // меняется вместе с камерой (см. TableView.myHandPose).
     const mode = stage.director.mode;
     ui.topView = mode === 'top' || mode === 'toTop' || (viewBusy && ui.cameraPref === 'top');
+    setItemCircles(itemsEnabled(game));
     table.sync(state, { pickup: options.pickup });
+    if (notFallen().length !== (ui.dying ?? []).length) render(); // сохранённая партия: убитый уже лежит
     const turn = !ui.dealing && (game.phase === 'bidding' || game.phase === 'playing') ? game.turn : null;
     const active = turn === null ? null : seatOf(game, turn);
     marker.show(ui.screen === 'game' ? active : null);
@@ -779,7 +805,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       const noTrump = ui.game !== null && currentRound(ui.game).mode === 'noTrump' ? showNoTrump() : null;
       if (!noTrump) showRoundIntro();
       // Раздающий сам тасует колоду (если раздаю я — моих рук не видно).
-      const dealer = ui.game ? seatOf(ui.game, ui.game.dealer) : -1;
+      const dealer = ui.game ? seatOf(ui.game, dealerShown(ui.game)) : -1;
       // У каждого своя манера тасовать: рифл на столе, «из руки в руку» или пачками.
       const style = ui.game ? shuffleStyleOf(ui.game.playerNames[ui.game.dealer] ?? '') : 'riffle';
       playShuffleSound(style, gfx.dealSpeed);
@@ -839,10 +865,10 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     if (!game) return;
     const speed = gfx.dealSpeed;
     const state = tableState(game);
-    const dealer = seatOf(game, game.dealer);
+    const dealer = seatOf(game, dealerShown(game));
     if (dealer > 0 && !dealSkipped) players.setActivity(dealer, 'deal');
     await table.deal(state, {
-      firstSeat: seatOf(game, firstPlayer(game)),
+      firstSeat: seatOf(game, firstDealt(game)),
       speed,
       skipped: () => dealSkipped,
       onLand: () => playCardSound(),
@@ -857,7 +883,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     if (!alive()) return;
     // Проверка: у каждого столько карт, сколько раздала логика.
     const cards = currentRound(game).cards;
-    if (game.hands.some((hand) => hand.length !== cards)) console.warn('Раздача: число карт не совпадает с раундом', game.hands);
+    // (Карту могли уже убрать в конверт.)
+    if (game.hands.some((hand) => hand.length > cards)) console.warn('Раздача: число карт не совпадает с раундом', game.hands);
     if (!dealSkipped) await sleep((DEAL_TIMING.hold * 1000) / speed); // итог раздачи (ракурсы ещё меняются)
     if (!alive()) return;
     // Сначала камера возвращается к глазам игрока (карты пока лежат на столе), и только потом
@@ -945,6 +972,9 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         render();
         syncTable();
         save();
+        // Выстрел показываем до конца — и раздачу, и ходы ботов он задерживает.
+        await table.shotsDone();
+        if (!alive()) break;
 
         if (game.phase === 'deal') {
           // Логика раздаёт сразу и не ждёт анимацию; анимация потом показывает готовый результат.
@@ -958,11 +988,14 @@ export function startApp(root: HTMLElement, stage: Stage): void {
           if (!alive()) break;
         } else if (game.phase === 'bidding' || game.phase === 'playing') {
           if (!automatic(game, game.turn)) break;
+          const { turn, phase } = game;
           await sleep(BOT_DELAY);
           // На телефоне бросок может не успеть за паузу: ждём, пока прежняя карта ляжет на стол,
           // иначе два бота бросали одновременно.
           if (game.phase === 'playing') await waitForCards();
           if (!alive()) break;
+          // Пока бот думал, человек применил предмет: ход мог перейти к другому или стреляют.
+          if (game.turn !== turn || game.phase !== phase || table.dying.length > 0) continue;
           // За выбывшего человека бот играет на обычном уровне.
           const level: BotLevel | undefined = game.turn === HUMAN ? 'normal' : undefined;
           if (game.phase === 'bidding') {
@@ -1085,18 +1118,90 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     }
   }
 
+  /** Пока связи нет, действия никуда не уходят (и не превращаются в ходы одиночной игры). */
+  const OFFLINE: Net = { send: () => undefined, close: () => undefined };
+  /** Сколько пытаемся вернуться за стол сами (мс). */
+  const RETURN_FOR = 90 * 1000;
+  let returningNow = false;
+  /** Зашли с другой вкладки: туда игру и отдали, назад не лезем. */
+  let replaced = false;
+  /** Ответ сервера на просьбу вернуть на место: true — вернул, false — такой игры больше нет. */
+  let returnReply: ((ok: boolean) => void) | null = null;
+
+  /** Связь моргнула посреди партии: стол остаётся на экране, а мы сами возвращаемся на своё место. */
+  async function returnToTable(code: string): Promise<void> {
+    if (returningNow) return;
+    returningNow = true;
+    net = OFFLINE;
+    incoming.length = 0;
+    ui.modal = { kind: 'none' };
+    ui.linkLost = true;
+    render();
+    const mySession = session;
+    const until = Date.now() + RETURN_FOR;
+    let result: 'back' | 'gone' | 'failed' = 'failed';
+    for (let attempt = 0; Date.now() < until && result === 'failed'; attempt++) {
+      await sleep(Math.min(3000, 250 + attempt * 700));
+      if (mySession !== session) break;
+      try {
+        const connection = await connect(serverUrl(), { onMessage: onServerMessage, onClose: onServerClose });
+        if (mySession !== session) {
+          connection.close();
+          break;
+        }
+        const reply = new Promise<boolean | null>((resolve) => {
+          returnReply = resolve;
+          window.setTimeout(() => resolve(null), 8000);
+        });
+        net = connection;
+        connection.send({ t: 'join', clientId: clientId(), code, name: displayName(ui.profile), skin: ui.profile.skin, token: tokenFor(code) });
+        const ok = await reply;
+        if (ok) result = 'back';
+        else {
+          connection.close();
+          if (mySession === session) net = OFFLINE;
+          if (ok === false) result = 'gone';
+        }
+      } catch {
+        // сервер пока недоступен — пробуем ещё
+      }
+      returnReply = null;
+    }
+    returningNow = false;
+    ui.linkLost = false;
+    if (mySession !== session) return;
+    if (result === 'back') return render();
+    leaveOnline(result === 'gone');
+    ui.screen = 'lobby';
+    ui.joinCode = result === 'gone' ? '' : code;
+    lobbyError(result === 'gone' ? 'err.gone' : 'err.lost');
+  }
+
   function onServerClose(): void {
+    if (returningNow) {
+      net = OFFLINE;
+      return; // следующую попытку сделает returnToTable
+    }
     net = null;
     if (!ui.online) return;
     const code = ui.online.code;
+    if (code && ui.online.started && ui.screen === 'game' && !replaced) {
+      void returnToTable(code);
+      return;
+    }
+    const why = replaced ? 'err.replaced' : 'err.lost';
+    replaced = false;
     leaveOnline(false);
     ui.screen = 'lobby';
     ui.joinCode = code ?? ui.joinCode;
-    lobbyError('err.lost');
+    lobbyError(why);
   }
 
   function onServerMessage(message: ServerMessage): void {
+    if (message.t === 'pong') return;
     if (message.t === 'error') {
+      if (message.message === 'err.replaced') replaced = true;
+      if (returnReply && message.message === 'err.cannotJoin') return returnReply(false);
       // Комнаты больше нет (сервер перезапустился) или партия ушла без нас — не пытаемся вернуться.
       if (message.message === 'err.noRoom' || message.message === 'err.started' || message.message === 'err.cannotJoin') {
         rememberRoom(null);
@@ -1126,10 +1231,11 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         slot: message.slot ?? 0,
         error: null,
       };
-      render(); // лобби и окно итогов показывают, кто готов
+      if (ui.screen !== 'wardrobe') render(); // лобби и окно итогов показывают, кто готов (а палитру гардероба не закрываем)
       return;
     }
     clockOffset = message.now - Date.now();
+    returnReply?.(true);
     incoming.push(message.game);
     void processIncoming();
   }
@@ -1146,7 +1252,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         const previous = ui.screen === 'game' ? ui.game : null;
 
         // Взятка сыграна и на сервере уже забрана — показываем, как она улетает.
-        if (previous?.phase === 'trickEnd' && !(next.phase === 'trickEnd' && next.trick.length === 4)) {
+        if (previous?.phase === 'trickEnd' && !(next.phase === 'trickEnd' && JSON.stringify(next.trick) === JSON.stringify(previous.trick))) {
           players.nod(seatOf(previous, previous.trickWinner ?? 0));
           playTrickSound();
           await table.collectTrick(previous.trickWinner ?? 0);
@@ -1160,7 +1266,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
           playPenaltySound();
           showNotice(t('timer.penalty', { n: next.settings.timeoutPenalty }));
         }
-        const dealtNow = next.dealt && (!previous || !previous.dealt || previous.roundIndex !== next.roundIndex);
+        const dealtNow = next.dealt && next.phase !== 'roundEnd' && next.phase !== 'gameOver' && (!previous || !previous.dealt || previous.roundIndex !== next.roundIndex);
 
         if (ui.screen !== 'game') firstDeal = true; // только что сели за стол в комнате
         ui.game = next;
@@ -1170,6 +1276,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         if (next.phase === 'deal') {
           // Сервер скоро раздаст: колода у раздающего, камера уходит наверх, раздающий тасует.
           syncTable();
+          await table.shotsDone();
+          if (mySession !== session) break;
           await dealIntro();
         } else if (dealtNow) {
           // Сервер раздал — показываем раздачу по одной карте (подъём и тасовку, если их ещё не было).
@@ -1182,6 +1290,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
           ui.dealing = false;
           render();
           syncTable();
+          await table.shotsDone();
         }
       }
     } finally {
@@ -1237,14 +1346,18 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     }
     try {
       const waiting = game.items?.waiting?.length ?? 0;
+      const { turn, phase } = game;
       useItem(game, HUMAN, request);
       playClickSound();
       if ((game.items?.waiting?.length ?? 0) > waiting) showNotice(t('item.willWork'));
+      // Пистолет или конверт могли передвинуть ход: дальше партию ведёт advance.
+      if (game.turn !== turn || game.phase !== phase) ui.selected = null;
     } catch (error) {
       showNotice(tKey(error instanceof Error ? error.message : String(error)));
     }
     render();
     syncTable();
+    if (!working) void advance();
   }
 
   function myTurnToPlay(): GameState | null {
@@ -1398,11 +1511,18 @@ export function startApp(root: HTMLElement, stage: Stage): void {
         void switchView(ui.topView ? 'bottom' : 'top');
         break;
       case 'open-wardrobe':
+        // Из комнаты друзей — тоже сюда: место за столом остаётся за мной.
+        wardrobeBack = ui.screen === 'lobby' ? 'lobby' : 'menu';
         ui.screen = 'wardrobe';
         render();
         break;
       case 'close-wardrobe':
-        ui.screen = 'menu';
+        ui.screen = wardrobeBack;
+        // В комнате друзей новый персонаж и имя сразу видны всем.
+        if (wardrobeBack === 'lobby' && net && ui.online?.code && !ui.online.started) {
+          const { code } = ui.online;
+          net.send({ t: 'join', clientId: clientId(), code, name: displayName(ui.profile), skin: ui.profile.skin, token: tokenFor(code) });
+        }
         render();
         break;
       case 'look-model': {
@@ -1529,7 +1649,8 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       case 'item': {
         // Предмет: на противника или сигара — сначала окно выбора; остальные — сразу.
         const item = value as ItemId;
-        if (needsTarget(item) || item === 'ITEM_CIGAR') {
+        const pickCard = item === 'ITEM_ENVELOPE' && !!game && stashesCard(game) && !isBlindPlay(game, HUMAN);
+        if (needsTarget(item) || item === 'ITEM_CIGAR' || pickCard) {
           ui.modal = { kind: 'item', item };
           render();
         } else {
@@ -1540,6 +1661,11 @@ export function startApp(root: HTMLElement, stage: Stage): void {
       case 'item-target':
         if (ui.modal.kind === 'item') requestItem({ item: ui.modal.item, target: Number(value) });
         break;
+      case 'item-card': {
+        const card = game?.hands[HUMAN][Number(value)];
+        if (ui.modal.kind === 'item' && card) requestItem({ item: ui.modal.item, card });
+        break;
+      }
       case 'item-option':
         if (ui.modal.kind === 'item') requestItem({ item: ui.modal.item, option: value === '1' ? 1 : -1 });
         break;
@@ -1557,6 +1683,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
           }
         }
         render();
+        syncTable();
         break;
       }
       case 'dev-give-item':

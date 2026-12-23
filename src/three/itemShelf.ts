@@ -33,7 +33,7 @@ const REST_PARTS: Partial<Record<ItemId, { node: string; at: [number, number, nu
   ],
 };
 /** Плоские предметы чуть наклонены к игроку, иначе с его места они — тонкая полоска. Очки лежат стёклами вниз, дужки сложены сверху. */
-const LEAN: Partial<Record<ItemId, number>> = { ITEM_BLINDFOLD: -Math.PI / 2, ITEM_MONOCLE: 0.5, ITEM_PINK_GLASSES: 1.72 };
+const LEAN: Partial<Record<ItemId, number>> = { ITEM_BLINDFOLD: -Math.PI / 2, ITEM_MONOCLE: 0.5, ITEM_PINK_GLASSES: 1.72, ITEM_PISTOL: -Math.PI / 2 };
 /**
  * На столе предметы сложены (просьба Тима): у очков дужки крест-накрест, у повязки крылья подвёрнуты на середину.
  * Часть → поворот вокруг вертикали модели, затем в плоскости предмета (`cross`), и сдвиг от своего места (м).

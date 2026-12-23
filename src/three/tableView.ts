@@ -38,6 +38,8 @@ export interface TableState {
   envelopeSeats?: number[];
   /** Места, где игрок заказывает вслепую (шёлковая повязка на глазах). */
   blindSeats?: number[];
+  /** Застреленные места: до конца раунда только смотрят, их карты лежат на столе. */
+  deadSeats?: number[];
   /** Сколько карт лежит в колоде. */
   deckCount: number;
   trumpCard: Card | null;
@@ -62,6 +64,11 @@ export interface TableState {
   bids: (number | null)[];
   /** Сколько взяток взял каждый в этом раунде (по местам). */
   taken: number[];
+}
+
+/** Имя карты взятки. Козырных пятёрок (конверт в «Плюсах») бывает несколько — у чужих в имени ещё и место. */
+function trickKey(play: { seat: number; card: Card }): string {
+  return `c:${cardLabel(play.card)}${play.card.rank === 5 && play.seat !== 0 ? `@${play.seat}` : ''}`;
 }
 
 /** Где игрок держит карты: точка у его кистей и направление от центра стола. */
@@ -199,6 +206,24 @@ export class TableView {
   /** Я надел розовые очки: пора красить экран. */
   set onGlassesWorn(run: () => void) {
     this.itemFx.onGlassesWorn = run;
+  }
+  /** Выстрел попал в игрока на этом месте (0 — в меня). */
+  set onShot(run: (seat: number) => void) {
+    this.itemFx.onShot = run;
+  }
+  /** В кого выстрел ещё только показывают (места). */
+  get dying(): number[] {
+    return this.itemFx.dying;
+  }
+  /** Упал ли уже игрок на этом месте (выстрел показан). */
+  fallen(seat: number): boolean {
+    return this.itemFx.isFallen(seat);
+  }
+  /** Дождаться, пока покажут выстрелы: пуля попала, убитый осел. */
+  async shotsDone(): Promise<void> {
+    if (this.dying.length === 0) return;
+    for (let i = 0; i < 160 && this.dying.length > 0; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 1300));
   }
   /** Бросаемая карта целиком (место и поворот) в кисти-кольце бросающего; null — считать по throwPalm. */
   throwCardPoseOf: (seat: number) => Pose | null = () => null;
@@ -760,6 +785,8 @@ export class TableView {
       thrower?: number;
     }
     const wanted: Wanted[] = [];
+    // В кого ещё только стреляют — те держат карты в руках до выстрела.
+    const dead = new Set((state.deadSeats ?? []).filter((seat) => !this.dying.includes(seat)));
     const firstSeat = options.firstSeat ?? 1;
     const dealDelay = (seat: number, index: number) =>
       options.deal ? 0.5 + (index * 4 + ((seat - firstSeat + 4) % 4)) * 0.085 : 0;
@@ -779,7 +806,7 @@ export class TableView {
             pose: this.myHandPose(label, index, hand.length, myTurn && playable),
             move,
             // При моём заказе подсвечены все карты: по ним считаю, сколько взяток возьму.
-            look: state.bidding ? 'lit' : !myTurn ? 'normal' : !playable ? 'dim' : this.selected === label ? 'chosen' : 'lit',
+            look: dead.has(0) ? 'dim' : state.bidding ? 'lit' : !myTurn ? 'normal' : !playable ? 'dim' : this.selected === label ? 'chosen' : 'lit',
             prefer: 'd:',
           });
         } else if (seat === 0 && state.blind) {
@@ -797,7 +824,7 @@ export class TableView {
           wanted.push({
             key: `h${seat}:${index}`,
             face: null,
-            pose: this.opponentPose(seat, index, hand.length),
+            pose: dead.has(seat) ? this.zonePose(seat, index, hand.length) : this.opponentPose(seat, index, hand.length),
             move,
             look: 'normal',
             prefer: 'd:',
@@ -808,7 +835,7 @@ export class TableView {
 
     state.trick.forEach((play, order) => {
       wanted.push({
-        key: `c:${cardLabel(play.card)}`,
+        key: trickKey(play),
         face: play.card,
         pose: this.trickPose(play.seat, order, play.card),
         // Ход: карта ложится на стол ровно, без подскока (подскок — только у раздачи).
@@ -978,7 +1005,7 @@ export class TableView {
 
   /** Сыгранная взятка улетает к тому, кто её взял, и исчезает. */
   async collectTrick(winnerSeat: number): Promise<void> {
-    const trick = this.cards.filter((card) => this.state?.trick.some((p) => `c:${cardLabel(p.card)}` === card.key));
+    const trick = this.cards.filter((card) => this.state?.trick.some((p) => trickKey(p) === card.key));
     const pose = this.pilePose(winnerSeat);
     // Каждая карта — чуть выше предыдущей (шаг больше толщины карты): в одной плоскости карты мерцали бы.
     const stacked = (i: number): Pose => ({ ...pose, position: pose.position.clone().setY(pose.position.y + i * STACK_STEP) });
@@ -1294,6 +1321,7 @@ export class TableView {
     this.shelf.sync(state.items ?? []);
     this.itemFx.revealEnvelopes(state.envelopeSeats ?? []);
     this.itemFx.setBlindfolded(state.blindSeats ?? []);
+    this.itemFx.setDead(state.deadSeats ?? []);
   }
 }
 

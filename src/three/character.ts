@@ -10,11 +10,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MALE_MODEL } from '../shared/skin';
 import { createLoader } from './loader';
-import { addRim } from './shine';
+import { addRim, matte } from './shine';
 import { softenNormals } from './softNormals';
 import { METRE } from './table';
 import { Behavior, type BehaviorOutput, type CharacterEvent, type FaceSet, type Feeling, type Gaze, type Personality, PERSONALITIES, Priority } from './behavior';
 
+import { BLOOD_COLORS } from './blood';
+import { GUN, recoil } from './gunshot';
 export * from '../shared/skin';
 import { type Skin, DEFAULT_SKIN, HAIRS, OUTFITS_MALE, SKIN_TONES, lipColorFor, lookOf, skinKey } from '../shared/skin';
 
@@ -476,6 +478,7 @@ export interface CardPose {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
+const AXIS_X = new THREE.Vector3(1, 0, 0);
 const DEG = Math.PI / 180;
 /** Веер в кисти-кольце (ringPose): низ карт ниже середины кольца, шаг стопки, раскрытие (градусы). */
 const RING_BURY = 0.012; // м модели: кольцо 4 см вдоль оси — низ веера внутри него
@@ -913,6 +916,13 @@ interface CigarGrip {
   approach: readonly [number, number, number];
   fingers: readonly (readonly [string, readonly [number, number, number]])[];
 }
+/** Убит: за сколько падает и замирает (с). */
+const DEAD_FALL = 1.15;
+/** Убит: как голова лежит на столе — наклон от вертикали (рад), поворот щекой и крен. */
+const DEAD_HEAD = { pitch: 1.42, yaw: 0.3, roll: 0.12 };
+/** Убит: куда смотрят части руки — наружу, вверх, вперёд (в осях персонажа, для левой руки). */
+const DEAD_ARMS: readonly (readonly [string, number, number, number])[] = [['M_upperarm', 0.75, -0.4, 0.5], ['M_forearm', -0.1, -0.12, 1], ['M_hand', -0.25, -0.02, 1]];
+
 const CIGAR_GRIPS: Record<string, CigarGrip> = {
   male_solid: {
     center: [-0.09, -0.12, -0.011],
@@ -1034,6 +1044,9 @@ const smoothstep = (k: number): number => {
   return x * x * (3 - 2 * x);
 };
 const CIGAR_ROLLS = [0, 1, 2, 3].map((i) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (i * Math.PI) / 2));
+/** Кубики крови на груди убитого (общие на всех). */
+let woundBox: THREE.BoxGeometry | null = null;
+let woundMaterials: THREE.Material[] | null = null;
 /** Общая геометрия румянца (одна на всех). */
 let blushBox: THREE.BoxGeometry | null = null;
 
@@ -1416,6 +1429,18 @@ export class Character {
     if (skinKey(skin) === skinKey(this.skin)) return;
     this.skin = skin;
     this.mount();
+  }
+
+  /** Модель загрузилась и собрана. */
+  get mounted(): boolean {
+    return this.joints.has('M_head');
+  }
+
+  /** Рамка головы с волосами (мир) — чтобы снять портрет. */
+  headBox(): THREE.Box3 {
+    this.root.updateMatrixWorld(true);
+    const matrix = this.joint('M_head').matrixWorld;
+    return new THREE.Box3().setFromPoints(this.headPoints().map((point) => point.applyMatrix4(matrix)));
   }
 
   /** Запасной «шарнир», пока модель грузится: с ним можно работать, он ни на что не влияет. */
@@ -2150,6 +2175,194 @@ export class Character {
     bone.quaternion.copy(this.ikFrom.slerp(local, weight));
   }
 
+  // ---------- Пистолет ----------
+
+  /** Пистолет в руке: сам предмет, секунды показа (GUN) и куда целится (мир). */
+  private gun: { side: 'L' | 'R'; object: THREE.Object3D; grip: THREE.Vector3; phase: number; at: THREE.Vector3 } | null = null;
+
+  /**
+   * Пистолет в руке `side`: `phase` — секунды показа (GUN), `at` — в кого целится (мир), `grip` — рукоять в осях
+   * модели. Звать каждый кадр; null — убрал. Рука берёт его с сукна, вытягивается к цели и опускает.
+   */
+  holdGun(side: 'L' | 'R', object: THREE.Object3D | null, grip: THREE.Vector3, phase: number, at: THREE.Vector3): void {
+    if (!object) {
+      if (this.gun) this.reach(this.gun.side, null);
+      this.gun = null;
+      return;
+    }
+    this.stopHabit();
+    this.gun = { side, object, grip, phase, at };
+  }
+
+  /** До IK: рука тянется к цели. */
+  private planGun(): void {
+    const gun = this.gun;
+    if (!gun) return;
+    if (this.activity || gun.phase >= GUN.lower) return this.reach(gun.side, null);
+    this.root.updateMatrixWorld(true);
+    const shoulder = this.joint(`M_upperarm_${gun.side}`).getWorldPosition(this.cgPos);
+    const aim = this.cgAim.subVectors(gun.at, shoulder).normalize();
+    const goal = this.cgPos2.copy(shoulder).addScaledVector(aim, 100);
+    this.clampToReach(gun.side, goal);
+    goal.lerp(shoulder, 0.16 + 0.1 * recoil(gun.phase)); // локоть чуть согнут, от отдачи — сильнее
+    this.reach(gun.side, goal, this.palmToward(gun.side, gun.at, this.cgQuat2));
+  }
+
+  /** После IK: пистолет в кисти, ствол — на цель; пока рука не дошла, он лежит там, где его взяли. */
+  private placeGun(): void {
+    const gun = this.gun;
+    if (!gun) return;
+    const grips = this.cigarGrips;
+    const w = this.reachSide === gun.side ? this.reachWeight : 0;
+    for (const [joint, quat] of grips?.[gun.side].fingers ?? []) joint.quaternion.slerp(quat, w);
+    const hand = this.joint(`M_hand_${gun.side}`);
+    hand.updateWorldMatrix(true, true);
+    // Ствол — вдоль пальцев (−y кисти), верх пистолета — к большому пальцу (+z).
+    const y = this.cgUp.set(0, 0, 1).transformDirection(hand.matrixWorld);
+    const x = this.cgAim.set(0, -1, 0).transformDirection(hand.matrixWorld);
+    y.addScaledVector(x, -y.dot(x)).normalize();
+    const turn = this.cgQuat.setFromRotationMatrix(this.cgMat.makeBasis(x, y, this.cgOut.crossVectors(x, y)));
+    turn.multiply(this.ikQ.setFromAxisAngle(AXIS_Z, recoil(gun.phase)));
+    const parent = gun.object.parent!;
+    parent.updateWorldMatrix(true, false);
+    const scale = parent.getWorldScale(this.scaleTemp).x;
+    const at = this.socket ? this.palm(gun.side, this.cgPos) : hand.localToWorld(this.cgPos.copy(grips?.[gun.side].center ?? PALM_R).multiplyScalar(0.75));
+    const held = 1 + 0.45 * w; // кисти крупные: в руке пистолет больше, чем на сукне
+    at.sub(this.cgPos2.copy(gun.grip).multiplyScalar(scale * held).applyQuaternion(turn));
+    gun.object.scale.setScalar(held);
+    gun.object.position.copy(parent.worldToLocal(at));
+    gun.object.quaternion.copy(turn.premultiply(parent.getWorldQuaternion(this.cgParent).invert()));
+  }
+
+  /** Убит: 0 — живой, 1 — упал головой на стол; толчок от пули гаснет сам. */
+  private dead = 0;
+  private deadWant = false;
+  private jolt = 0;
+  private wound: THREE.Mesh[] = [];
+  /** Наклон корпуса, при котором голова лежит на сукне (у каждой модели свой); null — ещё не посчитан. */
+  private slump: number | null = null;
+
+  /** Застрелили (или новый раунд — снова за столом). `quiet` — уже был убит: без толчка и сразу. */
+  setDead(on: boolean, quiet = false): void {
+    if (on === this.deadWant) return;
+    this.deadWant = on;
+    this.slump = null;
+    this.stopHabit();
+    if (on) {
+      if (quiet) this.dead = 1;
+      else this.jolt = 1;
+      this.makeWound();
+    } else {
+      for (const cube of this.wound) cube.removeFromParent();
+      this.wound = [];
+    }
+  }
+
+  /** Точки головы (с волосами) в осях её шарнира — чтобы положить её ровно на сукно. */
+  private headPoints(): THREE.Vector3[] {
+    const body = this.model?.getObjectByName('M_body__skinned') as THREE.SkinnedMesh | undefined;
+    const bone = body?.skeleton.bones.indexOf(this.joint('M_head') as THREE.Bone) ?? -1;
+    if (!body || bone < 0) return [];
+    const position = body.geometry.getAttribute('position');
+    const index = body.geometry.getAttribute('skinIndex');
+    const toBone = body.skeleton.boneInverses[bone].clone().multiply(body.bindMatrix);
+    const points: THREE.Vector3[] = [];
+    for (let i = 0; i < position.count; i++) if (index.getX(i) === bone) points.push(new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(toBone));
+    return points;
+  }
+
+  /** Насколько наклонить корпус, чтобы самая нижняя точка головы легла на сукно (высота 0 мира). */
+  private findSlump(): number {
+    const points = this.headPoints();
+    const torso = this.joint('M_torso');
+    const head = this.joint('M_head');
+    const rest = this.rest.get('M_head');
+    if (!points.length || !torso.parent || !rest) return 0.95;
+    this.root.updateMatrixWorld(true);
+    const base = torso.parent.matrixWorld;
+    const one = new THREE.Vector3(1, 1, 1);
+    const at = new THREE.Vector3();
+    const lowest = (angle: number): number => {
+      const bend = new THREE.Matrix4().compose(torso.position, new THREE.Quaternion().setFromAxisAngle(AXIS_X, angle), one);
+      const turn = new THREE.Matrix4().compose(head.position, new THREE.Quaternion().setFromEuler(new THREE.Euler(DEAD_HEAD.pitch - angle, DEAD_HEAD.yaw, DEAD_HEAD.roll)), one);
+      const matrix = base.clone().multiply(bend).multiply(turn);
+      return points.reduce((low, point) => Math.min(low, at.copy(point).applyMatrix4(matrix).y), Infinity);
+    };
+    let from = 0.3;
+    let to = 1.4;
+    for (let i = 0; i < 14; i++) {
+      const middle = (from + to) / 2;
+      if (lowest(middle) > 0) from = middle;
+      else to = middle;
+    }
+    return from;
+  }
+
+  /** Убит: руки безвольно лежат на столе по бокам от головы ладонями вниз. */
+  private dropArms(weight: number): void {
+    this.root.updateMatrixWorld(true);
+    const rootTurn = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const parentTurn = new THREE.Quaternion();
+    const turn = new THREE.Quaternion();
+    for (const side of ['L', 'R'] as const) {
+      const out = side === 'L' ? 1 : -1;
+      const parent = this.joint(`M_upperarm_${side}`).parent!;
+      parentTurn.copy(rootTurn).invert().multiply(parent.getWorldQuaternion(turn));
+      for (const [name, x, y, z] of DEAD_ARMS) {
+        // Кость смотрит в −y, ладонь правой — +x, левой — −x: ладонь вниз.
+        const yAxis = new THREE.Vector3(-x * out, -y, -z).normalize();
+        const xAxis = new THREE.Vector3(0, out, 0);
+        xAxis.addScaledVector(yAxis, -xAxis.dot(yAxis)).normalize();
+        const want = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, new THREE.Vector3().crossVectors(xAxis, yAxis)));
+        this.joint(`${name}_${side}`).quaternion.slerp(parentTurn.invert().multiply(want), weight);
+        parentTurn.copy(want);
+      }
+    }
+  }
+
+  /** Середина груди (мир): туда целятся и оттуда летят брызги. */
+  chest(target: THREE.Vector3): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    this.joint('M_torso').getWorldPosition(target);
+    const head = this.joint('M_head').getWorldPosition(this.ikA);
+    return target.lerp(head, 0.62);
+  }
+
+  /** Красные кубики на груди: лежат на самой одежде (точку даёт луч спереди), вниз — потёк. */
+  private makeWound(): void {
+    const torso = this.joints.get('M_torso');
+    if (!torso || !this.model || this.wound.length) return;
+    const middle = this.chest(new THREE.Vector3());
+    const metre = this.root.getWorldScale(new THREE.Vector3()).x;
+    const quat = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quat);
+    woundBox ??= new THREE.BoxGeometry(0.02, 0.02, 0.012);
+    woundMaterials ??= BLOOD_COLORS.map((color) => matte(new THREE.MeshStandardMaterial({ color, roughness: 1 })));
+    const arms = [this.joints.get('M_upperarm_L'), this.joints.get('M_upperarm_R'), this.joints.get('M_head')];
+    const body: THREE.Object3D[] = [];
+    const collect = (object: THREE.Object3D): void => {
+      if (arms.includes(object) || !object.visible) return;
+      if ((object as THREE.Mesh).isMesh) body.push(object);
+      object.children.forEach(collect);
+    };
+    collect(torso);
+    const ray = new THREE.Raycaster();
+    const cells = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, -1], [1, 1], [2, 0], [0, -2], [-1, -2], [0, -3], [-1, -4], [-2, 1], [0, -5]];
+    cells.forEach(([x, y], i) => {
+      const from = middle.clone().addScaledVector(right, x * 0.02 * metre).addScaledVector(forward, 1.2 * metre);
+      from.y += y * 0.02 * metre;
+      ray.set(from, forward.clone().negate());
+      const hit = ray.intersectObjects(body, false)[0];
+      if (!hit) return;
+      const cube = new THREE.Mesh(woundBox!, woundMaterials![(i * 3) % woundMaterials!.length]);
+      cube.position.copy(torso.worldToLocal(hit.point));
+      cube.quaternion.copy(torso.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(quat));
+      torso.add(cube);
+      this.wound.push(cube);
+    });
+  }
+
   /** Кивок (взял взятку). */
   nod(): void {
     this.behavior.nod();
@@ -2297,7 +2510,7 @@ export class Character {
     this.inhale += ((this.inhaleWant ? 1 : 0) - this.inhale) * (1 - Math.exp(-8 * delta));
     // Навеселе: веки наполовину опущены и раз в ~2.6 с медленно закрываются почти до конца.
     const slowBlink = tipsy > 0 ? Math.max(0, Math.sin(t * 2.4) - 0.75) * 4 * 0.45 : 0;
-    this.lidsNow = Math.max(this.inhale * 0.7, tipsy * (0.45 + slowBlink));
+    this.lidsNow = Math.max(this.inhale * 0.7, tipsy * (0.45 + slowBlink), this.dead);
     this.updateFace(mind, delta);
 
     // Руки и пальцы — анимации из Blender; какая из них сейчас нужна — плавно набирает вес.
@@ -2324,7 +2537,7 @@ export class Character {
     const sit: SitPose = this.cigar ? (this.cigarSit ??= this.lastSit) : this.losing && !this.poker ? 'pose_loser' : thinking ? chin : this.sitPose;
     if (!this.cigar) this.cigarSit = null;
     this.lastSit = sit;
-    const want: Clip = this.activity ?? this.throwClip ?? this.gestureClip ?? (this.empty ? this.emptyPose : sit);
+    const want: Clip = this.deadWant ? this.emptyPose : this.activity ?? this.throwClip ?? this.gestureClip ?? (this.empty ? this.emptyPose : sit);
     // У каждого вида движения своё время перехода: позу на стуле меняют не спеша, за дело берутся
     // быстрее, бросок — резкий. Скорость не зависит от частоты кадров.
     const fade = 1 - Math.exp(-this.fadeRate(want) * delta);
@@ -2378,6 +2591,30 @@ export class Character {
     const drunkDroop = tipsy > 0 ? (0.12 + Math.sin(t * 0.6) * 0.04) * tipsy : 0;
     head.rotation.x += (headRest.x + this.lean.head + nod + drunkDroop - head.rotation.x) * k;
     head.rotation.z += (headRest.z + this.lean.tilt + Math.sin(t * 0.43) * 0.02 + drunkRoll - head.rotation.z) * k;
+    // Убит: от пули дёрнулся назад, потом рухнул головой на стол и лежит.
+    this.dead = THREE.MathUtils.clamp(this.dead + (this.deadWant ? delta / DEAD_FALL : -delta / 0.6), 0, 1);
+    this.jolt = Math.max(0, this.jolt - delta / 0.45);
+    if (this.dead > 0) {
+      const kick = this.jolt * this.jolt;
+      torso.rotation.x -= 0.25 * kick;
+      head.rotation.x -= 0.35 * kick;
+      this.slump ??= this.findSlump();
+      // Падает с разгоном; коснувшись стола, голова чуть подскакивает и замирает.
+      const fall = THREE.MathUtils.clamp((this.dead - 0.2) / 0.5, 0, 1);
+      const limp = fall * fall;
+      const bounce = fall < 1 || !this.deadWant ? 0 : Math.sin(Math.PI * THREE.MathUtils.clamp((this.dead - 0.7) / 0.18, 0, 1)) * 0.05;
+      torso.rotation.set(
+        THREE.MathUtils.lerp(torso.rotation.x, this.slump - bounce, limp),
+        THREE.MathUtils.lerp(torso.rotation.y, 0, limp),
+        THREE.MathUtils.lerp(torso.rotation.z, 0, limp),
+      );
+      head.rotation.set(
+        THREE.MathUtils.lerp(head.rotation.x, DEAD_HEAD.pitch - this.slump, limp),
+        THREE.MathUtils.lerp(head.rotation.y, DEAD_HEAD.yaw, limp),
+        THREE.MathUtils.lerp(head.rotation.z, DEAD_HEAD.roll, limp),
+      );
+      this.dropArms(limp);
+    }
     if (tipsy > 0) {
       // Навеселе: корпус медленно качается из стороны в сторону (корпус каждый кадр от позы клипа).
       torso.rotation.z += Math.sin(t * 1.15) * 0.075 * tipsy;
@@ -2405,7 +2642,8 @@ export class Character {
 
     // Предмет в руке: рука тянется к нему поверх позы (вход ~0.35 с, выход ~0.5 с).
     this.planCigar();
-    if (!this.cigar) this.updateHabit(delta);
+    this.planGun();
+    if (!this.cigar && !this.gun && !this.deadWant) this.updateHabit(delta);
     else this.habit = null;
     // Рука тянется и возвращается с плавным разгоном и торможением (за ~0.45 с и ~0.6 с), без рывка в первом кадре.
     this.reachLinear = THREE.MathUtils.clamp(this.reachLinear + (this.reachWant ? delta / 0.45 : -delta / (this.throwClip || this.activity ? 0.16 : 0.6)), 0, 1);
@@ -2416,5 +2654,6 @@ export class Character {
     this.holdPoker(this.fanSide, delta, mind.gaze.kind === 'cards' && !smoking);
     this.holdFan(this.fanSide, delta);
     this.holdCigar();
+    this.placeGun();
   }
 }

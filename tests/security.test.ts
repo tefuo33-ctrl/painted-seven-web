@@ -324,9 +324,18 @@ describe('Сервер не падает', () => {
     guest.close();
   });
 
-  it('слишком частые сообщения — соединение закрывается', async () => {
+  it('быстро нажимал — лишнее пропускается, но из игры не выкидывает', async () => {
     const socket = await open();
-    for (let i = 0; i < 40; i++) socket.send(JSON.stringify({ t: 'ready' }));
+    for (let i = 0; i < 60; i++) socket.send(JSON.stringify({ t: 'ready' }));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(socket.readyState).toBe(WebSocket.OPEN);
+    socket.close();
+    await closed(socket);
+  });
+
+  it('поток сообщений — соединение закрывается', async () => {
+    const socket = await open();
+    for (let i = 0; i < 200; i++) socket.send(JSON.stringify({ t: 'ready' }));
     await closed(socket);
     expect(await alive()).toBe(true);
   });

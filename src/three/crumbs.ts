@@ -3,9 +3,11 @@
 // Пул один на стол, все кубики — одна отрисовка. Пока ничего не летит, update ничего не делает.
 
 import * as THREE from 'three';
+import { BLOOD_COLORS } from './blood';
 import { matte } from './shine';
+import { FLOOR_Y, TABLE_RADIUS } from './table';
 
-export type CrumbKind = 'dust' | 'drops' | 'sparks' | 'wax';
+export type CrumbKind = 'dust' | 'drops' | 'sparks' | 'wax' | 'blood';
 
 interface Look {
   colors: number[];
@@ -25,8 +27,9 @@ const LOOKS: Record<CrumbKind, Look> = {
   drops: { colors: [0xa85a18, 0xc27a2a, 0x8a4310], count: 8, size: 0.07, ring: 0.1, out: 0.9, up: 1.7, gravity: 9, life: 0.8 },
   sparks: { colors: [0xffb347, 0xffd98a, 0xe8792a], count: 6, size: 0.05, ring: 0.02, out: 0.8, up: 1.0, gravity: 7, life: 0.4 },
   wax: { colors: [0x8a1a1c, 0xa82a28, 0x6d1214], count: 7, size: 0.07, ring: 0.08, out: 0.8, up: 1.2, gravity: 9, life: 0.9 },
+  blood: { colors: BLOOD_COLORS, count: 44, size: 0.13, ring: 0.14, out: 1.9, up: 2.3, gravity: 9, life: 2.4 },
 };
-const POOL = 48;
+const POOL = 120;
 /** Высота сукна в группе предметов. */
 const FLOOR = 0.03;
 
@@ -60,8 +63,8 @@ export class Crumbs {
     }
   }
 
-  /** Рассыпать кубики из точки `at` (в системе группы предметов). */
-  burst(kind: CrumbKind, at: THREE.Vector3): void {
+  /** Рассыпать кубики из точки `at` (в системе группы предметов); `push` — куда их ещё несёт (единиц в секунду). */
+  burst(kind: CrumbKind, at: THREE.Vector3, push?: THREE.Vector3): void {
     const look = LOOKS[kind];
     for (let i = 0; i < look.count; i++) {
       const slot = this.next;
@@ -78,6 +81,7 @@ export class Crumbs {
         life: look.life * (0.8 + Math.random() * 0.4),
         gravity: look.gravity,
       };
+      if (push) this.crumbs[slot]!.velocity.addScaledVector(push, 0.3 + Math.random());
       this.mesh.setColorAt(slot, this.color.set(look.colors[i % look.colors.length]));
     }
     this.mesh.instanceColor!.needsUpdate = true;
@@ -92,7 +96,8 @@ export class Crumbs {
       crumb.age += delta;
       crumb.velocity.y -= crumb.gravity * delta;
       crumb.position.addScaledVector(crumb.velocity, delta);
-      const floor = FLOOR + crumb.size / 2;
+      // Мимо стола — до пола.
+      const floor = (Math.hypot(crumb.position.x, crumb.position.z) < TABLE_RADIUS ? FLOOR : FLOOR_Y) + crumb.size / 2;
       if (crumb.position.y < floor) {
         crumb.position.y = floor;
         crumb.velocity.set(crumb.velocity.x * 0.3, 0, crumb.velocity.z * 0.3);

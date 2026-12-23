@@ -16,6 +16,7 @@ const FILES: Record<ItemId, string> = {
   ITEM_CHESS_KNIGHT: 'chess_knight',
   ITEM_PINK_GLASSES: 'pink_glasses',
   ITEM_CARD_PRESS: 'card_press',
+  ITEM_PISTOL: 'pistol',
 };
 
 const models = new Map<ItemId, Promise<GLTF | null>>();

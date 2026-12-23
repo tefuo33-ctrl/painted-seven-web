@@ -11,6 +11,7 @@ import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Card, ItemId } from '../engine';
 import { Card3D } from './card3d';
 import { type ArmPair, type Skin, loadArms } from './character';
+import { GUN, Revolver, recoil } from './gunshot';
 import { dressItem } from './itemModels';
 import type { Stage } from './stage';
 import { METRE } from './table';
@@ -72,6 +73,41 @@ interface Scene {
   tick?: (t: number, delta: number) => void;
   end: () => void;
   dispose: () => void;
+}
+
+/** Рука с пистолетом: предплечье идёт от меня вперёд, ладонь — сбоку рукояти, пальцы — в кулак вокруг неё. */
+const GUN_ARM = { down: [0.3, -0.75, 0.6], thumb: [0, 1, 0.5], palm: [0.055, -0.095, 0], scale: 1.6, bend: [1.5, 1.5, 1.5, 0.9], tips: [1.2, 1.2, 1.2, 0.6], rest: [-0.3, 0, 0.5] } as const;
+function gripGun(arm: THREE.Object3D): () => void {
+  const y = new THREE.Vector3().fromArray(GUN_ARM.down).normalize();
+  const z = new THREE.Vector3().fromArray(GUN_ARM.thumb);
+  const x = new THREE.Vector3().crossVectors(y, z).normalize();
+  z.crossVectors(x, y);
+  const holder = arm.children[0];
+  const hand = arm.getObjectByName('M_hand_R');
+  if (!holder || !hand) return () => {};
+  const quat = holder.quaternion.clone();
+  const position = holder.position.clone();
+  const fingers = hand.children.filter((child) => /M_(finger|index|middle|ring|pinky|thumb)/.test(child.name)).map((joint) => ({ joint, rest: joint.quaternion.clone() }));
+  const seconds: typeof fingers = [];
+  holder.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+  holder.position.set(0, 0, 0);
+  for (const { joint } of fingers) {
+    const n = Number(/finger(\d)/.exec(joint.name)?.[1] ?? 0);
+    if (n) joint.rotation.set(0, 0, GUN_ARM.bend[n - 1]);
+    else joint.rotation.fromArray(GUN_ARM.rest as unknown as [number, number, number]);
+    const second = n ? joint.children.find((child) => /^M_finger\db/.test(child.name)) : undefined;
+    if (second) {
+      seconds.push({ joint: second, rest: second.quaternion.clone() });
+      second.rotation.set(0, 0, GUN_ARM.tips[n - 1]);
+    }
+  }
+  arm.updateMatrixWorld(true);
+  holder.position.copy(arm.worldToLocal(hand.localToWorld(new THREE.Vector3().fromArray(GUN_ARM.palm)))).negate();
+  return () => {
+    holder.quaternion.copy(quat);
+    holder.position.copy(position);
+    for (const { joint, rest } of [...fingers, ...seconds]) joint.quaternion.copy(rest);
+  };
 }
 
 /** Как рука держит предмет: точка хвата в осях модели предмета (м) и поворот предмета в руке. */
@@ -362,6 +398,55 @@ export class FirstPerson {
         }
       },
       dispose: () => ember?.dispose(),
+    });
+  }
+
+  /** Насколько точка `point` (мир) левее середины взгляда (рад) — не больше, чем рука повернёт пистолет. */
+  yawTo(point: THREE.Vector3): number {
+    this.stage.camera.updateMatrixWorld();
+    const at = this.temp.copy(point).applyMatrix4(this.stage.camera.matrixWorldInverse);
+    return THREE.MathUtils.clamp(Math.atan2(-at.x, -at.z), -0.85, 0.85);
+  }
+
+  /** Выстрел: рука поднимает револьвер и целится в соперника (`yaw` — влево от взгляда, рад); отдача, рука опускается. */
+  shoot(gltf: GLTF, yaw: number, onFire: () => void): Promise<void> {
+    const model = gltf.scene.clone(true);
+    dressItem(model, 'ITEM_PISTOL', false);
+    const gun = new Revolver(model);
+    // Пистолет справа от взгляда, поэтому ствол довёрнут влево — к цели (и виден сбоку, а не в затылок).
+    const x = THREE.MathUtils.clamp(0.38 - yaw * 0.45, 0.05, 0.5);
+    const turned = yaw + 0.42 + (yaw < 0 ? 0.28 : -0.12) * yaw;
+    const hold = this.makeHold('R', [
+      { t: 0, x: 0.5, y: -1.9, size: 1.25, rx: -0.5 },
+      { t: GUN.take, x: 0.4, y: -1.2, size: 1.25, rx: -0.3 },
+      { t: GUN.aim, x, y: -0.3, size: 1.15 },
+      { t: GUN.lower, x, y: -0.3, size: 1.15 },
+      { t: GUN.end, x: 0.5, y: -1.9, size: 1.2, rx: -0.4 },
+    ]);
+    // Держим за рукоять; ствол (+x модели) — вперёд, от меня.
+    const kick = new THREE.Group();
+    const turn = new THREE.Group();
+    turn.rotation.y = Math.PI / 2;
+    model.scale.setScalar(GUN_ARM.scale);
+    model.position.copy(gun.grip).multiplyScalar(-GUN_ARM.scale);
+    turn.add(model);
+    kick.add(turn);
+    const letGo = hold.arm ? gripGun(hold.arm) : () => {};
+    if (hold.arm) kick.add(hold.arm);
+    hold.holder.add(kick);
+    return this.start({
+      duration: GUN.end,
+      holds: [hold],
+      cues: [sound(GUN.cock, 'gun-cock'), sound(GUN.fire, 'shot'), { at: GUN.fire, run: onFire }],
+      tick: (t) => {
+        gun.pose(t);
+        kick.rotation.set(recoil(t), turned, 0, 'YXZ');
+        kick.position.z = recoil(t) * 0.09;
+      },
+      dispose: () => {
+        letGo();
+        gun.dispose();
+      },
     });
   }
 

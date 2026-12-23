@@ -58,4 +58,5 @@ export const SET_SOUND: Record<ItemId, ItemSound> = {
   ITEM_CHESS_KNIGHT: 'knight-set',
   ITEM_PINK_GLASSES: 'temples',
   ITEM_CARD_PRESS: 'iron-set',
+  ITEM_PISTOL: 'gun-set',
 };

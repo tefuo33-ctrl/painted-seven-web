@@ -5,6 +5,7 @@ import {
   type GameState,
   type ItemId,
   rewardCount,
+  FREE_ITEMS,
   ITEM_IDS,
   ITEM_INVENTORY_CAPACITY,
   allowedBids,
@@ -171,8 +172,16 @@ describe('Награды', () => {
     expect(endedRound([{ bid: 0, tricks: 0 }, none, none, none]).items!.inventory[0]).toHaveLength(1);
   });
 
-  it('8: режимы без заказа («Минуса», «Плюса») наград не дают', () => {
-    expect(endedRound([{ bid: null, tricks: 0 }, none, none, none], 'minus').items!.inventory[0]).toHaveLength(0);
+  it('8: «Минуса» и «Плюса»: в конце раунда наград нет, зато в начале каждый получил по два предмета', () => {
+    const game = createGame({ seed: 5, firstDealer: 3 });
+    game.rounds = [{ mode: 'minus', cards: 5 }];
+    dealCards(game);
+    while (game.phase !== 'roundEnd') {
+      if (game.phase === 'trickEnd') finishTrick(game);
+      else playCard(game, game.turn, chooseMove(game, game.turn, 'normal').card);
+    }
+    const got = game.items!.log.filter((e) => e.type === 'ITEM_AWARDED' || e.type === 'ITEM_OFFERED');
+    for (let p = 0; p < 4; p++) expect(got.filter((e) => e.player === p)).toHaveLength(FREE_ITEMS);
   });
 
   it('4/9: два рецепта в руке — всё равно одна награда за раунд', () => {
@@ -272,9 +281,11 @@ describe('Награды', () => {
           const cell = row.cells[p];
           const fulfilled = hasBidding(row.round.mode) && cell.bid !== null && cell.bid === cell.tricks;
           const got = items.log.filter((e) => (e.type === 'ITEM_AWARDED' || e.type === 'ITEM_OFFERED') && e.player === p).length;
-          expect(got).toBe(fulfilled ? rewards : 0);
+          const free = hasBidding(row.round.mode) ? 0 : FREE_ITEMS;
+          expect(got).toBe(fulfilled ? rewards : free);
           // Добавлено столько, сколько выдано, ничего не пропало.
-          expect(items.inventory[p].length - before[p]).toBe(items.log.filter((e) => e.type === 'ITEM_AWARDED' && e.player === p).length);
+          // (Бесплатные предметы «Минусов» и «Плюсов» уже лежали там до последней взятки.)
+          if (free === 0 || fulfilled) expect(items.inventory[p].length - before[p]).toBe(items.log.filter((e) => e.type === 'ITEM_AWARDED' && e.player === p).length);
           awarded += got;
         }
       });

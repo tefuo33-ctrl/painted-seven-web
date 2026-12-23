@@ -60,9 +60,9 @@ const RU: GuideText = {
   howList: [
     'После раздачи игра ищет в ваших картах комбинации. Нашлись — слева над рукой появляется кнопка. Нажмите её: откроется список, а карты комбинаций засветятся. Нажмите ещё раз — погаснут. Это видите только вы.',
     'Чтобы получить предмет, выполните заказ: возьмите ровно столько взяток, сколько заказали. Заказ «0» без единой взятки тоже считается.',
-    'В конце раунда вы получаете случайные предметы из восьми: за одну или две комбинации — один предмет, за три и больше — два.',
+    'В конце раунда вы получаете случайные предметы из девяти: за одну или две комбинации — один предмет, за три и больше — два. Пистолет — суперредкий: выпадает в 5 случаях из 100.',
     'Важны карты, которые вам раздали. Разыгрывать саму комбинацию не нужно.',
-    'В «Минусах» и «Плюсах» заказа нет — там предметов не дают.',
+    'В «Минусах» и «Плюсах» заказа нет: там каждый игрок получает по 2 предмета в начале раунда.',
     `У вас может лежать ${ITEM_INVENTORY_CAPACITY} предмета. Они стоят на столе справа от вас, и их видят все. Если места нет, можно отдать свой предмет за новый или отказаться. Не решили до следующего раунда — награда сгорает.`,
     'Предметы хранятся до конца партии. Применять их можно подряд, даже два одинаковых в одном раунде.',
     'Под шёлковой повязкой кнопка появится только после вашего заказа. В «Тёмной» заказывают до раздачи — кнопка появится после раздачи.',
@@ -87,10 +87,10 @@ const RU: GuideText = {
       sees: 'Все видят значок повязки. Противник заказывает, не видя своих карт. В «Минусах» и «Плюсах» его карты перемешаны и закрыты: в свой ход светятся те, которыми можно пойти, и он выбирает наугад.',
     },
     ITEM_ENVELOPE: {
-      when: 'В любой момент партии. После первой карты или в раунде без заказа — спрячет заказ следующего раунда.',
+      when: 'В любой момент партии. После первой карты — спрячет заказ следующего раунда. В «Минусах» и «Плюсах» — после раздачи.',
       target: 'На себя.',
-      lasts: 'До конца раунда: конверт открывается с последней картой.',
-      sees: 'Все видят конверт, но ваш заказ скрыт от других до конца раунда.',
+      lasts: 'До конца раунда: конверт открывается с последней картой. В «Минусах» вы убираете в него любую свою карту и последнюю взятку пропускаете. В «Плюсах» вместо убранной карты получаете козырную пятёрку (она младше шестёрки).',
+      sees: 'Все видят конверт, но не ваш заказ и не убранную карту.',
     },
     ITEM_WHISKEY: {
       when: 'В любой момент партии. Заказов ещё нет — сработает, как только все закажут.',
@@ -128,6 +128,12 @@ const RU: GuideText = {
       lasts: 'Весь следующий раунд: он не может сыграть 7♠ как «самую сильную» (как «самую слабую» — может).',
       sees: 'Все видят значок 7♠ с запретом на его табличке.',
     },
+    ITEM_PISTOL: {
+      when: 'В любой момент партии. Первая карта раунда уже сыграна — выстрелит в начале следующего раунда.',
+      target: 'Противник.',
+      lasts: 'Один раунд: карты ему сдают, но он не заказывает и не ходит, только смотрит. Очков за этот раунд — 0.',
+      sees: 'Все видят, что он убит.',
+    },
   },
 };
 
@@ -136,9 +142,9 @@ const EN: GuideText = {
   howList: [
     'After the deal the game looks for combinations in your cards. If there are any, a button appears on the left above your hand. Press it: the list opens and the cards light up. Press again to turn them off. Only you see this.',
     'To get an item, make your bid: take exactly as many tricks as you bid. A bid of 0 with no tricks counts too.',
-    'At the end of the round you get random items out of eight: one item for one or two combinations, two items for three or more.',
+    'At the end of the round you get random items out of nine: one item for one or two combinations, two items for three or more. The pistol is super rare: 5 chances in 100.',
     'Only the cards you were dealt matter. You don’t have to play the combination.',
-    'In “Minus” and “Plus” there is no bid — no items there.',
+    'In “Minus” and “Plus” there is no bid: every player gets 2 items when the round starts.',
     `You can hold ${ITEM_INVENTORY_CAPACITY} items. They stand on the table to your right, and everyone can see them. If you are full, give one of yours for the new one or refuse. Undecided by the next round — the reward is lost.`,
     'Items stay until the end of the game. You can use them back to back, even two of the same in one round.',
     'Under the silk blindfold the button appears only after your bid. In “Dark” you bid before the deal — the button appears after the deal.',
@@ -163,10 +169,10 @@ const EN: GuideText = {
       sees: 'Everyone sees the blindfold badge. The opponent bids without seeing their cards. In “Minus” and “Plus” their cards are shuffled face down: on their turn the playable ones glow and they pick one at random.',
     },
     ITEM_ENVELOPE: {
-      when: 'Any time during the game. After the first card or in a round without bids — it hides your next round’s bid.',
+      when: 'Any time during the game. After the first card — it hides your next round’s bid. In “Minus” and “Plus” — after the deal.',
       target: 'Yourself.',
-      lasts: 'Until the round ends: the envelope opens with the last card.',
-      sees: 'Everyone sees the envelope, but your bid is hidden until the round ends.',
+      lasts: 'Until the round ends: the envelope opens with the last card. In “Minus” you put any of your cards into it and skip the last trick. In “Plus” you get the five of trumps for that card (it is lower than the six).',
+      sees: 'Everyone sees the envelope, but not your bid or the card inside.',
     },
     ITEM_WHISKEY: {
       when: 'Any time during the game. No bids yet — it works as soon as everyone has bid.',
@@ -204,6 +210,12 @@ const EN: GuideText = {
       lasts: 'The whole next round: they can’t play 7♠ as the strongest (as the weakest they can).',
       sees: 'Everyone sees the crossed 7♠ badge on their plate.',
     },
+    ITEM_PISTOL: {
+      when: 'Any time during the game. If the first card of the round is already played, it fires when the next round starts.',
+      target: 'An opponent.',
+      lasts: 'One round: they get cards but don’t bid or play, only watch. They score 0 for the round.',
+      sees: 'Everyone sees that they are dead.',
+    },
   },
 };
 
@@ -212,9 +224,9 @@ const DE: GuideText = {
   howList: [
     'Nach dem Geben sucht das Spiel Kombinationen in deinen Karten. Gibt es welche, erscheint links über deiner Hand eine Taste. Drücke sie: Die Liste öffnet sich und die Karten leuchten. Noch einmal drücken — sie gehen aus. Das siehst nur du.',
     'Erfülle deine Ansage, um einen Gegenstand zu bekommen: genau so viele Stiche wie angesagt. Ansage 0 ohne Stich zählt auch.',
-    'Am Rundenende bekommst du zufällige von acht Gegenständen: einen für ein oder zwei Kombinationen, zwei für drei oder mehr.',
+    'Am Rundenende bekommst du zufällige von neun Gegenständen: einen für ein oder zwei Kombinationen, zwei für drei oder mehr. Die Pistole ist superselten: 5 von 100.',
     'Es zählen die ausgeteilten Karten. Die Kombination musst du nicht ausspielen.',
-    'In „Minus“ und „Plus“ gibt es keine Ansage — dort keine Gegenstände.',
+    'In „Minus“ und „Plus“ gibt es keine Ansage: Dort bekommt jeder zu Rundenbeginn 2 Gegenstände.',
     `Du kannst ${ITEM_INVENTORY_CAPACITY} Gegenstände haben. Sie stehen rechts von dir auf dem Tisch, und alle sehen sie. Ist kein Platz, gib einen eigenen für den neuen ab oder lehne ab. Bis zur nächsten Runde nicht entschieden — die Belohnung verfällt.`,
     'Gegenstände bleiben bis zum Partieende. Du kannst sie direkt nacheinander einsetzen, auch zwei gleiche in einer Runde.',
     'Unter der Seidenbinde erscheint die Taste erst nach deiner Ansage. In „Dunkel“ sagt man vor dem Geben an — die Taste erscheint nach dem Geben.',
@@ -239,10 +251,10 @@ const DE: GuideText = {
       sees: 'Alle sehen das Binden-Symbol. Der Gegner sagt an, ohne seine Karten zu sehen. In „Minus“ und „Plus“ liegen seine Karten gemischt und verdeckt: Ist er dran, leuchten die spielbaren und er wählt blind.',
     },
     ITEM_ENVELOPE: {
-      when: 'Jederzeit in der Partie. Nach der ersten Karte oder in einer Runde ohne Ansage – verbirgt die Ansage der nächsten Runde.',
+      when: 'Jederzeit in der Partie. Nach der ersten Karte – verbirgt die Ansage der nächsten Runde. In „Minus“ und „Plus“ nach dem Geben.',
       target: 'Auf dich selbst.',
-      lasts: 'Bis zum Ende der Runde: der Umschlag öffnet sich mit der letzten Karte.',
-      sees: 'Alle sehen den Umschlag, deine Ansage bleibt bis zum Ende der Runde verborgen.',
+      lasts: 'Bis zum Ende der Runde: der Umschlag öffnet sich mit der letzten Karte. In „Minus“ legst du eine beliebige Karte hinein und lässt den letzten Stich aus. In „Plus“ bekommst du dafür die Trumpf-Fünf (niedriger als die Sechs).',
+      sees: 'Alle sehen den Umschlag, aber nicht deine Ansage oder die Karte darin.',
     },
     ITEM_WHISKEY: {
       when: 'Jederzeit in der Partie. Noch keine Ansagen – wirkt, sobald alle angesagt haben.',
@@ -279,6 +291,12 @@ const DE: GuideText = {
       target: 'Ein Gegner.',
       lasts: 'Die ganze nächste Runde: er kann 7♠ nicht als stärkste spielen (als schwächste schon).',
       sees: 'Alle sehen das durchgestrichene 7♠ auf seinem Namensschild.',
+    },
+    ITEM_PISTOL: {
+      when: 'Jederzeit in der Partie. Ist die erste Karte der Runde schon gespielt, schießt sie zu Beginn der nächsten Runde.',
+      target: 'Ein Gegner.',
+      lasts: 'Eine Runde: Er bekommt Karten, sagt aber nicht an und spielt nicht, er sieht nur zu. Er bekommt 0 Punkte.',
+      sees: 'Alle sehen, dass er tot ist.',
     },
   },
 };

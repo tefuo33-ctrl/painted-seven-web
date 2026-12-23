@@ -1,6 +1,6 @@
 // Переводит состояние партии из движка в то, что видит один игрок за 3D-столом.
 
-import { type Card, type GameState, type ItemId, currentRound, hasBidding, isBidHidden, isBlindPlay, isBlindfolded, blindSlots, jokerEffect, legalCardsFor } from '../engine';
+import { type Card, type GameState, type ItemId, currentRound, hasBidding, isBidHidden, isBlindPlay, isBlindfolded, isDead, stashesCard, blindSlots, jokerEffect, legalCardsFor } from '../engine';
 import type { TableState } from './tableView';
 
 /** `me` — номер игрока, глазами которого смотрим. Его место — 0, остальные по часовой стрелке. */
@@ -39,6 +39,13 @@ export function occupiedSeats(game: SeatedGame, me = 0): boolean[] {
   return result;
 }
 
+/** Кто тасует и сдаёт на экране: раздающий, а если он убит — следующий живой. На правила не влияет. */
+export function dealerShown(game: GameState): number {
+  const count = game.playerNames.length;
+  for (let i = 0; i < count; i++) if (!isDead(game, (game.dealer + i) % count)) return (game.dealer + i) % count;
+  return game.dealer;
+}
+
 export function tableStateFromGame(game: GameState, me: number): TableState {
   const count = game.playerNames.length;
   const seatOf = (player: number) => seatOfPlayer(game, player, me);
@@ -75,12 +82,14 @@ export function tableStateFromGame(game: GameState, me: number): TableState {
           ...(entry.target === undefined ? {} : { targetSeat: seatOf(entry.target) }),
           ...(owner === undefined ? {} : { ownerSeat: owner === null ? null : seatOf(owner) }),
           ...(monocle && monocle.item === 'ITEM_MONOCLE' ? { card: monocle.card } : {}),
+          ...(entry.item === 'ITEM_ENVELOPE' && stashesCard(game) ? { stash: true } : {}),
         };
       }),
     items: bySeat((player) => (game.items?.inventory[player] ?? []).slice(), [] as ItemId[]),
     envelopeSeats: game.playerNames.flatMap((_, player) => (isBidHidden(game, player) || (game.items?.envelope[player] && game.bids[player] === null) ? [seatOf(player)] : [])),
     // Кто сейчас заказывает вслепую: у них глаза завязаны, пока не сделан заказ.
     blindSeats: game.playerNames.flatMap((_, player) => (isBlindfolded(game, player) ? [seatOf(player)] : [])),
+    deadSeats: game.playerNames.flatMap((_, player) => (isDead(game, player) ? [seatOf(player)] : [])),
     // До раздачи колода целая; после — остаток (в раундах по 9 карт вчетвером он пуст).
     deckCount: game.dealt ? 36 - currentRoundCards(game) * count : 36,
     trumpCard: game.trumpCard,
@@ -92,13 +101,13 @@ export function tableStateFromGame(game: GameState, me: number): TableState {
     blind: isBlindPlay(game, me) ? blindSlots(game, me) : null,
     bidding: game.phase === 'bidding' && game.turn === me,
     taken: bySeat((player) => game.taken[player] ?? 0, 0),
-    deckSeat: seatOf(game.dealt ? (game.dealer + 1) % count : game.dealer),
+    deckSeat: seatOf(game.dealt ? (game.dealer + 1) % count : dealerShown(game)),
     // Свои карты видны всегда — и пока ходят другие.
     handAway: false,
     // Карты моих комбинаций (рецепты предметов) — только мои: чужих viewFor не присылает.
     // Под повязкой до своего заказа — ничего (в игре с ботами состояние полное, не через viewFor).
     combos: isBlindfolded(game, me) ? [] : (game.items?.combos?.[me] ?? []).map((hit) => ({ recipe: hit.recipe, cards: hit.cards })),
-    dealerSeat: seatOf(game.dealer),
+    dealerSeat: seatOf(dealerShown(game)),
     // В «Минусах» и «Плюсах» заказа нет — и слитков тоже.
     bids: bySeat((player) => (hasBidding(currentRound(game).mode) ? (game.bids[player] ?? null) : null), null as number | null),
   };

@@ -34,8 +34,12 @@ import { cleanSettings } from './validate';
 
 /** Паузы (мс), чтобы игроки успевали следить за игрой и анимациями. */
 const BOT_DELAY = 900;
+/** Связь пропала — столько ждём, что игрок вернётся сам, и только потом за него ходит бот (мс). */
+const RETURN_GRACE = 12000;
 const TRICK_DELAY = 2300;
 const BEFORE_DEAL = 1400;
+/** Выстрел из пистолета показывают столько (мс): раздача и ходы ботов ждут. */
+const SHOT_TIME = 3200;
 /** Раздачу пропустили: сколько ещё ждать, пока игроки возьмут карты в руки (мс). */
 const SKIPPED_DEAL_PAUSE = 900;
 /** Пауза перед следующим раундом, когда все готовы. */
@@ -73,6 +77,8 @@ interface Seat {
    * Вернуться на место после перезагрузки можно, только назвав его, — одного clientId мало.
    */
   token: string;
+  /** Когда пропала связь (0 — на связи или ушёл сам): см. RETURN_GRACE. */
+  lostAt?: number;
 }
 
 /**
@@ -161,6 +167,7 @@ export class Room {
         }
       }
       seat.connection = connection;
+      seat.lostAt = 0;
       if (!this.started) {
         seat.name = name;
         seat.skin = skin;
@@ -178,13 +185,15 @@ export class Room {
   }
 
   /** Связь пропала или человек вышел. До начала игры место освобождается. */
-  leave(clientId: string, connection?: Connection): void {
+  leave(clientId: string, connection?: Connection, gone = true): void {
     const index = this.seatOf(clientId);
     if (index < 0) return;
     // Закрылось старое соединение, а человек уже вернулся по новому — ничего не делаем.
     if (connection && this.seats[index]!.connection !== connection) return;
-    if (this.started) this.seats[index]!.connection = null;
-    else {
+    if (this.started) {
+      this.seats[index]!.connection = null;
+      this.seats[index]!.lostAt = gone ? 0 : Date.now();
+    } else {
       this.seats[index] = null;
       // Создатель ушёл до начала игры — права переходят к следующему человеку в комнате.
       if (clientId === this.hostId) {
@@ -272,8 +281,19 @@ export class Room {
   useItem(clientId: string, request: ItemRequest): void {
     const index = this.seatOf(clientId);
     if (!this.game || index < 0) throw new Error('err.notInGame');
-    useItem(this.game, index, request);
-    this.broadcastState();
+    // У игрока на экране номера повёрнуты (он сам — 0, см. viewFor): возвращаем настоящий номер цели.
+    const { target } = request;
+    const real = target === undefined ? request : { ...request, target: (target + index) % this.game.playerNames.length };
+    if (target !== undefined && target >= this.game.playerNames.length) throw new Error('item.badTarget');
+    const { turn, phase } = this.game;
+    useItem(this.game, index, real);
+    if (this.game.turn === turn && this.game.phase === phase) this.broadcastState();
+    else {
+      // Пистолет или конверт сдвинули ход: таймер и ботов планируем заново (раздачу у игроков не обрываем).
+      const shot = request.item === 'ITEM_PISTOL' && phase !== 'deal' ? SHOT_TIME : 0;
+      this.dealPause = Math.max(this.dealPause, this.dealEndsAt - Date.now(), shot);
+      this.schedule();
+    }
   }
 
   /** Награда при полном запасе: отдать свой предмет за новый или отказаться. */
@@ -426,7 +446,8 @@ export class Room {
 
     switch (game.phase) {
       case 'deal':
-        after(BEFORE_DEAL, () => {
+        // Пистолет, который ждал начала раунда, стреляет до раздачи.
+        after(BEFORE_DEAL + SHOT_TIME * (game.items?.log.filter((e) => e.type === 'ITEM_USE_STARTED' && e.item === 'ITEM_PISTOL').length ?? 0), () => {
           dealCards(game);
           // Ждём, пока у игроков доиграет анимация раздачи.
           // Камера сверху, тасовка, карты по одной, возврат камеры (src/shared/dealTiming.ts);
@@ -442,7 +463,9 @@ export class Room {
         if (this.automatic(game.turn)) {
           // За людей (отключившихся или выбывших) бот играет на обычном уровне.
           const level = this.seats[game.turn]?.clientId === null ? undefined : 'normal';
-          after(BOT_DELAY + pause, () => {
+          const lostAt = this.seats[game.turn]?.lostAt || 0;
+          const grace = lostAt > 0 ? lostAt + RETURN_GRACE - Date.now() : 0;
+          after(Math.max(BOT_DELAY + pause, grace), () => {
             if (game.phase === 'bidding') {
               placeBid(game, game.turn, chooseBid(game, game.turn, level));
             } else {

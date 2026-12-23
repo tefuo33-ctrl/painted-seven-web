@@ -560,7 +560,7 @@ describe('«Минуса» и «Плюса»: предметы меняют вз
   it('виски: взятки меняются местами, только если разница — одна', () => {
     const state = game(8, [MINUS, FIVE]);
     dealCards(state);
-    for (let i = 0; i < 3; i++) give(state, 1, 'ITEM_WHISKEY');
+    state.items!.inventory[1] = ['ITEM_WHISKEY', 'ITEM_WHISKEY', 'ITEM_WHISKEY'];
     state.taken = [0, 2, 1, 0];
     expect(itemBlock(state, 1, { item: 'ITEM_WHISKEY', target: 3 })).toBe('item.tricksTooFar');
     useItem(state, 1, { item: 'ITEM_WHISKEY', target: 2 });

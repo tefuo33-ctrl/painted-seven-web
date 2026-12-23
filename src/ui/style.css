@@ -288,13 +288,15 @@ body.scene-only #app {
   text-shadow: 3px 3px 0 #000;
 }
 
-/* Комната с друзьями: стол сверху и четыре места вокруг него, по часовой стрелке. */
+/* Комната с друзьями: пиксельный стол сверху и вокруг него персонажи, по часовой стрелке. */
 .seat-table {
+  --face: clamp(64px, 14.5vh, 112px);
   position: relative;
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  grid-template-rows: repeat(3, 58px);
-  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  justify-items: center;
+  row-gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -302,10 +304,10 @@ body.scene-only #app {
 
 .seat-table::before {
   content: '';
-  grid-area: 2 / 2;
-  border-radius: 50%;
-  background: #2f6b34;
-  border: 5px solid #7d3d20;
+  position: absolute;
+  inset: 13% 9%;
+  background: var(--table) center / 100% 100% no-repeat;
+  image-rendering: pixelated;
 }
 
 .seat-tile {
@@ -313,11 +315,8 @@ body.scene-only #app {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
+  width: 100%;
   min-width: 0;
-  padding: 4px 6px;
-  background: var(--panel);
 }
 
 .seat-tile[data-slot='0'] { grid-area: 3 / 2; }
@@ -325,45 +324,92 @@ body.scene-only #app {
 .seat-tile[data-slot='2'] { grid-area: 1 / 2; }
 .seat-tile[data-slot='3'] { grid-area: 2 / 3; }
 
-.seat-tile.mine {
-  box-shadow: inset 0 0 0 2px var(--gold);
+.seat-face {
+  position: relative;
+  display: block;
+  width: var(--face);
+  height: var(--face);
+  background: #4a2c1b;
+  box-shadow: inset 0 0 0 3px #1c100a, inset 0 0 0 6px #7a4a28;
+}
+
+.seat-face img {
+  position: absolute;
+  inset: 5px;
+  width: calc(100% - 10px);
+  height: calc(100% - 10px);
+  image-rendering: pixelated;
+}
+
+.seat-tile.mine .seat-face {
+  box-shadow: inset 0 0 0 3px #1c100a, inset 0 0 0 6px var(--gold);
+}
+
+.seat-tile.away .seat-face img {
+  filter: grayscale(1) brightness(0.6);
+}
+
+.seat-free .seat-face {
+  width: calc(var(--face) * 0.62);
+  height: calc(var(--face) * 0.62);
+  background: rgba(28, 16, 10, 0.55);
+  box-shadow: inset 0 0 0 3px #1c100a;
 }
 
 .seat-number {
   position: absolute;
-  top: 2px;
-  left: 6px;
+  top: 6px;
+  left: 9px;
   z-index: 1;
   font-size: 12px;
-  opacity: 0.6;
+  text-shadow: 1px 1px 0 #1c100a;
   pointer-events: none;
 }
 
-.seat-name {
+.seat-name,
+.seat-note {
   max-width: 100%;
-  padding: 0 8px;
+  padding: 1px 8px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  background: #1c100a;
 }
 
 .seat-note {
-  min-height: 1.2em;
   font-size: 13px;
   line-height: 1.2;
   color: var(--gold);
 }
 
 .seat-tile .btn {
-  width: 100%;
-  min-height: 48px;
-  padding: 4px 2px 6px;
+  margin-top: 3px;
+  min-height: 34px;
+  padding: 2px 10px 4px;
   line-height: 1.1;
-  white-space: normal;
 }
 
 .lobby-line {
   display: grid;
+}
+
+.lobby-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* На широком экране стол слева, всё остальное — справа от него. */
+@media (min-width: 860px) {
+  .menu-card.lobby-room {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 22px;
+    align-items: center;
+    width: min(94vw, 960px);
+    max-width: none;
+  }
 }
 
 /* Комната целиком помещается на экран ноутбука. */
@@ -396,6 +442,29 @@ body.scene-only #app {
 }
 
 @media (max-width: 480px) {
+  /* Телефон: портреты меньше, чтобы «Начать игру» была видна без прокрутки. */
+  .seat-table {
+    --face: 66px;
+    row-gap: 0;
+  }
+
+  .seat-table .seat-tile .btn {
+    min-height: 30px;
+    padding: 2px 6px 4px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .lobby-side {
+    gap: 6px;
+  }
+
+  .lobby-room .lobby-side .btn {
+    min-height: 42px;
+    padding-top: 4px;
+    padding-bottom: 6px;
+  }
+
   .lobby-room [data-room-link] {
     display: none; /* на телефоне ссылка не помещается — есть кнопка «Копировать» */
   }

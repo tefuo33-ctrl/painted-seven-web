@@ -81,7 +81,7 @@ export function cleanToken(raw: unknown): string | null {
 export function cleanCard(raw: unknown): Card | null {
   if (!isObject(raw)) return null;
   const suit = oneOf(raw.suit, SUITS);
-  const rank = typeof raw.rank === 'number' && (RANKS as number[]).includes(raw.rank) ? (raw.rank as Card['rank']) : undefined;
+  const rank = typeof raw.rank === 'number' && (raw.rank === 5 || (RANKS as number[]).includes(raw.rank)) ? (raw.rank as Card['rank']) : undefined;
   return suit && rank ? { suit, rank } : null;
 }
 
@@ -132,7 +132,9 @@ export function cleanItemRequest(raw: unknown): ItemRequest | undefined {
   const target = raw.target === undefined ? undefined : cleanInt(raw.target, 0, 3);
   if (raw.target !== undefined && target === undefined) return undefined;
   const option = raw.option === 1 || raw.option === -1 ? raw.option : undefined;
-  return { item, ...(target === undefined ? {} : { target }), ...(option === undefined ? {} : { option }) };
+  const card = raw.card === undefined ? undefined : cleanCard(raw.card);
+  if (card === null) return undefined;
+  return { item, ...(target === undefined ? {} : { target }), ...(option === undefined ? {} : { option }), ...(card ? { card } : {}) };
 }
 
 export function cleanItemId(raw: unknown): ItemId | undefined {

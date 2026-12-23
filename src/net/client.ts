@@ -43,14 +43,33 @@ export interface NetHandlers {
   onClose(): void;
 }
 
+/** Как часто проверяем связь (мс): на проверку не ответили до следующей — связи нет, хотя браузер ещё не заметил. */
+const PING_EVERY = 12 * 1000;
+
 /** Подключиться к серверу. Обещание выполняется, когда соединение готово. */
 export function connect(url: string, handlers: NetHandlers): Promise<Net> {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url);
     let opened = false;
     let closedByUs = false;
+    let pinged = 0;
+    let heard = 0;
+    let ping = 0;
+    /** Соединения больше нет: сообщаем один раз — и если его закрыл браузер, и если сервер молчит. */
+    const lost = () => {
+      window.clearInterval(ping);
+      if (closedByUs) return;
+      closedByUs = true;
+      socket.close();
+      handlers.onClose();
+    };
     socket.addEventListener('open', () => {
       opened = true;
+      ping = window.setInterval(() => {
+        if (pinged > heard) return lost();
+        pinged = performance.now();
+        if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ t: 'ping' } satisfies ClientMessage));
+      }, PING_EVERY);
       resolve({
         // Связь уже оборвалась — сообщение просто не отправляем (иначе браузер выбросит ошибку).
         send: (message) => {
@@ -58,11 +77,14 @@ export function connect(url: string, handlers: NetHandlers): Promise<Net> {
         },
         close: () => {
           closedByUs = true;
+          window.clearInterval(ping);
           socket.close();
         },
       });
     });
     socket.addEventListener('message', (event) => {
+      heard = performance.now();
+      if (closedByUs) return;
       try {
         handlers.onMessage(JSON.parse(String(event.data)) as ServerMessage);
       } catch (error) {
@@ -71,7 +93,7 @@ export function connect(url: string, handlers: NetHandlers): Promise<Net> {
     });
     socket.addEventListener('close', () => {
       if (!opened) reject(new Error('Не удалось подключиться к серверу'));
-      else if (!closedByUs) handlers.onClose();
+      else lost();
     });
   });
 }

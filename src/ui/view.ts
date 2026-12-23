@@ -9,6 +9,7 @@ import {
   MAX_ITEMS,
   isBidHidden,
   isBlindfolded,
+  isDead,
   isBlindPlay,
   changesTricks,
   isPressed,
@@ -39,10 +40,11 @@ import type { SeatInfo } from '../net/protocol';
 import { cardImage } from '../three/cardAtlas';
 import { seatOfPlayer } from '../three/tableState';
 import { DEAL_SPEEDS, gfx, hex } from '../three/gfx';
-import { LOOKS, lookOf, skinGradient, skinPosition } from '../shared/skin';
+import { type Skin, LOOKS, lookOf, skinGradient, skinPosition } from '../shared/skin';
 import type { Profile } from './profile';
 import { suitIconSvg } from './suitIcons';
 import { itemIcon } from '../three/itemIcons';
+import { portrait, tablePicture } from '../three/portraits';
 import { RECIPE_COLOR } from '../shared/recipeColors';
 import { itemsGuideHtml } from './itemsGuide';
 
@@ -84,6 +86,12 @@ export interface UiState {
   itemFlash?: { slot: number; start: number } | null;
   /** Когда я надел розовые очки (performance.now): экран ненадолго розовеет. */
   pinkTint?: number | null;
+  /** Связь пропала, сами возвращаемся за стол. */
+  linkLost?: boolean;
+  /** Когда в меня попали (performance.now): по экрану брызги. */
+  shotAt?: number | null;
+  /** В кого выстрел ещё только показывают (места): на табличке они пока живы. */
+  dying?: number[];
   /** Когда показать, что я узнал предметом (performance.now): после анимации, а не раньше неё. */
   revealAt?: number;
   /** Когда нашлись комбинации (performance.now): плашка на пару секунд разворачивается сама. */
@@ -311,6 +319,37 @@ function errorText(error: string | null): string {
   return error ? `<p class="error">${escapeHtml(tKey(error))}</p>` : '';
 }
 
+let portraitReady: () => void = () => {};
+
+/** Портрет снят — перерисовать комнату. */
+export function setPortraitListener(listener: () => void): void {
+  portraitReady = listener;
+}
+
+/** Сидящий за столом в комнате друзей; null — место свободно. */
+interface Sitter {
+  name: string;
+  skin: Skin;
+  note: string;
+  mine: boolean;
+  away: boolean;
+}
+
+/** Стол сверху и вокруг него персонажи: пиксельный портрет, имя и кто это. У себя — кнопка «Изменить». */
+function friendsTableHtml(sitters: (Sitter | null)[], free: (slot: number) => string): string {
+  const seats = sitters
+    .map((sitter, slot) => {
+      const place = `<span class="seat-number">${slot + 1}</span>`;
+      if (!sitter) return `<li class="seat-tile seat-free" data-slot="${slot}"><span class="seat-face">${place}</span>${free(slot)}</li>`;
+      const picture = portrait(sitter.skin, () => portraitReady());
+      const face = `<span class="seat-face">${picture ? `<img src="${picture}" alt="">` : ''}${place}</span>`;
+      const change = sitter.mine ? `<button class="btn small" data-action="open-wardrobe">${t('lobby.change')}</button>` : '';
+      return `<li class="seat-tile${sitter.mine ? ' mine' : ''}${sitter.away ? ' away' : ''}" data-slot="${slot}">${face}<span class="seat-name">${escapeHtml(sitter.name)}</span><span class="seat-note">${t(lookOf(sitter.skin.model).name)}${sitter.note ? ` · ${sitter.note}` : ''}</span>${change}</li>`;
+    })
+    .join('');
+  return `<ol class="seat-table" style="--table:url(${tablePicture()})">${seats}</ol>`;
+}
+
 function lobbyHtml(ui: UiState): string {
   const online = ui.online;
   const error = errorText(online?.error ?? null);
@@ -319,7 +358,11 @@ function lobbyHtml(ui: UiState): string {
   if (!online?.code) {
     // Ещё не в комнате: создать свою или войти по коду.
     const busy = online?.status === 'connecting';
-    return `<div class="menu"><div class="menu-card">
+    const me: Sitter = { name: ui.profile.name.trim() || t('common.you'), skin: { ...ui.profile.skin, glasses: false }, note: t('common.youBadge'), mine: true, away: false };
+    const empty = () => `<span class="seat-name">${t('lobby.free')}</span>`;
+    return `<div class="menu"><div class="menu-card lobby-room">
+      ${friendsTableHtml([me, null, null, null], empty)}
+      <div class="lobby-side">
       <h1>${t('lobby.title')}</h1>
       <p class="lead">${t('lobby.lead')}</p>
       ${error}
@@ -330,27 +373,25 @@ function lobbyHtml(ui: UiState): string {
       </div>
       ${busy ? `<p class="hint">${t('lobby.connecting')}</p>` : ''}
       ${back}
+      </div>
     </div></div>`;
   }
 
   // Стол сверху: у каждого места своя постоянная ячейка (номер места в комнате, а не «я всегда первый»), поэтому видно,
   // кто куда пересел. Все ячейки одного размера — окно не меняет высоту, когда кто-то входит или выходит.
   const total = online.seats.length;
-  const seats = online.seats
-    .map((_, slot) => {
-      const index = (slot - online.slot + total) % total;
-      const seat = online.seats[index];
-      const place = `<span class="seat-number">${slot + 1}</span>`;
-      if (!seat) {
-        const sit = online.started
-          ? `<span class="seat-name">${t('lobby.free')}</span>`
-          : `<button class="btn small" data-action="sit" data-value="${slot}">${t('lobby.sitHere')}</button>`;
-        return `<li class="seat-tile seat-free" data-slot="${slot}">${place}${sit}</li>`;
-      }
-      const note = index === 0 ? t('common.youBadge') : !seat.connected ? t('lobby.offline') : seat.bot ? t('lobby.bot') : '';
-      return `<li class="seat-tile${index === 0 ? ' mine' : ''}" data-slot="${slot}">${place}<span class="seat-name">${escapeHtml(localName(seat.name))}</span><span class="seat-note">${note}</span></li>`;
-    })
-    .join('');
+  const sitters = online.seats.map((_, slot): Sitter | null => {
+    const index = (slot - online.slot + total) % total;
+    const seat = online.seats[index];
+    if (!seat) return null;
+    const note = index === 0 ? t('common.youBadge') : !seat.connected ? t('lobby.offline') : seat.bot ? t('lobby.bot') : '';
+    return { name: localName(seat.name), skin: { ...seat.skin, glasses: seat.bot && seat.skin.glasses }, note, mine: index === 0 && !online.started, away: !seat.connected && !seat.bot };
+  });
+  const seats = friendsTableHtml(sitters, (slot) =>
+    online.started
+      ? `<span class="seat-name">${t('lobby.free')}</span>`
+      : `<button class="btn small" data-action="sit" data-value="${slot}">${t('lobby.sitHere')}</button>`,
+  );
   const humans = online.seats.filter((seat) => seat && !seat.bot).length;
   /** Строка, которая сейчас не нужна: место за ней остаётся, чтобы окно не прыгало. */
   const keep = (html: string, shown: boolean) => `<div class="lobby-line"${shown ? '' : ' style="visibility:hidden" aria-hidden="true"'}>${html}</div>`;
@@ -369,19 +410,21 @@ function lobbyHtml(ui: UiState): string {
     ? `<button class="btn primary" data-action="start-room">${t('lobby.start')}</button>`
     : `<p class="hint">${t('lobby.waitHost')}</p>`;
   return `<div class="menu"><div class="menu-card lobby-room">
+    ${seats}
+    <div class="lobby-side">
     <h1>${t('lobby.room')}</h1>
     <p class="room-code">${online.code}</p>
     <div class="join-row">
       <input type="text" readonly value="${link}" data-room-link>
       <button class="btn" data-action="copy-link">${ui.linkCopied ? t('lobby.copied') : t('lobby.copy')}</button>
     </div>
-    <ol class="seat-table">${seats}</ol>
     ${sitRandom}
     <p class="hint">${t('lobby.players', { humans, bots: online.bots })}</p>
     <div class="lobby-bots">${botCount}${keep(level, online.bots > 0)}</div>
     ${error}
     ${start}
     ${back}
+    </div>
   </div></div>`;
 }
 
@@ -469,6 +512,25 @@ function pinkTintHtml(ui: UiState): string {
   return `<div class="pink-tint" style="animation-delay:-${passed.toFixed(2)}s"></div>`;
 }
 
+/** Убит — и выстрел уже показан. */
+function shownDead(ui: UiState, game: GameState, player: number): boolean {
+  return isDead(game, player) && !(ui.dying ?? []).includes(seatOfPlayer(game, player));
+}
+
+/** Меня застрелили: красные кубики по краям экрана стекают и гаснут, до конца раунда остаётся тёмная кайма. */
+function deadVeilHtml(ui: UiState, game: GameState): string {
+  if (!shownDead(ui, game, HUMAN) || game.phase === 'roundEnd' || game.phase === 'gameOver') return '';
+  const passed = ui.shotAt ? (performance.now() - ui.shotAt) / 1000 : 99;
+  if (passed > 4) return '<div class="dead-veil"></div>';
+  const cubes = Array.from({ length: 34 }, (_, i) => {
+    const random = (n: number) => { const v = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453; return v - Math.floor(v); };
+    const angle = (i / 34) * Math.PI * 2;
+    const far = 27 + random(1) * 22;
+    return `<i style="left:${(50 + Math.cos(angle) * far * 1.05).toFixed(1)}%;top:${(44 + Math.sin(angle) * far).toFixed(1)}%;--s:${(1.6 + random(2) * 3.4).toFixed(1)}vmin;--c:${['#b3141a', '#8f0d14', '#c92027'][i % 3]};animation-delay:${(random(3) * 0.12 - passed).toFixed(2)}s"></i>`;
+  });
+  return `<div class="dead-veil">${cubes.join('')}</div>`;
+}
+
 /** Табличка игрока. Для соперников её положение задаёт 3D-сцена (см. app.ts). */
 function plateHtml(ui: UiState, game: GameState, player: number): string {
   const active = (game.phase === 'bidding' || game.phase === 'playing') && game.turn === player;
@@ -479,10 +541,11 @@ function plateHtml(ui: UiState, game: GameState, player: number): string {
   const timer = active && game.settings.turnSeconds > 0 && !game.autoPlay[player] ? '<span class="timer" data-timer></span>' : '';
   const penalty = game.penalties[player] < 0 ? `<span class="plate-penalty">⏱ ${plain(game.penalties[player])}</span>` : '';
   const items = itemBadgesHtml(game, player);
+  const dead = shownDead(ui, game, player);
   const seat = seatOfPlayer(game, player);
-  return `<div class="plate ${active ? 'active' : ''} ${player === HUMAN ? 'mine' : ''}" data-seat="${seat}">
+  return `<div class="plate ${active ? 'active' : ''}${dead ? ' dead' : ''} ${player === HUMAN ? 'mine' : ''}" data-seat="${seat}">
     <span class="plate-head"><span class="plate-name${dealer ? ' dealer' : ''}"${dealer ? ` title="${t('hud.dealer')}"` : ''}>${playerName(game, player)}</span>${auto}<span class="plate-score">${plain(totals(game)[player])}</span></span>
-    <span class="plate-bid" title="${t('hud.bidTaken')}">${bidLine(game, player)}</span>
+    <span class="plate-bid" title="${t('hud.bidTaken')}">${dead ? t('hud.dead') : bidLine(game, player)}</span>
     ${playedHtml(game, player)}${plateTrumpsHtml(ui, game, player)}${plateSecretsHtml(ui, game, player)}${penalty}${items}${timer}
   </div>`;
 }
@@ -551,13 +614,15 @@ export function setItemIconListener(listener: () => void): void {
 function itemSlotsHtml(ui: UiState, game: GameState): string {
   const inventory = (game.items?.inventory[HUMAN] ?? []).slice(0, MAX_ITEMS);
   if (inventory.length === 0) return '';
-  const opponent = HUMAN === 0 ? 1 : 0;
   const flash = ui.itemFlash;
   const slots = inventory.map((item, slot) => {
     const fresh = flash && flash.slot === slot ? ` fresh" style="animation-delay:-${Math.round(performance.now() - flash.start)}ms` : '';
-    // Доступность без выбранной цели: цель и направление выбираются потом.
-    const block = itemBlock(game, HUMAN, { item, target: needsTarget(item) ? opponent : undefined, option: 1 });
-    const usable = block === null || block === 'item.outOfRange' || block === 'item.badTarget' || block === 'item.sameTricks' || block === 'item.tricksTooFar' || block === 'item.bidsTooFar';
+    // Доступность без выбранной цели: цель и направление выбираются потом (хватит одного подходящего противника).
+    const targets = needsTarget(item) ? game.playerNames.flatMap((_, player) => (player === HUMAN ? [] : [player])) : [undefined];
+    const usable = targets.some((target) => {
+      const block = itemBlock(game, HUMAN, { item, target, option: 1 });
+      return block === null || block === 'item.outOfRange' || block === 'item.badTarget' || block === 'item.sameTricks' || block === 'item.tricksTooFar' || block === 'item.bidsTooFar';
+    });
     const icon = itemIcon(item, () => onIconReady());
     const name = t(`item.${item}` as TextKey);
     const picture = icon ? `<img src="${icon}" alt="">` : `<span class="item-slot-name">${name}</span>`;
@@ -649,6 +714,17 @@ function awardHtml(game: GameState): string {
   return `<div class="award-row">${shown.join('')}</div>`;
 }
 
+/** То же решение прямо за столом («Минуса» и «Плюса» дают предметы в начале раунда) — маленькая полоска со значками. */
+function tableOfferHtml(game: GameState): string {
+  const offer = game.items?.offers?.[HUMAN];
+  if (!offer) return '';
+  const name = (item: ItemId) => t(`item.${item}` as TextKey);
+  const swaps = (game.items?.inventory[HUMAN] ?? [])
+    .map((item) => `<button class="btn small offer-swap" data-action="item-offer" data-value="${item}" title="${t('award.swap', { item: name(item) })}" aria-label="${t('award.swap', { item: name(item) })}">${itemPicture(item, ' small')}</button>`)
+    .join('');
+  return `<div class="award-offer at-table"><p>${itemPicture(offer, ' small')}${t('award.table', { item: name(offer) })}</p><div class="award-buttons">${swaps}<button class="btn small" data-action="item-offer" data-value="none">${t('award.refuse')}</button></div></div>`;
+}
+
 /** Выдача предметов — только при разработке, с «?devitems» в адресе. */
 export const DEV_ITEMS = import.meta.env.DEV && new URLSearchParams(window.location.search).has('devitems');
 
@@ -672,6 +748,15 @@ function itemModalHtml(game: GameState, item: ItemId): string {
       .join('');
     return modalHtml(t('item.ITEM_CIGAR'), `<p>${t(tricks ? 'item.cigarTricks' : 'item.ITEM_CIGAR.about')}</p>`, options + cancel, false, 'stack');
   }
+  if (item === 'ITEM_ENVELOPE') {
+    // «Минуса»: карта уходит в конверт насовсем; «Плюса»: вместо неё — козырная пятёрка.
+    const plus = currentRound(game).mode === 'plus' && game.trump !== null;
+    const cards = game.hands[HUMAN]
+      .map((card, i) => `<button class="stash-card" data-action="item-card" data-value="${i}" aria-label="${cardLabel(card)}"><img src="${cardImage(card)}" alt="${cardLabel(card)}"></button>`)
+      .join('');
+    const reward = plus ? `<span class="stash-reward"><img src="${cardImage({ suit: game.trump!, rank: 5 })}" alt="5"></span>` : '';
+    return modalHtml(t('item.ITEM_ENVELOPE'), `<div class="stash-lead"><p>${t(plus ? 'item.envelopePlus' : 'item.envelopeMinus')}</p>${reward}</div><div class="stash-cards">${cards}</div>`, cancel, false, 'stack');
+  }
   const targets = game.playerNames
     .map((_, player) => {
       if (player === HUMAN) return '';
@@ -690,7 +775,9 @@ function demandText(demand: JokerDemand, suit?: Suit): string {
 /** Подсказка: что сейчас происходит и что должен сделать человек. */
 function statusText(ui: UiState, game: GameState): string {
   const round = currentRound(game);
+  if (ui.linkLost) return t('net.returning');
   if (ui.notice) return ui.notice;
+  if ((game.phase === 'bidding' || game.phase === 'playing') && !ui.dealing && shownDead(ui, game, HUMAN)) return t('status.youDead');
   switch (game.phase) {
     case 'deal':
       return game.dealer === HUMAN ? t('status.youDeal') : t('status.deals', { name: playerName(game, game.dealer) });
@@ -806,16 +893,19 @@ function hudHtml(ui: UiState, game: GameState): string {
     ? `<div class="blindfold-veil play"></div>`
     : isBlindfolded(game, HUMAN) ? `<div class="blindfold-veil"><span>${t('item.blindfolded')}</span></div>` : '';
   const actions = actionsHtml(ui, game);
+  // «Минуса» и «Плюса» дают предметы в начале раунда: запас полон — выбор прямо за столом.
+  const offer = !ui.dealing && game.phase !== 'roundEnd' && game.phase !== 'gameOver' && game.items?.offers?.[HUMAN] ? tableOfferHtml(game) : '';
   return `<div class="hud${ui.dealing ? ' dealing' : ''}${ui.topView ? ' top-view' : ''}">
     ${blind}
     ${pinkTintHtml(ui)}
+    ${deadVeilHtml(ui, game)}
     ${introHtml(ui)}
     ${topbarHtml(ui, game)}
     ${devItemsHtml()}
     ${plates}
     <div class="bottom${actions ? ' bidding' : ''}">
       <div class="tools">
-        <div class="tools-left">${comboPanelHtml(ui)}${comboChipHtml(ui)}${itemSlotsHtml(ui, game)}</div>
+        <div class="tools-left">${offer}${comboPanelHtml(ui)}${comboChipHtml(ui)}${itemSlotsHtml(ui, game)}</div>
         ${cornerButtonsHtml(ui)}
       </div>
       ${kicked}
@@ -833,6 +923,7 @@ function hudHtml(ui: UiState, game: GameState): string {
 
 function cellHtml(round: RoundSpec, cell: GameState['sheet'][number]['cells'][number]): string {
   const top = hasBidding(round.mode) ? `${cell.bid}/${cell.tricks}` : `${cell.tricks}`;
+  if (cell.dead) return `<td title="${t('hud.dead')}"><span class="bt">✕</span><b>0</b></td>`;
   const cls = cell.points > 0 ? 'pos' : cell.points < 0 ? 'neg' : '';
   const marks = `${cell.star ? ' ★' : ''}${cell.penalty < 0 ? ' ⏱' : ''}`;
   return `<td><span class="bt">${top}${marks}</span><b class="${cls}">${signed(cell.points)}</b></td>`;
@@ -975,7 +1066,7 @@ function roundEndHtml(ui: UiState, game: GameState): string {
       const ready = ui.online && seats[player]?.ready ? ` <span class="badge">${t('result.readyMark')}</span>` : '';
       return `<tr>
         <td class="left">${rowAwardHtml(game, player)}${playerName(game, player)}${ready}</td>
-        ${withBids ? `<td>${cell.bid}</td>` : ''}
+        ${withBids ? `<td>${cell.dead ? '✕' : cell.bid}</td>` : ''}
         <td>${cell.tricks}${cell.star ? ' ★' : ''}</td>
         ${withPenalty ? `<td>${cell.penalty < 0 ? plain(cell.penalty) : ''}</td>` : ''}
         <td><b class="${cls}">${signed(cell.points)}</b></td>

@@ -2292,3 +2292,97 @@ button.item-slot:disabled img {
     font-size: 20px;
   }
 }
+
+/* ---------- Пистолет: убитые; конверт с картой ---------- */
+.plate.dead {
+  opacity: 0.85;
+  filter: saturate(0.5);
+}
+
+.plate.dead .plate-bid {
+  color: #ff6b61;
+  font-weight: 700;
+}
+
+.dead-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(30, 0, 2, 0) 45%, rgba(60, 4, 8, 0.5) 100%);
+}
+
+.dead-veil i {
+  position: absolute;
+  width: var(--s);
+  height: var(--s);
+  background: var(--c);
+  animation: blood-drop 3.4s ease-in both;
+}
+
+@keyframes blood-drop {
+  0% { transform: scale(0); opacity: 1; }
+  4% { transform: scale(1); opacity: 1; }
+  45% { transform: translateY(2vh); opacity: 1; }
+  100% { transform: translateY(26vh); opacity: 0; }
+}
+
+.stash-lead {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.stash-reward img {
+  width: 54px;
+  image-rendering: pixelated;
+}
+
+.stash-cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.stash-card {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.stash-card img {
+  display: block;
+  width: 64px;
+  image-rendering: pixelated;
+}
+
+.stash-card:hover,
+.stash-card:focus-visible {
+  outline: 3px solid var(--ui-gold-hi);
+}
+
+.award-offer.at-table {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: max-content;
+  margin: 0;
+  padding: 6px 8px 8px;
+  max-width: min(300px, 70vw);
+  font-size: 15px;
+}
+
+.award-offer.at-table p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.offer-swap {
+  padding: 2px 4px 4px;
+}

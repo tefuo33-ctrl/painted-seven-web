@@ -23,6 +23,7 @@ import {
   isBidHidden,
   isBlindfolded,
   isBlindPlay,
+  isDead,
   isPressed,
   currentRound,
   finishTrick,
@@ -197,7 +198,7 @@ function ruleMove(state: GameState, player: number, memory: boolean): BotMove {
   const joker = legal.find(isJoker);
   const normal = legal.filter((c) => !isJoker(c)).sort(byPower(trump));
   const isLead = state.trick.length === 0;
-  const isLast = state.trick.length === playerCount(state) - 1;
+  const isLast = ![...state.hands.keys()].some((p) => p !== player && !isDead(state, p) && state.hands[p].length > 0 && !state.trick.some((play) => play.player === p));
   const unseen = memory ? unseenCards(state, player) : null;
   /** Карта — старшая из оставшихся в своей масти. */
   const isBoss = (card: Card) => (unseen ? higherUnseen(card, unseen) === 0 : card.rank === 14);
@@ -381,7 +382,7 @@ function searchBid(state: GameState, player: number, samples: number, selfish: n
     const world = sampleWorld(state, player, random);
     // Те, кто ещё не заказал, в этом мире заказывают по силе своей (случайной) руки.
     for (let other = 0; other < playerCount(world); other++) {
-      if (other !== player && world.bids[other] === null) {
+      if (other !== player && world.bids[other] === null && !isDead(world, other)) {
         const cards = currentRound(world).cards;
         world.bids[other] = Math.min(cards, Math.max(0, Math.round(handStrength(world.hands[other], world.trump))));
       }
@@ -423,7 +424,7 @@ export function chooseBid(state: GameState, player: number, level?: BotLevel, ra
     let wanted = round.cards / playerCount(state);
     if (depth === 'hard' || depth === 'expert') {
       const placed = state.bids.filter((b, p): b is number => b !== null && !isBidHidden(state, p));
-      const left = playerCount(state) - placed.length;
+      const left = state.bids.filter((b, p) => !isDead(state, p) && (b === null || isBidHidden(state, p))).length;
       const sum = placed.reduce((a, b) => a + b, 0);
       wanted = Math.max(0, (round.cards - sum) / Math.max(1, left)) * 0.85;
     }

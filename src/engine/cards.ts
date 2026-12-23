@@ -3,8 +3,8 @@
 export const SUITS = ['spades', 'clubs', 'diamonds', 'hearts'] as const;
 export type Suit = (typeof SUITS)[number];
 
-/** Ранг: 6…10, 11 = валет, 12 = дама, 13 = король, 14 = туз. */
-export type Rank = 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
+/** Ранг: 6…10, 11 = валет, 12 = дама, 13 = король, 14 = туз. 5 — только козырная пятёрка из конверта, в колоде её нет. */
+export type Rank = 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
 export const RANKS: Rank[] = [6, 7, 8, 9, 10, 11, 12, 13, 14];
 
 export interface Card {
@@ -27,6 +27,7 @@ export const SUIT_NAME: Record<Suit, string> = {
 };
 
 const RANK_LABEL: Record<Rank, string> = {
+  5: '5',
   6: '6',
   7: '7',
   8: '8',
@@ -82,7 +83,7 @@ export function parseCard(text: string): Card {
     Т: 14, A: 14,
   };
   const rank = letters[rankText] ?? (Number(rankText) as Rank);
-  if (!RANKS.includes(rank)) throw new Error(`Не понят ранг в «${text}»`);
+  if (rank !== 5 && !RANKS.includes(rank)) throw new Error(`Не понят ранг в «${text}»`);
   return { suit, rank };
 }
 

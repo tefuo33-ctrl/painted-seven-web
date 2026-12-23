@@ -12,6 +12,8 @@ import { PALETTE, hex, paintedTexture, smooth } from './gfx';
  * в игре его только ставят сукном на высоту 0, не растягивая — кубики остаются ровными.
  */
 const TABLE_MODEL_URL = `${import.meta.env.BASE_URL}models/poker_table.glb`;
+/** Тот же стол без кругов под предметы (SLOTS = [] в poker_table_v2.py): партия без предметов. */
+const PLAIN_TABLE_URL = `${import.meta.env.BASE_URL}models/poker_table_plain.glb`;
 const MODEL_FELT_HEIGHT = 0.72;
 /** Сколько единиц игры в одном метре 3D-сцены. */
 export const METRE = 7.3125;
@@ -57,12 +59,40 @@ function turned(profile: [number, number][], material: THREE.Material, segments 
  */
 export function buildTable(): THREE.Group {
   const group = new THREE.Group();
+  tableGroup = group;
   const fallback = buildProceduralTable();
   fallback.scale.set(TABLE_SCALE, 1, TABLE_SCALE);
   group.add(fallback);
+  tableFallback = fallback;
+  showTable();
+  return group;
+}
+
+let tableGroup: THREE.Group | null = null;
+let tableFallback: THREE.Group | null = null;
+let circles = true;
+const tables = new Map<boolean, THREE.Group>();
+
+/** Есть ли на сукне круги под предметы: в партии без предметов остаётся только ячейка для взяток. */
+export function setItemCircles(on: boolean): void {
+  if (on === circles) return;
+  circles = on;
+  showTable();
+}
+
+/** Поставить нужный стол; прежний стоит, пока новый грузится. */
+function showTable(): void {
+  const ready = tables.get(circles);
+  if (ready) {
+    tableFallback?.removeFromParent();
+    for (const [kind, model] of tables) model.visible = kind === circles;
+    return;
+  }
+  const kind = circles;
   createLoader().load(
-    TABLE_MODEL_URL,
+    kind ? TABLE_MODEL_URL : PLAIN_TABLE_URL,
     (gltf) => {
+      if (tables.has(kind)) return;
       const model = gltf.scene;
       model.scale.setScalar(METRE);
       model.position.y = -MODEL_FELT_HEIGHT * METRE;
@@ -77,13 +107,14 @@ export function buildTable(): THREE.Group {
         // Латунная разметка ячеек — металл: слегка ловит свет люстры.
         if (/Brass/.test((mesh.material as THREE.Material).name)) shiny(mesh.material as THREE.MeshStandardMaterial, { metalness: 0.6, roughness: 0.45, reflect: 1.1 });
       });
-      group.remove(fallback);
-      group.add(model);
+      model.visible = false;
+      tables.set(kind, model);
+      tableGroup?.add(model);
+      showTable();
     },
     undefined,
     (error) => console.warn('Модель стола не загрузилась — остаётся прежний стол', error),
   );
-  return group;
 }
 
 /** Прежний стол, собранный кодом: запасной вариант. */

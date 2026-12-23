@@ -9,6 +9,9 @@ import type { ItemId } from '../engine';
 import { type Card } from '../engine';
 import { CIGAR_SMOKE, type HeadFit, type HeadFits } from './character';
 import type { FirstPerson } from './firstPerson';
+import { BloodStains } from './blood';
+import { Card3D } from './card3d';
+import { GUN, Revolver, recoil } from './gunshot';
 import { dressItem, loadItemModel } from './itemModels';
 import { loadTemplate as loadGoldBar } from './goldBars';
 import { FELT_RADIUS, METRE, seatPoint } from './table';
@@ -37,6 +40,12 @@ export interface ItemActors {
   drunk(seat: number, seconds: number): void;
   /** Надеть предмет на голову персонажа (розовые очки); null — снять. false — персонажа нет. */
   wearOnHead(seat: number, object: THREE.Object3D | null, fits: HeadFits | null): boolean;
+  /** Пистолет в руке персонажа: звать каждый кадр, null — убрал (см. Character.holdGun). */
+  holdGun(seat: number, side: 'L' | 'R', object: THREE.Object3D | null, grip: THREE.Vector3, phase: number, at: THREE.Vector3): void;
+  /** Грудь персонажа (мир); null — на месте никого. */
+  chest(seat: number): THREE.Vector3 | null;
+  /** Убит до конца раунда (`quiet` — без падения: партию продолжили) или снова за столом. */
+  setDead(seat: number, on: boolean, quiet: boolean): void;
   /** Какая посадка у персонажа на этом месте (у повязки от неё зависят клипы). */
   headFit(seat: number, fits: HeadFits): HeadFit | null;
 }
@@ -51,6 +60,8 @@ export interface ItemShow {
   ownerSeat?: number | null;
   /** Монокль: подсмотренная карта (только у применившего). */
   card?: Card;
+  /** Конверт в «Минусах» и «Плюсах»: внутрь кладут карту, а не слитки. */
+  stash?: boolean;
 }
 
 /** Какая анимация играется при применении. */
@@ -63,6 +74,7 @@ const USE_ACTION: Record<ItemId, string> = {
   ITEM_CHESS_KNIGHT: 'ChessKnight_Jump',
   ITEM_PINK_GLASSES: 'PinkGlasses_Inspect',
   ITEM_CARD_PRESS: 'CardPress_Activate',
+  ITEM_PISTOL: '', // клипов нет: выстрел — gunshot.ts
 };
 
 /**
@@ -117,6 +129,8 @@ const BAR_STAGGER = 0.3;
 const BAR_DROP = 0.45;
 /** Слиток в конверте мельче, чем на столе (12 см): иначе три не поместились бы в карман. */
 const BAR_IN_ENVELOPE = 0.7;
+/** Карта (1 × 1,5 единицы) в конверте: 8 × 12 см. */
+const CARD_IN_ENVELOPE = 0.08;
 
 interface Live {
   root: THREE.Group;
@@ -135,6 +149,8 @@ interface Live {
   onEnd?: () => void;
   /** Конверт: слитки, которые падают внутрь, и когда закрывать клапан (с от начала показа). */
   bars?: THREE.Mesh[];
+  /** В конверт кладут карту, а не слитки. */
+  stash?: boolean;
   barsFrom?: number;
   closeAt?: number;
   /** Конверт: с этой секунды он закрыт и просто лежит — можно показывать следующий предмет. */
@@ -156,6 +172,8 @@ interface Live {
     clipPos: THREE.Vector3;
     clipQuat: THREE.Quaternion;
   };
+  /** Пистолет: кто стреляет, какой рукой (null — лежит на сукне) и в кого. */
+  gun?: { revolver: Revolver; seat: number; side: 'L' | 'R' | null; target: number };
   /** Конь: куда перебраться к концу прыжков. */
   from?: THREE.Vector3;
   to?: THREE.Vector3;
@@ -220,13 +238,20 @@ export class ItemFx {
   private blindfolds = new Map<number, Live>();
   /** Чей предмет сейчас на голове: снимает только тот показ, который надел последним. */
   private headOwner = new Map<number, Live>();
+  /** В меня попали (зовётся в миг выстрела). */
+  onShot: (seat: number) => void = () => {};
+  /** Застреленные места (в них уже попали) и те, в кого ещё только стреляют: место → сколько выстрелов впереди. */
+  private dead = new Set<number>();
+  private wantDead = new Set<number>();
+  private aimed = new Map<number, number>();
+  private blood = new BloodStains();
   /** Дым изо рта после затяжки (один пул на стол). */
   private mouthSmoke = new MouthSmoke();
   /** Пыль, капли, искры, сургуч (один пул на стол). */
   private crumbs = new Crumbs();
 
   constructor() {
-    this.group.add(this.mouthSmoke.group, this.crumbs.mesh);
+    this.group.add(this.mouthSmoke.group, this.crumbs.mesh, this.blood.group);
   }
   private live: Live[] = [];
   /** Закрытые конверты на столе: место → показ. */
@@ -374,7 +399,103 @@ export class ItemFx {
     let line = this.lines.get(show.seat);
     if (!line) this.lines.set(show.seat, (line = { now: null, next: [] }));
     line.next.push(show);
+    if (show.item === 'ITEM_PISTOL' && show.targetSeat !== undefined) this.aimed.set(show.targetSeat, (this.aimed.get(show.targetSeat) ?? 0) + 1);
     this.nextShows();
+  }
+
+  /** В кого ещё только стреляют: на табличке и за столом они пока живы. */
+  get dying(): number[] {
+    return [...this.aimed.keys()];
+  }
+
+  /** Кто уже упал: выстрел показан. */
+  isFallen(seat: number): boolean {
+    return this.dead.has(seat);
+  }
+
+  /** Кто убит по правилам. Те, в кого выстрел ещё не показан, падают в миг выстрела. */
+  setDead(seats: number[]): void {
+    this.wantDead = new Set(seats);
+    for (const seat of [...this.dead]) {
+      if (this.wantDead.has(seat)) continue;
+      this.dead.delete(seat);
+      this.blood.remove(seat);
+      this.actors?.setDead(seat, false, true);
+    }
+    for (const seat of seats) if (!this.aimed.has(seat)) this.fall(seat, true);
+  }
+
+  private fall(seat: number, quiet: boolean): void {
+    if (quiet || !this.dead.has(seat)) this.actors?.setDead(seat, true, quiet); // повтор — если персонажа пересадили
+    if (this.dead.has(seat)) return;
+    this.dead.add(seat);
+    this.blood.add(seat, quiet);
+  }
+
+  /** Пуля попала: брызги из груди и падение. */
+  private hit(seat: number, from: number): void {
+    const left = (this.aimed.get(seat) ?? 1) - 1;
+    if (left > 0) this.aimed.set(seat, left);
+    else this.aimed.delete(seat);
+    const chest = seat === 0 ? null : this.actors?.chest(seat);
+    if (chest) {
+      const forward = seatPoint(seat, 0, 0, 0).sub(seatPoint(seat, 0, 0, 1));
+      const away = seatPoint(seat, 0, 0, 1).sub(seatPoint(from, 0, 0, 1)).normalize();
+      this.crumbs.burst('blood', this.group.worldToLocal(chest.addScaledVector(forward, 0.9)), forward.multiplyScalar(2.6).addScaledVector(away, 0.5));
+    }
+    if (this.wantDead.has(seat)) this.fall(seat, false);
+    this.onShot(seat);
+  }
+
+  /** Выстрел: в моей руке, в руке персонажа или — если рук не видно — с сукна. */
+  private async shoot(show: ItemShow, gltf: GLTF): Promise<Live | null> {
+    const target = show.targetSeat!;
+    const lines = this.lines;
+    if (show.seat === 0 && this.firstPerson?.ready) {
+      let fired = false;
+      const fire = (): void => {
+        if (fired || lines !== this.lines) return;
+        fired = true;
+        this.hit(target, 0);
+      };
+      await this.firstPerson.shoot(gltf, this.firstPerson.yawTo(seatPoint(target, 0, 0, FELT_RADIUS)), fire);
+      fire(); // руку убрали раньше выстрела (камера ушла) — попадание всё равно было
+      return null;
+    }
+    const side = show.seat === 0 ? null : this.actors?.freeSide(show.seat) ?? null;
+    const root = new THREE.Group();
+    const model = gltf.scene.clone(true);
+    dressItem(model, 'ITEM_PISTOL', true);
+    const revolver = new Revolver(model);
+    root.add(model);
+    root.scale.setScalar(0.0001);
+    if (!side) {
+      // Лежит на боку на сукне, стволом к цели.
+      root.position.copy(this.spotFor(show.seat));
+      const aim = this.spotFor(target).sub(root.position);
+      root.rotation.y = Math.atan2(-aim.z, aim.x);
+      model.rotation.x = -Math.PI / 2;
+      model.position.y = 0.02;
+    }
+    this.group.add(root);
+    const live: Live = { root, mixer: new THREE.AnimationMixer(model), left: GUN.end, age: 0, leaving: 0, gun: { revolver, seat: show.seat, side, target } };
+    live.queue = [
+      { at: 0.05, run: () => playItemSound(side ? 'cigar-take' : 'gun-set') },
+      { at: GUN.cock, run: () => playItemSound('gun-cock') },
+      {
+        at: GUN.fire,
+        run: () => {
+          playItemSound('shot');
+          this.hit(target, show.seat);
+          const at = revolver.muzzle.getWorldPosition(new THREE.Vector3());
+          flash(at, 2.4, 0.8);
+          FACE.set(1, 0, 0).transformDirection(revolver.muzzle.matrixWorld);
+          this.mouthSmoke.exhale(this.toGroup(at, FACE), FACE);
+        },
+      },
+    ];
+    this.live.push(live);
+    return live;
   }
 
   /** Начать следующий показ у тех, чей прошлый закончился (предмет исчез; конверт — закрылся и лежит). */
@@ -403,7 +524,12 @@ export class ItemFx {
   private async present(show: ItemShow): Promise<Live | null> {
     const lines = this.lines;
     const gltf = await loadItemModel(show.item);
-    if (!gltf || lines !== this.lines) return null;
+    if (lines !== this.lines) return null;
+    if (show.item === 'ITEM_PISTOL') {
+      if (gltf) return this.shoot(show, gltf);
+      this.hit(show.targetSeat!, show.seat); // модель не загрузилась — без показа, но попал
+    }
+    if (!gltf) return null;
     const worn = WORN[show.item];
     const onHead = worn && show.seat !== 0 ? await this.putOnHead(show.item, show.seat, worn.root, worn.fits, () => worn.clips, worn.hold) : null;
     if (onHead) return onHead;
@@ -503,7 +629,7 @@ export class ItemFx {
     // Поставили на стол: у каждого предмета свой стук.
     queue.push({ at: fp ? 0 : 0.12, run: () => playItemSound(SET_SOUND[show.item]) });
     if (show.item === 'ITEM_ENVELOPE') {
-      for (let i = 0; i < ENVELOPE_BARS; i++) queue.push({ at: duration + i * BAR_STAGGER + BAR_DROP * 0.85, run: () => playItemSound('coin') });
+      for (let i = 0; i < (show.stash ? 1 : ENVELOPE_BARS); i++) queue.push({ at: duration + i * BAR_STAGGER + BAR_DROP * 0.85, run: () => playItemSound(show.stash ? 'card-in' : 'coin') });
       this.cue(queue, 'Envelope_Close', duration + ENVELOPE_BARS * BAR_STAGGER + BAR_DROP, model);
     }
     queue.sort((a, b) => a.at - b.at);
@@ -526,7 +652,15 @@ export class ItemFx {
       live.closeAt = duration + ENVELOPE_BARS * BAR_STAGGER + BAR_DROP;
       live.settled = live.closeAt + 1.2;
       live.closeClip = THREE.AnimationClip.findByName(gltf.animations, 'Envelope_Close');
-      void loadGoldBar().then((template) => {
+      if (show.stash) {
+        // Карта — рубашкой ко всем: какую убрали, никто не узнает.
+        const card = new Card3D();
+        card.setFace(null);
+        card.mesh.visible = false;
+        model.add(card.mesh);
+        live.bars = [card.mesh];
+        live.stash = true;
+      } else void loadGoldBar().then((template) => {
         if (!template) return;
         live.bars = Array.from({ length: ENVELOPE_BARS }, () => {
           const bar = template.clone();
@@ -573,6 +707,9 @@ export class ItemFx {
     this.envelopes.clear();
     this.blindfolds.clear();
     this.headOwner.clear();
+    this.aimed.clear();
+    this.setDead([]);
+    this.blood.clear();
   }
 
   private release(live: Live): void {
@@ -581,6 +718,10 @@ export class ItemFx {
     for (const material of live.owned ?? []) material.dispose();
     live.onEnd?.();
     live.smoke?.dispose();
+    if (live.gun) {
+      if (live.gun.side) this.actors?.holdGun(live.gun.seat, live.gun.side, null, live.gun.revolver.grip, 0, TEMP);
+      live.gun.revolver.dispose();
+    }
     if (live.hand) this.actors?.smokeCigar(live.hand.seat, live.hand.side, null, 0);
   }
 
@@ -606,9 +747,9 @@ export class ItemFx {
           bar.visible = k > 0 && k < 1;
           if (!bar.visible) return;
           const t = k * k;
-          bar.position.set((i - 1) * 0.025, 0.14 - 0.12 * t, 0.01);
-          bar.rotation.set(0, (i - 1) * 0.3, 0);
-          bar.scale.setScalar(BAR_IN_ENVELOPE * (k < 0.75 ? 1 : 1 - (k - 0.75) / 0.25));
+          bar.position.set(live.stash ? 0 : (i - 1) * 0.025, (live.stash ? 0.2 : 0.14) - 0.12 * t, 0.01);
+          bar.rotation.set(0, live.stash ? 0 : (i - 1) * 0.3, 0);
+          bar.scale.setScalar((live.stash ? CARD_IN_ENVELOPE : BAR_IN_ENVELOPE) * (k < 0.75 ? 1 : 1 - (k - 0.75) / 0.25));
         });
       }
       if (live.closeAt !== undefined && live.age >= live.closeAt) {
@@ -634,6 +775,13 @@ export class ItemFx {
       }
       if (live.ember) live.ember.material.emissiveIntensity = emberGlow(live.age - live.ember.litAt, live.age - live.ember.puffAt);
       if (live.hand) this.holdCigar(live, live.hand);
+      if (live.gun) {
+        const { revolver, seat, side, target } = live.gun;
+        revolver.pose(live.age);
+        const at = target === 0 ? seatPoint(0, 0, 2.6, FELT_RADIUS * 1.1) : this.actors?.chest(target);
+        if (side && at) this.actors!.holdGun(seat, side, live.age < GUN.end ? revolver.model : null, revolver.grip, live.age, at);
+        else if (!side) revolver.model.position.x = -0.08 * recoil(live.age);
+      }
       if (live.left <= 0) live.leaving += delta;
       const vanish = 1 - Math.min(1, live.leaving / FADE);
       live.root.scale.setScalar(METRE * ITEM_SCALE * Math.max(0.0001, appear * vanish));
@@ -646,6 +794,7 @@ export class ItemFx {
     this.nextShows();
     this.mouthSmoke.update(delta);
     this.crumbs.update(delta);
+    this.blood.update(delta);
   }
 
   /**

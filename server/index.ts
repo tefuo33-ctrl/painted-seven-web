@@ -4,7 +4,7 @@
 // Защита (браузеру не доверяем — его код можно поменять):
 //  - любое кривое сообщение или сбой соединения закрывает только это соединение, а не сервер;
 //  - всё, что прислал браузер, проверяется (server/validate.ts);
-//  - не больше 30 сообщений за 10 секунд от одного соединения и не больше одной комнаты на соединение;
+//  - не больше 30 сообщений за 10 секунд от одного соединения (лишние пропускаются, за 150 — отключаем) и не больше одной комнаты на соединение;
 //  - подключаться можно только со страниц игры (ALLOWED_ORIGINS);
 //  - мёртвые соединения отключаются (ping/pong), пустые комнаты удаляются.
 
@@ -33,8 +33,10 @@ const PORT = Number(process.env.PORT ?? 8787);
 const ROOM_TTL = 10 * 60 * 1000;
 /** Больше комнат сервер не держит (защита памяти). */
 const MAX_ROOMS = 500;
-/** Сколько сообщений можно прислать за окно RATE_WINDOW (мс); больше — соединение закрывается. */
+/** Сколько сообщений можно прислать за окно RATE_WINDOW (мс); лишние пропускаются. */
 const RATE_LIMIT = 30;
+/** Столько — уже не быстрые нажатия, а атака: соединение закрываем. Между RATE_LIMIT и этим лишнее просто пропускаем. */
+const RATE_FLOOD = 150;
 const RATE_WINDOW = 10 * 1000;
 /** Если клиент не читает сообщения и у него скопилось больше этого (байт) — отключаем. */
 const MAX_BUFFERED = 1024 * 1024;
@@ -150,9 +152,9 @@ wss.on('connection', (socket: LiveSocket, request) => {
   };
 
   /** Выйти из комнаты, в которой сидит это соединение (перед входом в другую). */
-  const leaveRoom = (): void => {
+  const leaveRoom = (gone = true): void => {
     if (!room) return;
-    room.leave(clientId, connection);
+    room.leave(clientId, connection, gone);
     // Комната, из которой ушли все ещё до начала игры, больше не нужна.
     if (room.empty) {
       room.dispose();
@@ -164,13 +166,13 @@ wss.on('connection', (socket: LiveSocket, request) => {
   // Ограничение частоты: не больше RATE_LIMIT сообщений за RATE_WINDOW.
   let windowStart = Date.now();
   let count = 0;
-  const tooFast = (): boolean => {
+  const countMessage = (): number => {
     const now = Date.now();
     if (now - windowStart > RATE_WINDOW) {
       windowStart = now;
       count = 0;
     }
-    return ++count > RATE_LIMIT;
+    return ++count;
   };
 
   const handle = (message: Record<string, unknown>): void => {
@@ -257,6 +259,9 @@ wss.on('connection', (socket: LiveSocket, request) => {
       case 'config':
         room?.configure(clientId, cleanBotLevel(message.botLevel), cleanInt(message.bots, 0, 4));
         break;
+      case 'ping':
+        connection.send({ t: 'pong' }); // браузер проверяет, что связь жива
+        break;
       case 'leave':
         leaveRoom();
         break;
@@ -266,9 +271,13 @@ wss.on('connection', (socket: LiveSocket, request) => {
   };
 
   socket.on('message', (data, isBinary) => {
-    if (tooFast()) {
-      connection.send({ t: 'error', message: 'err.tooFast' });
+    const n = countMessage();
+    if (n > RATE_FLOOD) {
       socket.close();
+      return;
+    }
+    if (n > RATE_LIMIT) {
+      if (n === RATE_LIMIT + 1) connection.send({ t: 'error', message: 'err.tooFast' });
       return;
     }
     try {
@@ -277,7 +286,8 @@ wss.on('connection', (socket: LiveSocket, request) => {
       if (!isObject(message)) throw new Error('err.badRequest');
       handle(message);
     } catch (error) {
-      const code = error instanceof Error && KNOWN_ERRORS.has(error.message) ? error.message : 'err.badRequest';
+      // item.… — почему предмет нельзя применить: игрок увидит понятную причину.
+      const code = error instanceof Error && (KNOWN_ERRORS.has(error.message) || /^item\.[a-zA-Z]+$/.test(error.message)) ? error.message : 'err.badRequest';
       // Подробности — только в журнал сервера; игроку — понятный код ошибки.
       if (code === 'err.badRequest' && error instanceof Error && error.message !== 'err.badRequest') {
         console.error('[ws] message', error.message);
@@ -291,7 +301,7 @@ wss.on('connection', (socket: LiveSocket, request) => {
   });
 
   socket.on('close', () => {
-    leaveRoom();
+    leaveRoom(false); // может быть, связь просто моргнула — ждём игрока
   });
 });
 

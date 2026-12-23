@@ -213,6 +213,21 @@ export class Players {
     this.characters.get(seat)?.drunk(seconds);
   }
 
+  /** Пистолет в руке персонажа (каждый кадр); null — убрал. */
+  holdGun(seat: number, side: 'L' | 'R', object: THREE.Object3D | null, grip: THREE.Vector3, phase: number, at: THREE.Vector3): void {
+    this.characters.get(seat)?.holdGun(side, object, grip, phase, at);
+  }
+
+  /** Грудь персонажа (мир); null — на месте никого. */
+  chest(seat: number): THREE.Vector3 | null {
+    return this.characters.get(seat)?.chest(new THREE.Vector3()) ?? null;
+  }
+
+  /** Убит до конца раунда (или снова за столом). */
+  setDead(seat: number, on: boolean, quiet: boolean): void {
+    this.characters.get(seat)?.setDead(on, quiet);
+  }
+
   nod(seat: number): void {
     this.characters.get(seat)?.nod();
   }
