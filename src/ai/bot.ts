@@ -2,7 +2,7 @@
 // (козырь, стол, заказы, взятки, вышедшие карты).
 //
 // Уровни сложности отличаются алгоритмом, а не «случайными числами»:
-//   easy   — простые правила, иногда ошибается (случайная карта, неточный заказ);
+//   easy   — новичок: заказывает на глаз, часто кладёт карту наугад, забывает про свой заказ;
 //   normal — те же правила без ошибок, заказ по силе руки и длине мастей;
 //   hard   — помнит вышедшие карты, заказ уточняет перебором случайных раскладов,
 //            в конце раунда просчитывает ходы;
@@ -402,6 +402,36 @@ function searchBid(state: GameState, player: number, samples: number, selfish: n
   return bids[best];
 }
 
+// ---------- Новичок (easy) ----------
+
+/** Как часто новичок кладёт карту, не думая. */
+const NOVICE_RANDOM = 0.45;
+/** Как часто, набрав заказ, он забывает об этом и берёт дальше. */
+const NOVICE_FORGETS = 0.5;
+
+/** Заказ новичка: считает только крупные карты и часто ошибается на одну-две взятки. */
+function noviceBid(state: GameState, player: number, random: Random): number {
+  const hand = state.hands[player];
+  const strong = hand.filter((c) => isJoker(c) || c.rank >= 13 || (c.suit === state.trump && c.rank >= 11)).length;
+  // С одной-двумя картами промахнуться трудно даже новичку.
+  const slip = random();
+  const size = hand.length <= 2 ? (slip < 0.35 ? 1 : 0) : slip < 0.2 ? 2 : slip < 0.75 ? 1 : 0;
+  const wanted = strong + (random() < 0.5 ? size : -size);
+  return Math.max(0, Math.min(hand.length, wanted));
+}
+
+/** Ход новичка: понимает только «беру самой крупной» и «сбрасываю самую мелкую». */
+function noviceMove(state: GameState, player: number, random: Random): BotMove {
+  const legal = legalCardsFor(state, player);
+  const normal = legal.filter((c) => !isJoker(c)).sort(byPower(state.trump));
+  const want = wantsTrick(state, player) || (hasBidding(currentRound(state).mode) && random() < NOVICE_FORGETS);
+  if (random() < NOVICE_RANDOM || normal.length === 0) {
+    const card = legal[Math.floor(random() * legal.length)];
+    return isJoker(card) ? { card, joker: chooseJoker(state, player, want) } : { card };
+  }
+  return { card: want ? normal[normal.length - 1] : normal[0] };
+}
+
 // ---------- Решения по уровням ----------
 
 const SEARCH: Record<BotLevel, { bid: number; move: number; endgame: number; selfish: number }> = {
@@ -435,9 +465,8 @@ export function chooseBid(state: GameState, player: number, level?: BotLevel, ra
 
   if (search.bid > 0) return searchBid(state, player, search.bid, search.selfish, random);
 
-  let wanted = handStrength(state.hands[player], state.trump);
-  if (depth === 'easy' && random() < 0.4) wanted += random() < 0.5 ? 1 : -1; // новичок часто ошибается на взятку
-  return nearestAllowed(Math.round(wanted), allowed);
+  if (depth === 'easy') return nearestAllowed(noviceBid(state, player, random), allowed);
+  return nearestAllowed(Math.round(handStrength(state.hands[player], state.trump)), allowed);
 }
 
 export function chooseMove(state: GameState, player: number, level?: BotLevel, random: Random = Math.random): BotMove {
@@ -449,14 +478,7 @@ export function chooseMove(state: GameState, player: number, level?: BotLevel, r
   const depth = level ?? state.settings.botLevel;
   const search = SEARCH[depth];
 
-  if (depth === 'easy') {
-    // Новичок иногда кладёт случайную разрешённую карту.
-    if (random() < 0.22) {
-      const moves = candidateMoves(state, player);
-      return moves[Math.floor(random() * moves.length)];
-    }
-    return ruleMove(state, player, false);
-  }
+  if (depth === 'easy') return noviceMove(state, player, random);
   if (depth === 'normal') return ruleMove(state, player, false);
 
   const cardsLeft = state.hands[player].length;

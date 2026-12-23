@@ -113,6 +113,8 @@ export class Room {
     this.hostId = hostId;
     // Только известные настройки в допустимых пределах (их присылает браузер создателя).
     this.settings = cleanSettings(settings);
+    // Комната начинается с той сложности ботов, что хозяин выбрал в меню.
+    this.botLevel = this.settings.botLevel ?? 'normal';
   }
 
   get started(): boolean {
