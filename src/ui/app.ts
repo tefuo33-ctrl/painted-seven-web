@@ -41,7 +41,7 @@ import {
   timeoutStrike,
   totals,
 } from '../engine';
-import { type Language, getLanguage, localName, onLanguageChange, setLanguage, t, tKey } from '../i18n';
+import { type Language, getLanguage, onLanguageChange, personName, setLanguage, t, tKey } from '../i18n';
 import { type Net, clientId, connect, serverUrl } from '../net/client';
 import type { ServerMessage } from '../net/protocol';
 import { DEAL_TIMING, dealSpread } from '../shared/dealTiming';
@@ -1214,7 +1214,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
     if (message.t === 'dealSkipped') {
       // Кто-то за столом пропустил раздачу — у нас она тоже заканчивается сразу.
       skipDeal();
-      if (!message.self) showNotice(t('deal.skippedBy', { name: escapeHtml(localName(String(message.name ?? ''))) }));
+      if (!message.self) showNotice(t('deal.skippedBy', { name: escapeHtml(personName(String(message.name ?? ''), false)) }));
       return;
     }
     if (message.t === 'room') {

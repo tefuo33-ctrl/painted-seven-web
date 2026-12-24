@@ -35,7 +35,7 @@ import {
   totals,
   winners,
 } from '../engine';
-import { type Language, type TextKey, LANGUAGES, cardsCount, getLanguage, localName, rankLetter, t, tKey } from '../i18n';
+import { type Language, type TextKey, LANGUAGES, cardsCount, getLanguage, personName, rankLetter, t, tKey } from '../i18n';
 import type { SeatInfo } from '../net/protocol';
 import { cardImage } from '../three/cardAtlas';
 import { seatOfPlayer } from '../three/tableState';
@@ -166,9 +166,9 @@ export function roundTitle(spec: RoundSpec): string {
   }
 }
 
-/** Имя игрока для показа: «Вы» вместо собственного пустого имени. */
+/** Имя игрока для показа: своё пустое имя — «Вы», чужое — «Игрок». */
 function playerName(game: GameState, player: number): string {
-  return escapeHtml(localName(game.playerNames[player] || t('common.you')));
+  return escapeHtml(personName(game.playerNames[player] ?? '', player === HUMAN));
 }
 
 // ---------- Выпадающие списки ----------
@@ -385,7 +385,7 @@ function lobbyHtml(ui: UiState): string {
     const seat = online.seats[index];
     if (!seat) return null;
     const note = index === 0 ? t('common.youBadge') : !seat.connected ? t('lobby.offline') : seat.bot ? t('lobby.bot') : '';
-    return { name: localName(seat.name), skin: { ...seat.skin, glasses: seat.bot && seat.skin.glasses }, note, mine: index === 0 && !online.started, away: !seat.connected && !seat.bot };
+    return { name: personName(seat.name, index === 0), skin: { ...seat.skin, glasses: seat.bot && seat.skin.glasses }, note, mine: index === 0 && !online.started, away: !seat.connected && !seat.bot };
   });
   const seats = friendsTableHtml(sitters, (slot) =>
     online.started
@@ -1083,7 +1083,7 @@ function roundEndHtml(ui: UiState, game: GameState): string {
   if (ui.online) {
     // С друзьями: следующий раунд начнётся, когда готовы все люди.
     const mine = seats[HUMAN]?.ready === true;
-    const waiting = seats.flatMap((seat) => (seat && !seat.bot && seat.connected && !seat.ready ? [escapeHtml(localName(seat.name))] : []));
+    const waiting = seats.flatMap((seat, index) => (seat && !seat.bot && seat.connected && !seat.ready ? [escapeHtml(personName(seat.name, index === HUMAN))] : []));
     if (mine) body += `<p class="hint">${waiting.length ? t('result.waiting', { names: waiting.join(', ') }) : t('result.youReady')}</p>`;
     action = mine
       ? `<button class="btn primary" disabled>${t('result.readyMark')} ✓</button>`

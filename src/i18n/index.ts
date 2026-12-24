@@ -91,7 +91,7 @@ const LATIN: Record<string, string> = {
  * Имя игрока для текущего языка: на немецком и английском кириллица пишется латиницей,
  * чтобы друзья из других стран могли прочитать имена ботов и соперников.
  */
-export function localName(name: string): string {
+function localName(name: string): string {
   if (current === 'ru' || !/[а-яёіїє]/i.test(name)) return name;
   const text = name.replace(/дж/gi, (m) => (m[0] === 'Д' ? 'J' : 'j'));
   let out = '';
@@ -102,4 +102,14 @@ export function localName(name: string): string {
     else out += char === lower ? latin : latin.charAt(0).toUpperCase() + latin.slice(1);
   }
   return out;
+}
+
+/** Человек не ввёл имя: сайт присылает за него «Вы» на его языке, а программа — ничего, и сервер ставит «Игрок». */
+function isNameless(name: string): boolean {
+  return name === '' || name === ru['result.player'] || Object.values(LANGUAGES).some((language) => language.dictionary['common.you'] === name);
+}
+
+/** Имя за столом: безымянный сам для себя — «Вы», а для остальных — «Игрок». */
+export function personName(name: string, me: boolean): string {
+  return isNameless(name) ? t(me ? 'common.you' : 'result.player') : localName(name);
 }
