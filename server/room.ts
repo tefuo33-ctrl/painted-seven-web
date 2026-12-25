@@ -37,6 +37,8 @@ const BOT_DELAY = 900;
 /** Связь пропала — столько ждём, что игрок вернётся сам, и только потом за него ходит бот (мс). */
 const RETURN_GRACE = 12000;
 const TRICK_DELAY = 2300;
+/** Говорить за столом можно не чаще (мс). */
+const SPEECH_PAUSE = 1000;
 const BEFORE_DEAL = 1400;
 /** Выстрел из пистолета показывают столько (мс): раздача и ходы ботов ждут. */
 const SHOT_TIME = 3200;
@@ -349,6 +351,21 @@ export class Room {
     this.schedule();
   }
 
+  /** Когда каждый говорил в прошлый раз (по clientId). */
+  private readonly spokeAt = new Map<string, number>();
+
+  /** Фраза для всех за столом. Чаще раза в секунду — молча пропускаем. */
+  say(clientId: string, text: string): void {
+    const index = this.seatOf(clientId);
+    const now = Date.now();
+    if (index < 0 || now - (this.spokeAt.get(clientId) ?? 0) < SPEECH_PAUSE) return;
+    this.spokeAt.set(clientId, now);
+    const count = this.seats.length;
+    this.seats.forEach((seat, i) => {
+      if (seat?.connection && i !== index) this.sendTo(seat.connection, { t: 'said', seat: (index - i + count) % count, text });
+    });
+  }
+
   /** Случайное свободное место (-1 — все заняты). */
   private randomFreeSlot(): number {
     const free = this.seats.flatMap((seat, slot) => (seat === null ? [slot] : []));
@@ -572,6 +589,7 @@ export class Room {
         started: this.started,
         botLevel: this.botLevel,
         bots: this.started ? this.seats.filter((s) => s?.clientId === null).length : this.plannedBots(),
+        chat: true,
         freeSeats: this.started ? 0 : this.seats.filter((s) => s === null).length,
         token: seat.token,
         slot: this.started ? undefined : index,

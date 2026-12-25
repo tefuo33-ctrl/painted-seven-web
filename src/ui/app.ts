@@ -1199,6 +1199,7 @@ export function startApp(root: HTMLElement, stage: Stage): void {
 
   function onServerMessage(message: ServerMessage): void {
     if (message.t === 'pong') return;
+    if (message.t === 'said') return; // окна разговора на сайте нет: фразы показывает программа для Windows
     if (message.t === 'error') {
       if (message.message === 'err.replaced') replaced = true;
       if (returnReply && message.message === 'err.cannotJoin') return returnReply(false);

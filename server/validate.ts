@@ -55,6 +55,16 @@ export function cleanSettings(raw: unknown): Partial<RuleSettings> {
   return settings;
 }
 
+/** Самая длинная фраза за столом. */
+const SPEECH_LENGTH = 80;
+
+/** Фраза для разговора за столом: одна строка без управляющих и невидимых знаков и без < >. Пустая или длинная — undefined. */
+export function cleanSpeech(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > SPEECH_LENGTH * 4) return undefined;
+  const text = value.replace(/[\p{C}\p{Zl}\p{Zp}<>]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return text && [...text].length <= SPEECH_LENGTH ? text : undefined;
+}
+
 /**
  * Номер браузера (crypto.randomUUID() в браузере): строка из букв, цифр и дефисов, 16–64 знака.
  * Пустые, «undefined», «null», числа и объекты не принимаются.

@@ -23,6 +23,7 @@ import {
   cleanItemRequest,
   cleanJoker,
   cleanRoomCode,
+  cleanSpeech,
   cleanToken,
   clientIp,
   isObject,
@@ -250,6 +251,12 @@ wss.on('connection', (socket: LiveSocket, request) => {
       case 'skipDeal':
         room?.skipDeal(clientId);
         break;
+      case 'say': {
+        const text = cleanSpeech(message.text);
+        if (!text) throw new Error('err.badRequest');
+        room?.say(clientId, text);
+        break;
+      }
       case 'sit': {
         const slot = message.seat === undefined ? undefined : cleanInt(message.seat, 0, 3);
         if (message.seat !== undefined && slot === undefined) throw new Error('err.badRequest');

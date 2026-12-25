@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Room } from '../server/room';
+import { cleanSpeech } from '../server/validate';
 import { type GameState, allowedBids, cardLabel, createGame, dealCards, legalCardsFor } from '../src/engine';
 import { type ServerMessage, makeRoomCode, viewFor } from '../src/net/protocol';
 import { dealSeconds } from '../src/shared/dealTiming';
@@ -284,6 +285,37 @@ describe('Имена ботов и коды комнат', () => {
     expect(sanitizeSkin({ gender: 'robot', suit: 99, tie: -1 })).toEqual(DEFAULT_SKIN);
     expect(sanitizeSkin(null)).toEqual(DEFAULT_SKIN);
     expect(sanitizeSkin({ model: 'young_woman_cubes', colors: { hair: 0x123456, skin: -5, top: 'red' } })).toMatchObject({ model: 'young_woman_cubes', colors: { hair: 0x123456 } });
+  });
+});
+
+describe('Разговор за столом', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('фразу слышат остальные, а не сам говорящий; место — от получателя', () => {
+    const room = new Room('ABCDE', 'a', {});
+    const all = ['a', 'b', 'c'].map((id) => {
+      const connection = fakeConnection();
+      room.join(id, id, DEFAULT_SKIN, connection);
+      return connection;
+    });
+    const heard = () => all.map((c) => c.messages.filter((m) => m.t === 'said'));
+    room.say('b', 'Привет');
+    expect(heard()).toEqual([[{ t: 'said', seat: 1, text: 'Привет' }], [], [{ t: 'said', seat: 3, text: 'Привет' }]]);
+    // Чаще раза в секунду и чужой — молча пропускаем.
+    room.say('b', 'Ещё');
+    room.say('чужой', 'Эй');
+    expect(heard().flat()).toHaveLength(2);
+    vi.advanceTimersByTime(1000);
+    room.say('b', 'Ещё');
+    expect(heard().flat()).toHaveLength(4);
+    room.dispose();
+  });
+
+  it('фраза — одна короткая строка без разметки', () => {
+    expect(cleanSpeech('  Привет,\n  <b>стол</b> ')).toBe('Привет, b стол /b');
+    expect(cleanSpeech('я'.repeat(80))).toHaveLength(80);
+    for (const bad of ['', '   ', 'я'.repeat(81), 'я'.repeat(9999), 5, null, {}, ['а']]) expect(cleanSpeech(bad)).toBeUndefined();
   });
 });
 
